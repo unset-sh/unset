@@ -277,6 +277,20 @@ test("a run that finds more last sessions than its share ends no more than that"
   expect(reached).toHaveLength(50);
 });
 
+test("the grants waiting longest have their turn, though every run finds more last sessions than its share", async () => {
+  const waiting = [GONE, ...(await unusedGrants(14, "w"))];
+  await admin("UPDATE app.oauth_session SET updated_at = now() - interval '3 days'");
+  const { run, reached } = startedWhileAway();
+  for (const prefix of ["m", "n"]) {
+    const fresh = await unusedGrants(60, prefix);
+    await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
+      SELECT now() - interval '1 day', 'old ' || did, now(), u.id, did
+        FROM auth."user" u, unnest('{${fresh.join(",")}}'::text[]) AS did`);
+    await expect(run()).rejects.toThrow("50 grants not ended");
+  }
+  expect(waiting.filter((did) => !reached.includes(did))).toEqual([]);
+});
+
 test("a live session's sign-in address is cleared once it is 30 days old, and a younger one keeps its", async () => {
   const E = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
   await admin(

@@ -1,9 +1,10 @@
 // Blocks and mutes: the records in the member's private space and what a block ends.
 import type { Did } from "../../shared/identity/index.ts";
+import { AUDIENCE_SPACES } from "../../shared/records/audience.ts";
 import type { Context } from "./context.ts";
-import { type Ended, TO_TELL } from "./contracts.ts";
+import { type Ended, type Seen, TO_TELL } from "./contracts.ts";
 import { within } from "../../utils/within.ts";
-import { blockEnded, DONE, madeSince, nameOf, type Finished } from "./ended.ts";
+import { blockEnded, DONE, madeSince, nameOf, type Finished, UNTOLD } from "./ended.ts";
 import type { Follows } from "./follows.ts";
 import { newestOf } from "./handshake.ts";
 import { askElsewhere } from "./own-part.ts";
@@ -16,40 +17,52 @@ import {
   INBOX,
   MUTE,
   OK,
+  UNREACHED,
+  every,
   fail,
   field,
+  stateOf,
   version,
   type Hidden,
   type Outcome,
 } from "./types.ts";
 
+export const ALL_LISTS = Object.values(AUDIENCE_SPACES);
 /** Noted with a block that is not finished: `other` followed the member, and is still to be told that this is over. */
 const FOLLOWED = TO_TELL.block;
+const FOLLOWERS = AUDIENCE_SPACES.followers;
 
 /** How long lifting a block waits to read when the other person last asked to be friends. */
 const ASKED_PATIENCE_MS = 2_000;
 
 export function createBlocks(
-  { ports, own, members, reader, ended, now, untellBoth, blocked: hasBlocked, handshake }: Context,
+  { ports, own, members, takeOff, reader, ended, now, untellBoth, blocked: hasBlocked, handshake }: Context,
   follows: Follows,
 ) {
-  const { notify } = follows;
+  const { tellTakenOff, undeliverable } = follows;
+  const askingInVain = (askedAt: string) => (undeliverable("pds_unreachable", askedAt) ? DONE : UNREACHED);
 
-  /** Whom the member blocked, from the moment they asked, and muted. The adapter reads every page or returns a failure. */
-  async function hidden(me: Did): Promise<Outcome<Hidden>> {
+  /** Whom the member blocked, from the moment they asked. The adapter reads every page or returns a failure. */
+  async function everyBlocked(me: Did): Promise<Outcome<ReadonlySet<string>>> {
     // Before the records, which say so themselves once this is gone.
     const asked = (await ended.of(me)).filter(({ actor, action }) => actor === me && action === "block");
-    const [blocked, muted] = await Promise.all([own.list(me, BLOCK), own.list(me, MUTE)]);
+    const blocked = await own.list(me, BLOCK);
     if (!blocked.ok) return fail(blocked.failure);
-    if (!muted.ok) return fail(muted.failure);
-    const dids = (records: readonly { readonly rkey: string }[]) => new Set(records.map((record) => record.rkey));
-    return {
-      ok: true,
-      value: {
-        blocked: new Set([...dids(blocked.value), ...asked.map(({ other }) => other)]),
-        muted: dids(muted.value),
-      },
-    };
+    return { ok: true, value: new Set([...blocked.value.map(({ rkey }) => rkey), ...asked.map(({ other }) => other)]) };
+  }
+
+  /** Whom the member muted. Nobody loses or gets access by it, so what takes that away does not wait for it. */
+  async function everyMuted(me: Did): Promise<Outcome<ReadonlySet<string>>> {
+    const muted = await own.list(me, MUTE);
+    return muted.ok ? { ok: true, value: new Set(muted.value.map(({ rkey }) => rkey)) } : fail(muted.failure);
+  }
+
+  /** Whom the member blocked and muted. */
+  async function hidden(me: Did): Promise<Outcome<Hidden>> {
+    const [blocked, muted] = await Promise.all([everyBlocked(me), everyMuted(me)]);
+    if (!blocked.ok) return blocked;
+    if (!muted.ok) return muted;
+    return { ok: true, value: { blocked: blocked.value, muted: muted.value } };
   }
 
   /** Whether the member blocked and muted `other`. */
@@ -70,31 +83,60 @@ export function createBlocks(
    * friends and people chosen, keeps the block in the member's private space, and takes what either was told about the
    * other out of their notifications. The record comes after the lists, as a private space that is open to others takes
    * none (docs/protocol/spaces.md); until it is there, what they asked for holds (./ended.ts). The member's own follow
-   * and friendship with them are ended beside it (./graph.ts). The notice that tells a follower is best effort: an
-   * account that blocked the member first refuses it, and has ended its side.
+   * and friendship with them are ended beside it (./graph.ts). A follower is told as one the member takes off is, and
+   * nothing waits for that: an account that blocked the member first refuses it, and has ended its side.
    *
    * Only the member's own server is asked until `other` is off every list. What comes after asks others too: leaving
    * the notice, and looking up the handle that notifications name `other` by.
    */
-  async function finishBlock(each: Ended): Promise<Outcome<Finished>> {
-    const { actor: me, other, askedAt, version, attempt } = each;
+  async function finishBlock(each: Ended, off: () => Promise<Outcome>): Promise<Outcome<Finished>> {
+    const { actor: me, other, askedAt, attempt, record: seen } = each;
     // Only a follower is told: anyone else would learn of the block from a notice about nothing. That they were one is
     // noted before they are off the list, or a try cut off in between would leave nobody to tell.
-    const followers = await members.list(me, "sh.unset.space.followers");
-    const followed = attempt === FOLLOWED || (followers.ok && followers.value.includes(other));
+    const followers = await members.list(me, FOLLOWERS);
+    const listed =
+      attempt === FOLLOWED ||
+      (seen !== undefined && seen !== null) ||
+      (followers.ok && followers.value.includes(other));
     // The same block asked for again meanwhile takes over, and finds them off the list, so the note is for that one. Not
     // noted, they are told all the same unless this try is cut off; that must not keep them on the lists.
-    if (followed) await ended.tellLater(each).catch(() => false);
-    const barred = await members.bar(me, [other]);
-    const off = await takeOff(me, other);
-    if (!barred.ok) return fail(barred.failure);
+    if (listed) await ended.tellLater(each).catch(() => false);
+    const shut = await off();
     const kept = await own.put(me, BLOCK, other, { $type: BLOCK, subject: other, createdAt: askedAt });
     if (!kept.ok) return fail(kept.failure);
     const untold = await askElsewhere(() => untellBoth(me, other), false);
-    if (!off.ok) return off;
-    if (followed) await notify(me, other, "follower-removed", askedAt, version);
-    return untold ? DONE : fail("failed");
+    if (!shut.ok) return shut;
+    const followed = listed || (seen === undefined && (await saysTheyFollow(other, me)));
+    // Nobody is told only because it cannot be known, and it stays open until it can, for as long as a notice would.
+    const told = followed === undefined ? askingInVain(askedAt) : followed ? await tellTakenOff(each) : DONE;
+    // Their server being away keeps nothing of the block back.
+    if (!told.ok && told.failure !== "pds_unreachable") return told;
+    if (!untold) return fail("failed");
+    return told.ok ? DONE : UNTOLD;
   }
+
+  /** Whether `other` is on the member's followers list as they are blocked; an earlier try may have taken them off since. */
+  const see = async (me: Did, other: Did): Promise<Seen | undefined> => {
+    const followers = await members.list(me, FOLLOWERS);
+    if (!followers.ok) return undefined;
+    return followers.value.includes(other) ? { at: now() } : null;
+  };
+
+  /** Whether `other`'s own record has them follow `me`; undefined when it cannot be read. */
+  async function saysTheyFollow(other: Did, me: Did): Promise<boolean | undefined> {
+    const follow = await askElsewhere(() => own.get(other, FOLLOW, me), UNREACHED);
+    if (!follow.ok) return undefined;
+    return follow.value !== null && stateOf(follow.value.value) === "accepted";
+  }
+
+  /** Keeps `other` out of all the member shares and of their inbox. */
+  const shutOut = ({ actor: me, other }: Ended): Promise<Outcome> => {
+    const bar = async () => {
+      const barred = await members.bar(me, [other]);
+      return barred.ok ? OK : fail(barred.failure);
+    };
+    return every([bar(), takeOff(me, ALL_LISTS, [other])]);
+  };
 
   /** Keeps a block on the chat side; with chat down it fails, to be tried again (./removals.ts). */
   const blockInChat = async (me: Did, other: Did): Promise<Outcome> =>
@@ -123,15 +165,6 @@ export function createBlocks(
     return { ok: true, value: friends || follow.value !== null || accepting };
   }
 
-  /** Takes `other` off every list of the member's. */
-  async function takeOff(me: Did, other: Did): Promise<Outcome> {
-    for (const type of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
-      const dropped = await members.remove(me, type, [other]);
-      if (!dropped.ok) return fail(dropped.failure);
-    }
-    return OK;
-  }
-
   /**
    * Lifts a block, and nothing else: whatever `other` did before or during it lets them in nowhere and is not shown until
    * they do it anew. What they asked so far counts as answered, in the member's own record: to `other` it looks like a
@@ -145,7 +178,7 @@ export function createBlocks(
     const block = await own.get(me, BLOCK, other);
     if (!block.ok) return fail(block.failure);
     if (block.value !== null) {
-      const off = await takeOff(me, other);
+      const off = await takeOff(me, ALL_LISTS, [other]);
       if (!off.ok) return off;
       const answered = await own.put(me, ANSWER, `friend:${other}`, await answerToAll(me, other));
       if (!answered.ok) return fail(answered.failure);
@@ -203,7 +236,19 @@ export function createBlocks(
     return done.ok ? OK : fail(done.failure);
   }
 
-  return { hidden, safety, finishBlock, blockInChat, unfinished, unblock, mute };
+  return {
+    hidden,
+    everyBlocked,
+    everyMuted,
+    see,
+    safety,
+    finishBlock,
+    shutOut,
+    blockInChat,
+    unfinished,
+    unblock,
+    mute,
+  };
 }
 
 export type Blocks = ReturnType<typeof createBlocks>;

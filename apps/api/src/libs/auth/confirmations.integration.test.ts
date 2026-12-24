@@ -91,7 +91,7 @@ afterAll(async () => {
 
 /** Without the member's lock: one confirmation is spent once even then. */
 const take = (auth: ReturnType<typeof createAuth>) =>
-  takeConfirmation(auth, { alone: (_member, work) => work(), tell: () => Promise.resolve() }, headers);
+  takeConfirmation(auth, { alone: (_member, work) => work(async () => true), tell: () => Promise.resolve() }, headers);
 
 async function race(
   left: ReturnType<typeof createAuth>,

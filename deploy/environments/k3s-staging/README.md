@@ -333,9 +333,17 @@ Run one by hand with `./cluster.sh kubectl -n unset create job <name> --from=cro
 A restore brings back who was deleted after it was made. `backup-deletions` saves the list of accounts deleted in the
 last six weeks: their DIDs and nothing else. A restore takes that list once more after
 everything that writes has stopped, and queues each of them for deletion again before the API starts. The edge stays
-closed until the last of them is deleted. A list says how many it holds, so an empty one is not a missing one. **The hourly
-run is off (`suspend: true`) until Alex decides.** It is for a database that is lost: then no last list can be taken, and
-who left since the newest list comes back. A list goes back six weeks, so an older set is refused.
+closed until the last of them is deleted. A list says how many it holds, so an empty one is not a missing one. A list goes
+back six weeks, so an older set is refused.
+
+It also runs by itself every hour, at a quarter past, for a database that is lost: then no last list can be taken. **An
+hourly list still misses up to an hour of deletions, and more when a run failed.** Who left since the newest one comes back,
+and nobody can tell who that was. That no deletion is lost is a condition for real members, and this does not meet it.
+
+**During a restore every backup is paused,** this one too, so that no list read from a database half put back becomes the
+newest one. `restore.sh` pauses them, `deploy.sh` keeps them so, and `open` starts them again once all its checks have passed.
+Outside a restore `deploy.sh` says nothing about it: a backup that you paused by hand stays paused until you start it, or
+until a restore opens. See which are paused: `./cluster.sh kubectl -n unset get cronjobs`.
 
 Single things a member deleted, such as a post, a picture or what a plugin stored, come back too, and nothing deletes them again.
 
@@ -345,10 +353,10 @@ It drops everything written since the backup, so it needs Alex's decision. It al
 until deletions, sessions and rights are settled, and whatever fails or cannot be read stops it with the site closed.
 
 1. `./restore.sh start r1`, or `./restore.sh start r1 2026-12-24` for the last set of that day. `r1` is a name you choose. It
-   closes the edge, stops everything that writes, waits for running backups, takes the last list of deleted accounts, and
+   closes the edge, stops everything that writes, pauses the backups and waits for running ones, takes the last list of deleted accounts, and
    loads the set into new databases and volumes beside the old ones. Only when every row count matches does it switch.
 2. `./deploy.sh <commit>`. It starts everything on what was restored. The edge stays closed.
-3. `./restore.sh open`. It opens the edge once no deletion is due, no earlier session is left, the API's keys open every
+3. `./restore.sh open`. It starts the backups again and opens the edge once no deletion is due, no earlier session is left, the API's keys open every
    sealed value and [the health look](#look-for-what-needs-someone) was once without a finding. When it says what is still
    wrong, wait or put that right, and run it again. **From the moment it opens there is no way back.**
 4. When you are sure, delete what was replaced. `open` prints the names. **It still holds members who have left since.**
@@ -368,12 +376,15 @@ until deletions, sessions and rights are settled, and whatever fails or cannot b
 - **On a new cluster** deploy first, so that there is something to restore beside, and then `start-lost`.
 
 Use the same checkout and the same `local/` as the last deployment: `restore.sh` applies the manifests that one wrote there.
-Nobody starts a backup by hand until the edge is open.
+Nobody starts a backup by hand, or takes the pause off one, until the edge is open.
 
 What it ends, because the backup may hold one that was ended since: every sign-in and every one under way, open confirmation, stored sign-in at a
 PDS and agent's consent in the app; every session, app's grant and app password on the PDS and the group host; every
 plugin, until it is [approved again](#approve-a-plugin-or-switch-it-off). Members sign in again, with the same account, passkeys and second factor. The app
 still tells each server that the sign-ins it gave are over, for a day.
+
+Whose account deletion had begun without being finished still sees that, and confirms again to finish it. One that began
+after the backup, and had not come to what unset keeps itself, is not known any more: the member asks for it again.
 
 **Search is thin at first.** The public index is emptied of what the network can say again, so that nobody is shown who was
 suspended or closed since; who was closed at the backup stays so. Tap then reads every account afresh. Until it has, people

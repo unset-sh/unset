@@ -885,13 +885,17 @@ the process stops, the account stays usable and `GET /me/account/deletion-reques
 goes on. The next `DELETE /me/account` deletes the records too, unless it says `records=keep`: then those that are left
 stay in the member's repo.
 
+Restoring a backup keeps that a deletion had begun, and that records stayed, while every request, code and confirmation
+goes. Such a deletion then takes a confirmation to go on, or a new request, whatever it began with.
+
 The record of a beginning permits nothing by itself. Going on takes what every deletion takes: a confirmation, or a new
 request with its wait, which can be cancelled while the deletion stays begun. One that began with a request, by a member
 who could not confirm, also goes on after a fresh sign-in alone, for `SIGN_IN_FINISHES_S` (30 days) and only while the
 member's ways to confirm are exactly those of when it began: the row keeps a hash of the passkeys, the authenticator
 with its backup codes, and the security email. `begun.signInUntil` says until when, or null. Whether that is so is
 decided under the lock of the ways to confirm, and the same step writes the time of this try into the row: a change of
-them comes before and is seen, or after and is too late for this try. The lock is not held while the member's server
+them comes before and is seen, or after and is too late for this try. The ways are read once more after that, for a lock
+lost with its connection. The lock is not held while the member's server
 deletes the records.
 
 A caller says with `begun=yes` or `begun=no` what the member was told, and when that is not how it is nothing is deleted
@@ -929,7 +933,10 @@ address while the member had no stronger way stops working once they have one. O
 what it confirmed ends in all the member's sessions, and so does every code still out to prove a new address, which such
 a confirmation may have opened. All of that ends before the method itself goes, so a change that stops in between costs a
 new confirmation and leaves none by a method that is gone. A passkey is checked under the same lock, and so is the
-confirmation that renaming one needs, so one removed meanwhile confirms nothing. A member who lost their passkey and has
+confirmation that renaming one needs, so one removed meanwhile confirms nothing. The lock can be
+lost with its connection while the work under it goes on, so none of this rests on it alone: a change asks whether it
+still has the lock right before it is made, what the method confirmed ends once more after it, and a confirmation or a
+code for a new address that was just kept is taken back when what it was made with is gone by then. A member who lost their passkey and has
 only the security email left cannot change their ways to confirm until recovery
 ([decision 0004](../../../docs/decisions/0004-recovery-proves-identity-inside-unset.md)) is built; they can sign in, use
 their page and ask for deletion.
@@ -958,7 +965,8 @@ the words). A session that guesses uses up its own tries first, not those of the
 | `setupCodesToAddress`   | codes sent by email to prove a new address                        | that address, whichever members ask for it | 5    | 1 day       | "No more codes are sent until tomorrow. Use the newest one, or another way to confirm."   |
 | `authenticatorCode`     | uses of one code of the authenticator app                         | the member                                 | 1    | 90 seconds  | "That code didn't work. Check it and try again."                                          |
 
-Using a code sent by email ends its minute, so the next one can be sent at once; the counts for a day stay.
+Using a code sent by email ends its minute, so the next one can be sent at once. So does a method that goes, for the
+codes that end with it. The counts for a day stay.
 
 A passkey is not counted: it cannot be guessed. A day begins with the first one counted. Web also
 limits how fast one member asks (`codes` and `security` in `apps/web/src/lib/server/http/limits/policies.ts`).

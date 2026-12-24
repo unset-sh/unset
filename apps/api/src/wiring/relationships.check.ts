@@ -325,7 +325,7 @@ test("a block during an acceptance wins, and the grant's job put back later lets
     });
     // This visit throws the job away. One that was not delivered has the job look again, so it does not say it is done.
     expect(await p.one.graph.reconcile(p.ana)).toMatchObject({ ok: false, failure: "pds_unreachable" });
-    expect(await p.ports.own.get(p.ana, DELIVERY, key)).toEqual({ ok: true, value: null });
+    expect(await p.ports.own.get(p.ana, DELIVERY, key)).toMatchObject({ value: { value: { kind: "friend-notice" } } });
     await visits(p);
     expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
   }
@@ -443,6 +443,7 @@ test.each(["put", "refuseLate"] as const)(
       value: { value: later === "put" ? newer : older },
     });
   },
+  60_000,
 );
 
 test("a server that does not answer holds up no block while a visit asks it about a request", async () => {

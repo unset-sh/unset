@@ -1,6 +1,7 @@
 // A repo in a space, through the session of the account it belongs to: the official client (repo-client.ts) with the
 // methods @atproto/lex-space 0.1.3 types. The session is a member's (pds-call.ts) or a group's
 // (group-host/as-group.ts). Reading a space as somebody else needs a credential: ../space-reader.ts.
+import { isDeepStrictEqual } from "node:util";
 import type { Client } from "@atproto/lex-client";
 import { lexicons } from "@atproto/lex-space";
 import { sh } from "@unset-sh/lexicons";
@@ -376,6 +377,11 @@ async function narrow(client: Client, space: string, type: ListedSpaceType, foun
           ...(found.allowedApps === undefined ? {} : { allowedApps: found.allowedApps }),
           ...(ours.publicWrite === true ? { publicWrite: found.publicWrite === true } : {}),
         };
+  // The member was told since `found` was read. What another app set meanwhile is not written over: it is looked at anew
+  // with the next write. shortcut: one that comes between this look and the update is, as an update takes no condition
+  // (com.atproto.space.updateSpace, @atproto/pds 0.6.0); upgrade when the space API has one.
+  const now = await rulesOf(client, space);
+  if (!isDeepStrictEqual(now, found)) return widerThanOurs(type, now) === undefined;
   const body = { space, policy: { ...ours, ...kept } } as unknown as lexicons.com.atproto.space.updateSpace.$InputBody;
   try {
     await client.xrpc(spaces.updateSpace, { ...UNCHECKED, body });

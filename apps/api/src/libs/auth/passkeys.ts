@@ -18,7 +18,7 @@ import {
   actionGate,
   aloneFor,
   confirmationState,
-  endConfirmations,
+  takingAway,
   type FactorChanges,
   factorGate,
   gatedChange,
@@ -153,8 +153,14 @@ export function createPasskeys(auth: Auth, changes: FactorChanges): PasskeysPort
         } catch (error) {
           const code = refusal(error);
           if (code === "UNABLE_TO_CREATE_SESSION") {
-            await keepConfirmation(await auth.$context, found, "passkey", { chatReset, purpose });
-            return "ok";
+            const context = await auth.$context;
+            const where = [
+              { field: "credentialID", value: String(response["id"]) },
+              { field: "userId", value: found.user.id },
+            ];
+            const there = async () => (await context.adapter.count({ model: "passkey", where })) > 0;
+            const kept = await keepConfirmation(context, found, "passkey", there, { chatReset, purpose });
+            return kept ? "ok" : "refused";
           }
           if (code === "SESSION_REQUIRED") return "no_session";
           if (code === "CHALLENGE_NOT_FOUND") return "ceremony_expired";
@@ -275,9 +281,10 @@ export function createPasskeys(auth: Auth, changes: FactorChanges): PasskeysPort
         const result = await gatedChange(auth, changes, headers, async ({ user }, made) => {
           const own = (await asCaller(auth, headers, () => auth.api.listPasskeys({ headers }))) as Stored[];
           if (!own.some((passkey) => passkey.id === id.toLowerCase())) return "not_found" as const;
-          await endConfirmations(await auth.$context, user.id, ["passkey"]);
-          await asCaller(auth, headers, () => auth.api.deletePasskey({ headers, body: { id } }));
-          made("passkey_removed");
+          await takingAway(await auth.$context, user.id, ["passkey"], async () => {
+            await asCaller(auth, headers, () => auth.api.deletePasskey({ headers, body: { id } }));
+            made("passkey_removed");
+          });
           return "ok" as const;
         });
         return result === "no_session" ? "not_found" : result;

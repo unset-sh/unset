@@ -18,8 +18,11 @@ export const toPds = async (input: string | URL | Request, init?: RequestInit): 
   return fetch(`${PDS}${url.pathname}${url.search}`, { method: request.method, headers, redirect: "manual", ...body });
 };
 
-/** The person's browser on the PDS's own pages: signs in with the password, agrees, and comes back with the answer. */
-export async function agree(account: TestAccount, page: URL): Promise<URLSearchParams> {
+/**
+ * The person's browser on the PDS's own pages: signs in with the password, agrees, and comes back with the answer.
+ * `allowed`: the permissions the person leaves in, each as the client asked for it; all of them when left out.
+ */
+export async function agree(account: TestAccount, page: URL, allowed?: string): Promise<URLSearchParams> {
   const cookies = new Map<string, string>();
   const visit = async (url: string, headers: Record<string, string>, body?: unknown) => {
     const answer = await toPds(url, {
@@ -61,6 +64,10 @@ export async function agree(account: TestAccount, page: URL): Promise<URLSearchP
     return (await answer.json()) as Record<string, unknown>;
   };
   const signedIn = await send("/sign-in", { locale: "en", identifier: account.handle, password: account.password });
-  const { url } = await send("/consent", { did: account.did }, `Bearer ${String(signedIn.ephemeralToken)}`);
+  const { url } = await send(
+    "/consent",
+    { did: account.did, scope: allowed },
+    `Bearer ${String(signedIn.ephemeralToken)}`,
+  );
   return new URL(String(url)).searchParams;
 }

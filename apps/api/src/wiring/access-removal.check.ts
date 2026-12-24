@@ -188,11 +188,13 @@ describe.each([
 
 describe.each([
   {
+    // Only their own record waits: the owner's list is taken care of whatever their server does.
     name: "an unfollow while the follower's own server is stopped",
     stopped: "reader",
     end: "unfollow",
     answer: { waiting: true },
-    unseen: ["followers"],
+    listed: false,
+    unseen: [] as string[],
   },
   {
     // Their own server says so already, and only the owner's list is left: it still lets in an app that asks it alone.
@@ -200,6 +202,7 @@ describe.each([
     stopped: "owner",
     end: "unfollow",
     answer: { state: "none" },
+    listed: true,
     unseen: [] as string[],
   },
   {
@@ -207,9 +210,10 @@ describe.each([
     stopped: "owner",
     end: "block",
     answer: { on: true, waiting: true },
+    listed: true,
     unseen: ["followers"],
   },
-] as const)("$name", ({ stopped, end, answer, unseen }) => {
+] as const)("$name", ({ stopped, end, answer, listed, unseen }) => {
   test("holds once the server is back, before any visit, and the visits finish it", async () => {
     const two = await pair();
     const api = two.copy(0);
@@ -222,10 +226,10 @@ describe.each([
     } finally {
       await servers[stopped].resume();
     }
-    expect({ listed: await two.listed(), shown: await two.copy(1).shown() }).toEqual({ listed: true, shown: [] });
+    expect({ listed: await two.listed(), shown: await two.copy(1).shown() }).toEqual({ listed, shown: [] });
     // Control: what a copy shows that does not look at what was ended, and what the space host itself gives.
     expect(await two.copy(1, blind).shown()).toEqual([...unseen]);
-    expect(await two.elsewhere()).toBe(true);
+    expect(await two.elsewhere()).toBe(listed);
     await two.visits(api);
     expect({ listed: await two.listed(), elsewhere: await two.elsewhere(), rows: await rows(two.owner) }).toEqual({
       listed: false,

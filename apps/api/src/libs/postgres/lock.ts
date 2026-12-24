@@ -50,7 +50,10 @@ export function lockNumber(namespace: LockNamespace, key: string): string {
   return digest.readBigInt64BE(0).toString();
 }
 
-/** `lock.unavailable`: Postgres or its driver failed before the lock was held; the cause says how. */
+/**
+ * `lock.unavailable`: Postgres or its driver failed before the lock was held; the cause says how. Work that asks and
+ * finds its lock lost before it has written anything says the same (libs/auth/confirmations.ts).
+ */
 export type LockErrorCode = "lock.timeout" | "lock.unavailable";
 
 export class LockError extends Error {

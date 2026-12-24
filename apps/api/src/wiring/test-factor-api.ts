@@ -95,7 +95,7 @@ export function createFactorApi(
   });
   const store = createNotificationStore(pool);
   const changes = {
-    alone: <T>(member: string, work: () => Promise<T>) =>
+    alone: <T>(member: string, work: (stillHeld: () => Promise<boolean>) => Promise<T>) =>
       withAdvisoryLock({ pool, log }, LockNamespace.confirmationMethods, member, work),
     tell: createFactorNotices({
       insert: (member, notification) => aroundNotice(() => store.insert(member, notification, undefined)),

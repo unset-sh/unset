@@ -193,6 +193,26 @@ describe("a code that proves a new address", () => {
     expect(await outcome(asking, "PUT", "/me/security-email", { code: setup })).toEqual([400, "code_expired"]);
     expect(await outcome(confirming, "POST", "/me/confirmations", { method: "email", code: confirm })).toBe(204);
   });
+
+  test("ends with its minute, not with its place in the day: the next one can be sent at once", async () => {
+    const [own, asking] = [await signIn(), await signIn()];
+    const { backupCodes } = await addAuthenticator(own);
+    const withBackup = async (browser: string, at: number) =>
+      expect(await outcome(browser, "POST", "/me/confirmations", { method: "backup", code: backupCodes[at] })).toBe(
+        204,
+      );
+    const ask = () => outcome(asking, "POST", "/me/security-email-registrations", { email: "new@x.example" });
+    await withBackup(asking, 0);
+    for (let sent = 1; sent <= 5; sent += 1) {
+      await withBackup(own, sent);
+      const passkey = await addPasskey(own);
+      expect(await ask()).toBe(204);
+      if (sent === 1) expect(await ask()).toEqual([429, "too_soon"]);
+      await confirmByPasskey(own);
+      expect(await outcome(own, "DELETE", `/me/passkeys/${passkey}`)).toBe(204);
+    }
+    expect(await ask()).toEqual([429, "daily_limit"]);
+  });
 });
 
 describe("a confirmation once its method is gone", () => {

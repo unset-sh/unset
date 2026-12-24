@@ -492,7 +492,8 @@ spec:
             - { name: scripts, configMap: { name: backup-files } }
             - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
 ---
-# Off until Alex decides (README, Accounts deleted after the backup). It can be run by hand all the same.
+# Every hour, for a database that is lost (README, Accounts deleted after the backup). Whether a backup is paused is not
+# said here: restore.sh pauses them all, and deploy.sh keeps them so.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -502,7 +503,6 @@ metadata:
 spec:
   schedule: "15 * * * *"
   timeZone: Etc/UTC
-  suspend: true
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 1

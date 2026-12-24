@@ -18,6 +18,7 @@ import {
   actionGate,
   confirmationState,
   createConfirmations,
+  type FactorChanges,
   factorGate,
   gatedChange,
   labelled,
@@ -32,7 +33,7 @@ const TOTP = "123456";
 function oneAtATime(): MethodChanges {
   const tails = new Map<string, Promise<unknown>>();
   return (userId, work) => {
-    const run = (tails.get(userId) ?? Promise.resolve()).then(work, work);
+    const run = (tails.get(userId) ?? Promise.resolve()).then(() => work(async () => true));
     tails.set(
       userId,
       run.catch(() => undefined),
@@ -106,6 +107,7 @@ function world(
           return row;
         },
         updateUser: (_id: string, fields: Record<string, unknown>) => void Object.assign(user, fields),
+        findUserById: () => ({ ...user }),
       },
     }),
   } as unknown as Auth;
@@ -471,7 +473,7 @@ describe("taking a confirmation for an account deletion", () => {
   const keep = (kept: Map<string, { value: string; expiresAt: Date }>, value: string, inS = STEP_UP_S) =>
     kept.set(stepUpKey("s1"), { value, expiresAt: new Date(Date.now() + inS * 1000) });
 
-  const changes = { alone: <T>(_member: string, work: () => Promise<T>) => work(), tell: () => Promise.resolve() };
+  const changes: FactorChanges = { alone: (_member, work) => work(async () => true), tell: () => Promise.resolve() };
   const take = (auth: Parameters<typeof takeConfirmation>[0], purpose?: "account_deletion") =>
     takeConfirmation(auth, changes, h, purpose);
 

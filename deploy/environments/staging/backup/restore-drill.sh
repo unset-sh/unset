@@ -36,7 +36,8 @@ data=$scratch/data
 docker run -d --name "$database" --network none -e POSTGRES_HOST_AUTH_METHOD=trust \
   -v "$data/dumps:/dumps:ro" "$POSTGRES_IMAGE" >/dev/null
 for _ in $(seq 1 60); do
-  if docker logs "$database" 2>&1 | grep -q 'PostgreSQL init process complete' &&
+  # Not a pipe: grep -q leaves at the first match, and a writer cut off there would count as no match.
+  if grep -q 'PostgreSQL init process complete' <<< "$(docker logs "$database" 2>&1)" &&
     docker exec "$database" pg_isready -q -U postgres; then
     break
   fi

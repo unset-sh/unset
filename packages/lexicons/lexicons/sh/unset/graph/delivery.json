@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "tid",
-      "description": "A notice awaiting delivery, kept in the sender's private space. The record key is reused for the recipient's sh.unset.graph.notice record, making retries idempotent. Remove only after delivery succeeds; local withdrawal does not wait for delivery. One about an ended follow or a removed follower stays after that, so that its sender can find the notice again and delete it.",
+      "description": "A notice awaiting delivery, kept in the sender's private space. The record key is reused for the recipient's sh.unset.graph.notice record, making retries idempotent. Local withdrawal does not wait for delivery. A record stays after delivery, so that its sender can find the notice again and delete it: one about an ended follow or a removed follower as it is, any other as a friend-notice.",
       "record": {
         "type": "object",
         "required": ["subject", "kind", "createdAt"],
@@ -24,9 +24,10 @@
               "friend-accepted",
               "friend-ended",
               "follower-removed",
-              "friend-declined"
+              "friend-declined",
+              "friend-notice"
             ],
-            "description": "What the notice says. A friend-accepted, friend-ended or friend-declined one waits for delivery; follow-ended and follower-removed only name whose inbox holds the notice. Unknown kinds are ignored and retained, never silently discarded."
+            "description": "What the notice says. A friend-accepted, friend-ended or friend-declined one waits for delivery; follow-ended, follower-removed and friend-notice only name whose inbox holds the notice, or may. Unknown kinds are ignored and retained, never silently discarded."
           },
           "createdAt": {
             "type": "string",
