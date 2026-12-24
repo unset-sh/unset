@@ -893,7 +893,9 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
   id is taken only when it is 1 to 128 printable ASCII characters (`idOf` in `modules/graph/types.ts`), and a date later
   than now, or none, becomes now in the member's own record (`datedBy`).
 - Ending a friendship or a request also ends every approval of the two that is still in the member's journal, under
-  whichever id (`endEvery` in `modules/graph/friendships.ts`).
+  whichever id (`endEvery` in `modules/graph/friendships.ts`). Where only the name is known, because the member's own record
+  is gone or could not be read in two seconds (`named`), it ends that friendship alone, and an approval of a newer request
+  goes on. Such a name never takes the place of an ending that is not finished yet.
 - One ending that throws holds up no other of the same visit.
 - Asking again for an unfollow whose own record is gone keeps the record named before, so the other member's list is still
   seen to. A block or unfollow asked for again also keeps that the other person is still to be told (`TO_TELL` in

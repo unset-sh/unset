@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
 import { A, B, inboxOf, underWay, world } from "./test-world.ts";
+import { MEANT_PATIENCE_MS } from "./removals.ts";
 import { FRIEND, NOTICE, type State } from "./types.ts";
 
 type World = ReturnType<typeof world>;
@@ -113,32 +114,216 @@ test("an old page does not withdraw a newer request", async () => {
   );
 });
 
-test.each([false, true])(
-  "an old page leaves a yes to a newer request alone while it is under way (%s)",
-  async (settling) => {
-    const w = world();
-    await befriend(w);
-    const old = await named(w, A);
-    await w.graph.end(A, B, "friend", old);
-    if (settling) {
-      w.own.set(`${B} ${FRIEND} ${A}`, { ...(w.own.get(`${B} ${FRIEND} ${A}`) as object), state: "ended" });
-      expect(await w.ports.ended.between(A, B)).toMatchObject([{ state: "settling" }]);
-    } else await visits(w);
-    await w.graph.ask(B, A, "friend");
-    const put = w.ports.own.put.bind(w.ports.own);
-    const away: typeof put = async (did, collection, rkey, value) =>
-      collection === FRIEND && did === A
-        ? { ok: false, failure: "pds_unreachable" }
-        : put(did, collection, rkey, value);
-    Object.assign(w.ports.own, { put: away });
-    await w.graph.answer(A, B, true);
-    Object.assign(w.ports.own, { put });
-    expect(underWay(w.own, A)).toHaveLength(1);
+const mine = `${A} ${FRIEND} ${B}`;
+type Port = Pick<World["ports"]["own"], "get" | "put">;
+/** A's own friend record as `ways` have it, until the answer is called. */
+const meanwhile = (w: World, ways: Partial<Port>) => {
+  const { own } = w.ports;
+  const usual: Port = { get: own.get.bind(own), put: own.put.bind(own) };
+  const of = (did: Did, collection: string): Port =>
+    collection === FRIEND && did === A ? { ...usual, ...ways } : usual;
+  const between: Port = {
+    get: (did, collection, rkey) => of(did, collection).get(did, collection, rkey),
+    put: (did, collection, rkey, value) => of(did, collection).put(did, collection, rkey, value),
+  };
+  Object.assign(own, between);
+  return () => void Object.assign(own, usual);
+};
+const away = async () => ({ ok: false, failure: "pds_unreachable" }) as const;
+/** A ended the friendship `old` names, and A's yes to B's newer request is under way. */
+const newerUnderWay = async (settling: boolean) => {
+  const w = world();
+  await befriend(w);
+  const old = await named(w, A);
+  await w.graph.end(A, B, "friend", old);
+  if (settling) {
+    w.own.set(`${B} ${FRIEND} ${A}`, { ...(w.own.get(`${B} ${FRIEND} ${A}`) as object), state: "ended" });
+    expect(await w.ports.ended.between(A, B)).toMatchObject([{ state: "settling" }]);
+  } else await visits(w);
+  await w.graph.ask(B, A, "friend");
+  const back = meanwhile(w, { put: away });
+  await w.graph.answer(A, B, true);
+  back();
+  expect(underWay(w.own, A)).toHaveLength(1);
+  return { w, old };
+};
+
+describe.each([false, true])("an old page, and a yes to a newer request under way (settling: %s)", (settling) => {
+  test("it is left alone", async () => {
+    const { w, old } = await newerUnderWay(settling);
     expect(await w.graph.end(A, B, "friend", old)).toEqual(NOW);
     await visits(w);
     expect(await sides(w)).toEqual(BOTH);
-  },
-);
+  });
+
+  test("also where the member's own record is gone", async () => {
+    const { w, old } = await newerUnderWay(settling);
+    w.own.delete(mine);
+    expect(await w.graph.end(A, B, "friend", old)).toEqual(NOW);
+    await visits(w);
+    expect(await sides(w)).toEqual(BOTH);
+  });
+
+  test("also where that record comes too late, or not at first", async () => {
+    for (const gone of [false, true]) {
+      const { w, old } = await newerUnderWay(settling);
+      if (gone) w.own.delete(mine);
+      let reads = 0;
+      const slow = w.ports.own.get.bind(w.ports.own);
+      const back = meanwhile(w, {
+        get: async (...asked) => {
+          if (reads++ === 0) await Bun.sleep(MEANT_PATIENCE_MS + 50);
+          return slow(...asked);
+        },
+      });
+      expect(await w.graph.end(A, B, "friend", old)).toEqual(NOW);
+      back();
+      await visits(w);
+      expect(await sides(w)).toEqual(BOTH);
+    }
+  }, 15_000);
+
+  test("also when it is pressed again after a first press that could not read", async () => {
+    const { w, old } = await newerUnderWay(settling);
+    const back = meanwhile(w, { get: away });
+    await w.graph.end(A, B, "friend", old);
+    back();
+    expect(await w.graph.end(A, B, "friend", old)).toEqual(NOW);
+    await visits(w);
+    expect(await sides(w)).toEqual(BOTH);
+  });
+});
+
+test("a yes to the very friendship the page shows is taken back where the record is gone", async () => {
+  const w = world();
+  await w.graph.ask(B, A, "friend");
+  const id = String((w.own.get(`${B} ${FRIEND} ${A}`) as { requestId: string }).requestId);
+  const back = meanwhile(w, { put: away });
+  await w.graph.answer(A, B, true);
+  back();
+  expect(underWay(w.own, A)).toHaveLength(1);
+  expect(await w.graph.end(A, B, "friend", id)).toMatchObject({ ok: true });
+  await visits(w);
+  expect(await sides(w)).toEqual(NEITHER);
+});
+
+test("while the request it shows still waits, the yes to one that crossed it goes too, also after a try cut off", async () => {
+  const w = world();
+  await w.graph.ask(B, A, "friend");
+  await w.graph.ask(A, B, "friend");
+  const id = await named(w, A);
+  const unwritten = meanwhile(w, { put: away });
+  await w.graph.answer(A, B, true);
+  unwritten();
+  const [yes = ""] = underWay(w.own, A);
+  expect((w.own.get(yes) as { requestId: string }).requestId).not.toBe(id);
+  const unread = meanwhile(w, { get: away });
+  await w.graph.end(A, B, "friend", id);
+  unread();
+  const write = w.ports.own.put.bind(w.ports.own);
+  let refused = 0;
+  // The end of the other one is refused once.
+  const cut: Port["put"] = async (did, collection, rkey, value) => {
+    const { kind, requestId } = value as { kind?: string; requestId?: string };
+    return kind === "friend-ended" && requestId !== id && refused++ === 0
+      ? away()
+      : write(did, collection, rkey, value);
+  };
+  Object.assign(w.ports.own, { put: cut });
+  await visits(w);
+  await visits(w);
+  expect(refused).toBeGreaterThan(1);
+  expect(await sides(w)).toEqual(NEITHER);
+});
+
+test("the friendship it shows ends for the other person too where the member's own record is gone", async () => {
+  const w = world();
+  await befriend(w);
+  const friendship = await named(w, A);
+  w.own.delete(mine);
+  expect(await w.graph.end(A, B, "friend", friendship)).toEqual(NOW);
+  await visits(w);
+  expect(await sides(w)).toEqual(NEITHER);
+  expect(await w.ports.ended.between(A, B)).toEqual([]);
+});
+
+describe("a name alone does not take the place of an ending that is not finished", () => {
+  /** A ended a friendship while A's server took nothing, so that ending is still to be finished. */
+  const unfinished = async (w: World, name?: string) => {
+    const back = meanwhile(w, { get: away });
+    expect(await w.graph.end(A, B, "friend", name)).toEqual({ ok: true, value: { waiting: true } });
+    return back;
+  };
+
+  test("one that names none still ends whichever there was", async () => {
+    const w = world();
+    await befriend(w);
+    const old = await named(w, A);
+    await w.graph.end(A, B, "friend");
+    await visits(w);
+    await befriend(w);
+    const back = await unfinished(w);
+    const [before] = await w.ports.ended.between(A, B);
+    expect(await w.graph.end(A, B, "friend", old)).toEqual({ ok: true, value: { waiting: true } });
+    expect(await w.ports.ended.between(A, B)).toEqual(before === undefined ? [] : [before]);
+    back();
+    await visits(w);
+    expect(await sides(w)).toEqual(NEITHER);
+  });
+
+  test("one that read its record keeps it", async () => {
+    const w = world();
+    await befriend(w);
+    const old = await named(w, A);
+    await w.graph.end(A, B, "friend");
+    await visits(w);
+    await befriend(w);
+    const remove = w.ports.members.remove.bind(w.ports.members);
+    Object.assign(w.ports.members, { remove: away });
+    const now = await named(w, A);
+    await w.graph.end(A, B, "friend", now);
+    const back = meanwhile(w, { get: away });
+    expect(await w.graph.end(A, B, "friend", old)).toEqual({ ok: true, value: { waiting: true } });
+    expect(await w.ports.ended.between(A, B)).toMatchObject([{ record: { id: now } }]);
+    back();
+    Object.assign(w.ports.members, { remove });
+    await visits(w);
+    expect(await sides(w)).toEqual(NEITHER);
+  });
+
+  test("a no to a request stays one, and says nothing of another friendship", async () => {
+    const w = world();
+    await w.graph.ask(B, A, "friend");
+    const id = String((w.own.get(`${B} ${FRIEND} ${A}`) as { requestId: string }).requestId);
+    const unwritten = meanwhile(w, { put: away });
+    await w.graph.answer(A, B, true);
+    unwritten();
+    const back = meanwhile(w, { get: away });
+    await w.graph.answer(A, B, false);
+    const before = await w.ports.ended.between(A, B);
+    expect(before).toMatchObject([{ record: { id, declined: true } }]);
+    expect(await w.graph.end(A, B, "friend", "another")).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(await w.graph.end(A, B, "friend", id)).toEqual({ ok: true, value: { waiting: true } });
+    expect(await w.ports.ended.between(A, B)).toEqual(before);
+    back();
+    await visits(w);
+    expect(await sides(w)).toEqual(NEITHER);
+  });
+
+  test("of two names that nobody can check, the second is not taken, and the first holds", async () => {
+    const w = world();
+    await befriend(w);
+    const old = await named(w, A);
+    await w.graph.end(A, B, "friend");
+    await visits(w);
+    await befriend(w);
+    const back = await unfinished(w, await named(w, A));
+    expect(await w.graph.end(A, B, "friend", old)).toEqual({ ok: false, failure: "pds_unreachable" });
+    back();
+    await visits(w);
+    expect(await sides(w)).toEqual(NEITHER);
+  });
+});
 
 test("a second press goes on with an ending that is not finished", async () => {
   const w = world();
