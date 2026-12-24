@@ -39,11 +39,11 @@ export async function newMember(admin: Admin): Promise<string> {
   return userId;
 }
 
-/** A session of the member's that began `agoS` seconds ago: its token. */
+/** A session of the member's that began `agoS` seconds ago and that its browser has used: its token. */
 export async function newSession(admin: Admin, agoS = 0): Promise<string> {
   const token = randomUUID();
-  await admin(`INSERT INTO auth."session" ("createdAt", "expiresAt", token, "updatedAt", "userId", did)
-    SELECT now() - interval '${agoS} seconds', now() + interval '1 day', '${token}', now(), id, '${FACTOR_DID}'
+  await admin(`INSERT INTO auth."session" ("createdAt", "expiresAt", token, "updatedAt", "userId", did, arrived)
+    SELECT now() - interval '${agoS} seconds', now() + interval '1 day', '${token}', now(), id, '${FACTOR_DID}', true
     FROM auth."user"`);
   return token;
 }

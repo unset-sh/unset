@@ -242,18 +242,23 @@ export function createPasskeys(auth: Auth, changes: FactorChanges): PasskeysPort
     // Update and delete do not apply `freshSessionMiddleware`, so a stale session is refused here, before the plugin.
     // The plugin's UNAUTHORIZED is a passkey of another member (`requireResourceOwnership`,
     // `forbiddenStatus: "UNAUTHORIZED"`): not found, as one that does not exist. `SESSION_NOT_FRESH` is not that.
-    // A name is what the member trusts when they pick a passkey, so only a passkey assertion may change one.
+    // A name is what the member trusts when they pick a passkey, so only a passkey assertion may change one. Alone for the
+    // member, so that a passkey removed at the same moment has confirmed no new name.
     async rename(headers, id, name) {
       if ((await freshness(headers)) === "stale") return { ok: false, reason: "sign_in_again" };
       if (!UUID.test(id)) return { ok: false, reason: "not_found" };
-      const { state } = await confirmationState(auth, headers, "passkey");
-      if (state === "passkey_missing") return { ok: false, reason: "not_found" };
-      if (state === "passkey_required") return { ok: false, reason: state };
       try {
-        const { passkey } = (await asCaller(auth, headers, () =>
-          auth.api.updatePasskey({ headers, body: { id, name } }),
-        )) as { passkey: Stored };
-        return { ok: true, passkey: summary(passkey) };
+        const renamed = await aloneFor(auth, changes, headers, async () => {
+          const { state } = await confirmationState(auth, headers, "passkey");
+          if (state !== "fresh") return state;
+          const { passkey } = (await asCaller(auth, headers, () =>
+            auth.api.updatePasskey({ headers, body: { id, name } }),
+          )) as { passkey: Stored };
+          return passkey;
+        });
+        if (renamed === "passkey_required") return { ok: false, reason: renamed };
+        if (typeof renamed === "string") return { ok: false, reason: "not_found" };
+        return { ok: true, passkey: summary(renamed) };
       } catch (error) {
         const reason = refused(error);
         if (reason !== null) return { ok: false, reason };
@@ -269,9 +274,11 @@ export function createPasskeys(auth: Auth, changes: FactorChanges): PasskeysPort
       if (state === "passkey_missing") return "not_found";
       try {
         const result = await gatedChange(auth, changes, headers, async ({ user }, made) => {
+          const own = (await asCaller(auth, headers, () => auth.api.listPasskeys({ headers }))) as Stored[];
+          if (!own.some((passkey) => passkey.id === id.toLowerCase())) return "not_found" as const;
+          await endConfirmations(await auth.$context, user.id, ["passkey"]);
           await asCaller(auth, headers, () => auth.api.deletePasskey({ headers, body: { id } }));
           made("passkey_removed");
-          await endConfirmations(await auth.$context, user.id, ["passkey"]);
           return "ok" as const;
         });
         return result === "no_session" ? "not_found" : result;

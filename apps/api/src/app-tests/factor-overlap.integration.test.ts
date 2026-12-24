@@ -302,6 +302,23 @@ const cases: readonly Case[] = [
     rightFirst: [204, 204, "0 passkeys, 1 apps, none"],
   },
   {
+    what: "removing a passkey, and renaming another one, confirmed with a passkey in another browser",
+    ready: async () => {
+      const [own, other] = [await one.signIn(), await two.signIn()];
+      const passkey = await one.addPasskey(own);
+      await one.confirmByPasskey(own);
+      const kept = await one.addPasskey(own);
+      await one.confirmByPasskey(own);
+      await two.confirmByPasskey(other);
+      return {
+        left: () => one.outcome(own, "DELETE", `/me/passkeys/${passkey}`),
+        right: () => two.outcome(other, "PATCH", `/me/passkeys/${kept}`, { name: "Phone" }),
+      };
+    },
+    leftFirst: [204, [403, "passkey_required"], "1 passkeys, 0 apps, none"],
+    rightFirst: [204, 200, "1 passkeys, 0 apps, none"],
+  },
+  {
     what: "removing the security email, and confirming with a code sent to it in another browser",
     ready: async () => {
       await one.proven(ADDRESS);

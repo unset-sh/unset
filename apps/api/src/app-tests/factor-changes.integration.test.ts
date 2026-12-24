@@ -412,6 +412,128 @@ describe("who hears of a change", () => {
   });
 });
 
+/** What ends a way: the write that takes or replaces it, how to get there, and what is left when it was not done. */
+type Ending = readonly [
+  what: string,
+  write: string,
+  /** Confirms with the way in both browsers, and gives the change. */
+  ready: (browser: string, other: string) => Promise<() => Promise<unknown>>,
+  left: string,
+];
+const confirmsWith = (browser: string, code: string | undefined) =>
+  outcome(browser, "POST", "/me/confirmations", { method: "backup", code });
+const endings: readonly Ending[] = [
+  [
+    "removing a passkey",
+    `DELETE ON auth.passkey`,
+    async (browser, other) => {
+      const passkey = await addPasskey(browser);
+      await confirmByPasskey(browser);
+      await confirmByPasskey(other);
+      return () => outcome(browser, "DELETE", `/me/passkeys/${passkey}`);
+    },
+    "1 passkeys, 0 apps, none",
+  ],
+  [
+    "removing the app",
+    `DELETE ON auth."twoFactor"`,
+    async (browser, other) => {
+      const { backupCodes } = await addAuthenticator(browser);
+      await confirmsWith(browser, backupCodes[0]);
+      await confirmsWith(other, backupCodes[1]);
+      return () => outcome(browser, "DELETE", "/me/authenticator");
+    },
+    "0 passkeys, 1 apps, none",
+  ],
+  [
+    "replacing the backup codes",
+    `UPDATE ON auth."twoFactor"`,
+    async (browser, other) => {
+      const { backupCodes } = await addAuthenticator(browser);
+      await confirmsWith(browser, backupCodes[0]);
+      await confirmsWith(other, backupCodes[1]);
+      return () => outcome(browser, "POST", "/me/backup-codes");
+    },
+    "0 passkeys, 1 apps, none",
+  ],
+  [
+    "changing the security email",
+    `UPDATE OF "securityEmail" ON auth."user"`,
+    async (browser, other) => {
+      await proven(ADDRESS);
+      await confirmByEmail(browser);
+      await confirmByEmail(other);
+      await ask(browser, "POST", "/me/security-email-registrations", { email: "new@x.example" });
+      const code = mailedCode();
+      return () => outcome(browser, "PUT", "/me/security-email", { code });
+    },
+    `0 passkeys, 0 apps, ${ADDRESS}`,
+  ],
+  [
+    "removing the security email",
+    `UPDATE OF "securityEmail" ON auth."user"`,
+    async (browser, other) => {
+      await proven(ADDRESS);
+      await confirmByEmail(browser);
+      await confirmByEmail(other);
+      return () => outcome(browser, "DELETE", "/me/security-email");
+    },
+    `0 passkeys, 0 apps, ${ADDRESS}`,
+  ],
+];
+
+describe("a change that stops between ending what its way confirmed and taking the way", () => {
+  /** Runs `work` while Postgres refuses `write`, as when it goes away right there. */
+  async function refusing<T>(write: string, when: string, work: () => Promise<T>): Promise<T> {
+    await admin(`CREATE OR REPLACE FUNCTION public.refuse() RETURNS trigger LANGUAGE plpgsql
+      AS $$ BEGIN RAISE EXCEPTION 'refused for a test'; END $$`);
+    await admin(`CREATE TRIGGER refuse BEFORE ${write} FOR EACH ROW ${when} EXECUTE FUNCTION public.refuse()`);
+    try {
+      return await work();
+    } finally {
+      await admin(`DROP TRIGGER refuse ON ${write.slice(write.indexOf(" ON ") + 4)}`);
+    }
+  }
+  const has = async () => {
+    const row = await admin(`SELECT (SELECT count(*) FROM auth.passkey),
+      (SELECT count(*) FROM auth."twoFactor" WHERE verified), coalesce((SELECT "securityEmail" FROM auth."user"), 'none')`);
+    const [passkeys, apps, email] = row.split("|");
+    return `${passkeys} passkeys, ${apps} apps, ${email}`;
+  };
+  /** How many of the member's sessions have a confirmation. */
+  const confirmed = () => admin(`SELECT count(*) FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`);
+
+  test.each(endings)("%s: the way that could not be taken confirms anew", async (_what, write, ready, left) => {
+    const [browser, other] = [await signIn(), await signIn()];
+    const change = await ready(browser, other);
+    await admin("DELETE FROM app.notification");
+    expect(await confirmed()).toBe("2");
+    expect(await refusing(write, "", change)).toEqual(expect.arrayContaining([expect.any(Number)]));
+    expect([await has(), await confirmed()]).toEqual([left, "0"]);
+    expect(await inbox(other)).toEqual([]);
+  });
+
+  test.each(endings)("%s: nothing is taken while what it confirmed stands", async (_what, _write, ready, left) => {
+    const [browser, other] = [await signIn(), await signIn()];
+    const change = await ready(browser, other);
+    await admin("DELETE FROM app.notification");
+    const stepUp = "WHEN (old.identifier LIKE 'passkey-step-up:%')";
+    expect(await refusing("DELETE ON auth.verification", stepUp, change)).toEqual(
+      expect.arrayContaining([expect.any(Number)]),
+    );
+    expect([await has(), await confirmed()]).toEqual([left, "2"]);
+    expect(await inbox(other)).toEqual([]);
+  });
+
+  test("asking to remove a passkey that is not there ends nothing", async () => {
+    const browser = await signIn();
+    await addPasskey(browser);
+    await confirmByPasskey(browser);
+    expect(await outcome(browser, "DELETE", `/me/passkeys/${randomUUID()}`)).toEqual([404, "not_found"]);
+    expect(await confirmed()).toBe("1");
+  });
+});
+
 describe("wrong codes", () => {
   const guess = (browser: string) =>
     outcome(browser, "POST", "/me/confirmations", { method: "authenticator", code: "000000" });

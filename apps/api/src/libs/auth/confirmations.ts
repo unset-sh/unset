@@ -234,7 +234,8 @@ export function gatedChange<T>(
  * Ends what `methods` confirmed for the member, in every session: a method that is removed or replaced must not go on
  * opening things for the rest of its five minutes. Which passkey confirmed is not kept, so removing one ends them all.
  * A code mailed to prove a new address was opened by some confirmation, and which one is not kept either, so all of
- * those end too. Only inside a change (`alone`), where such a code is also written.
+ * those end too. Only inside a change (`alone`), where such a code is also written, and before the method itself goes: a
+ * change that stops in between then costs a new confirmation, and leaves none by a method that is gone.
  */
 export async function endConfirmations(context: Context, userId: string, methods: readonly ConfirmedWith[]) {
   await context.adapter.deleteMany({
@@ -537,18 +538,14 @@ export function createConfirmations(
     async removeAuthenticator(headers) {
       return gated(headers, async (found, made) => {
         const ctx = await context;
+        const row = await twoFactorOf(ctx, found.user.id);
+        if (row === null) return "not_found" as const;
         // One that was started and never proven was no way to confirm.
-        const proven = (await twoFactorOf(ctx, found.user.id))?.verified === true;
+        const proven = row.verified === true;
+        if (proven) await endConfirmations(ctx, found.user.id, ["authenticator", "backup"]);
         // Not the plugin's `disableTwoFactor`, which swaps the session.
-        const removed = await ctx.adapter.deleteMany({
-          model: "twoFactor",
-          where: [{ field: "userId", value: found.user.id }],
-        });
-        if (removed === 0) return "not_found" as const;
-        if (proven) {
-          made("authenticator_removed");
-          await endConfirmations(ctx, found.user.id, ["authenticator", "backup"]);
-        }
+        await ctx.adapter.deleteMany({ model: "twoFactor", where: [{ field: "userId", value: found.user.id }] });
+        if (proven) made("authenticator_removed");
         return "ok" as const;
       });
     },
@@ -556,11 +553,11 @@ export function createConfirmations(
     async newBackupCodes(headers) {
       const result = await gated(headers, async (found, made) => {
         if ((await twoFactorOf(await context, found.user.id))?.verified !== true) return "not_found" as const;
+        await endConfirmations(await context, found.user.id, ["backup"]);
         const { backupCodes } = await asCaller(auth, headers, () =>
           auth.api.generateBackupCodes({ headers, body: {} }),
         );
         made("backup_codes_replaced");
-        await endConfirmations(await context, found.user.id, ["backup"]);
         return backupCodes;
       });
       return Array.isArray(result) ? { ok: true, backupCodes: result } : { ok: false, reason: result };
@@ -589,13 +586,13 @@ export function createConfirmations(
         const ctx = await context;
         if (first === true ? await hasMethod(ctx, found) : strong !== true && (await hasStrong(ctx, found)))
           return "code_expired";
+        const before = verifiedEmailOf(found);
+        if (before !== null && before !== email) await endConfirmations(ctx, found.user.id, ["email"]);
         await ctx.internalAdapter.updateUser(found.user.id, {
           securityEmail: email,
           securityEmailVerifiedAt: new Date(),
         });
-        const before = verifiedEmailOf(found);
         if (before !== email) made(before === null ? "email_added" : "email_changed");
-        if (before !== null && before !== email) await endConfirmations(ctx, found.user.id, ["email"]);
         return "ok";
       });
     },
@@ -604,9 +601,9 @@ export function createConfirmations(
       return gated(headers, async (found, made) => {
         if (verifiedEmailOf(found) === null) return "not_found" as const;
         const ctx = await context;
+        await endConfirmations(ctx, found.user.id, ["email"]);
         await ctx.internalAdapter.updateUser(found.user.id, { securityEmail: null, securityEmailVerifiedAt: null });
         made("email_removed");
-        await endConfirmations(ctx, found.user.id, ["email"]);
         return "ok" as const;
       });
     },

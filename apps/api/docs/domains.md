@@ -877,8 +877,10 @@ A change is judged when it starts and again when it ends, under one advisory loc
 (`LockNamespace.confirmationMethods`), so two changes at once cannot both count as the first. A code sent to a new
 address while the member had no stronger way stops working once they have one. Once a method is removed or replaced,
 what it confirmed ends in all the member's sessions, and so does every code still out to prove a new address, which such
-a confirmation may have opened. A passkey is checked under the same lock, so one removed meanwhile confirms nothing. A
-member who lost their passkey and has only the security email left cannot change their ways to confirm until recovery
+a confirmation may have opened. All of that ends before the method itself goes, so a change that stops in between costs a
+new confirmation and leaves none by a method that is gone. A passkey is checked under the same lock, and so is the
+confirmation that renaming one needs, so one removed meanwhile confirms nothing. A member who lost their passkey and has
+only the security email left cannot change their ways to confirm until recovery
 ([decision 0004](../../../docs/decisions/0004-recovery-proves-identity-inside-unset.md)) is built; they can sign in, use
 their page and ask for deletion.
 
@@ -905,6 +907,8 @@ the words). A session that guesses uses up its own tries first, not those of the
 | `confirmCodesToAddress` | codes sent by email to confirm with                               | that address, whichever sessions ask       | 15   | 1 day       | "No more codes are sent until tomorrow. Use the newest one, or another way to confirm."   |
 | `setupCodesToAddress`   | codes sent by email to prove a new address                        | that address, whichever members ask for it | 5    | 1 day       | "No more codes are sent until tomorrow. Use the newest one, or another way to confirm."   |
 | `authenticatorCode`     | uses of one code of the authenticator app                         | the member                                 | 1    | 90 seconds  | "That code didn't work. Check it and try again."                                          |
+
+Using a code sent by email ends its minute, so the next one can be sent at once; the counts for a day stay.
 
 A passkey is not counted: it cannot be guessed. A day begins with the first one counted. Web also
 limits how fast one member asks (`codes` and `security` in `apps/web/src/lib/server/http/limits/policies.ts`).
