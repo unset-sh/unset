@@ -282,6 +282,21 @@ describe("Core and the SDK's fake give a plugin the same answers", () => {
     expect(sdk).toEqual(core);
   });
 
+  test("invalid for a notice without words or of more than one line, which counts as none of the hour's", async () => {
+    const { core, sdk } = await answers(withSettings, all, [
+      ...["", "One\ntwo", "One\r\ntwo", "A\ttab"].map((text): Call => ["sh.unset.plugin.notify", { text }]),
+      ...Array.from({ length: LIMITS.noticesPerHour + 1 }, (): Call => ["sh.unset.plugin.notify", { text: "Hello" }]),
+    ]);
+    expect(core).toEqual(
+      ran(
+        ...[1, 2, 3, 4].map(() => refused("invalid")),
+        ...Array.from({ length: LIMITS.noticesPerHour }, () => EMPTY),
+        refused("rate_limited"),
+      ),
+    );
+    expect(sdk).toEqual(core);
+  });
+
   test("too_large past what a plugin may store, rate_limited past its notices of an hour", async () => {
     const big = "x".repeat(30_000);
     const fits = Math.floor(LIMITS.storedBytes / big.length);

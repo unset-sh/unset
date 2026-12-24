@@ -146,7 +146,7 @@ await core.call("sh.unset.plugin.notify", {
 });
 ```
 
-`href` is 1 to 200 of `A-Za-z0-9-._~/?=&%`, `dedupeKey` 1 to 64 of `A-Za-z0-9-._:`; anything else answers `invalid`. Every
+`text` and `topic` are one line each and not empty, `href` is 1 to 200 of `A-Za-z0-9-._~/?=&%`, `dedupeKey` 1 to 64 of `A-Za-z0-9-._:`; anything else answers `invalid`. Every
 notice opens your page; read `location.hash` in `ui.html` to go to the place. Replacing a notice still counts toward
 the hourly limit, which is per plugin whatever the topic.
 
