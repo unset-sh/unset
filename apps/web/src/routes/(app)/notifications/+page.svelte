@@ -394,12 +394,15 @@
 {#snippet detail(entry: NotificationView)}
   {@render back()}
   <h2 id="notification-detail-title" class="flex items-center gap-2 text-xl font-medium">
-    <Icon name={entry.icon} size={20} />{entry.title}
+    <Icon name={entry.icon} size={20} class="shrink-0" /><span class="min-w-0 [overflow-wrap:anywhere]"
+      >{entry.title}</span
+    >
   </h2>
-  <time class="text-sm text-muted-foreground" datetime={entry.sentAt} title={timeText(entry.sentAt)}
-    >{agoText(entry.sentAt, now)}</time
-  >
-  <p class="mt-3 text-sm">{entry.body}</p>
+  <p class="text-sm [overflow-wrap:anywhere] text-muted-foreground">
+    {#if entry.handle !== undefined}@{entry.handle} ·{/if}
+    <time datetime={entry.sentAt} title={timeText(entry.sentAt)}>{agoText(entry.sentAt, now)}</time>
+  </p>
+  <p class="mt-3 text-sm [overflow-wrap:anywhere]">{entry.body}</p>
   <div class="mt-4 flex flex-wrap items-center gap-2">
     {#if entry.plugin !== undefined}
       <Button

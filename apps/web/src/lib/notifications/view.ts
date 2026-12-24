@@ -8,6 +8,8 @@ export type NotificationView = Omit<ReasonScreen, "topicTitle" | "topicBody" | "
   readonly reason: string;
   /** What the entry is about, as the API wrote it: a handle or DID for a request, else a label. */
   readonly topic: string | null;
+  /** The proven handle of whom `title` calls by a name they chose; it is shown wherever the title is. */
+  readonly handle?: string;
   readonly sentAt: string;
   readonly seen: boolean;
   /** This browser asked for what it reports, so it cannot dismiss it. */
@@ -95,6 +97,7 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
     id: entry.id,
     reason: entry.reason,
     topic: entry.topic,
+    ...(entry.name === undefined || entry.topic === null ? {} : { handle: entry.topic }),
     sentAt: entry.sentAt,
     seen: entry.seen,
     ...(entry.own === undefined ? {} : { own: entry.own }),
