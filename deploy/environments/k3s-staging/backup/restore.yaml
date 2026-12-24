@@ -6,6 +6,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: restore-choose
+  namespace: unset
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 900
@@ -53,6 +54,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: restore-unset
+  namespace: unset
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 7200
@@ -187,6 +189,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: restore-plc
+  namespace: unset
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 7200
@@ -257,6 +260,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: restore-ozone
+  namespace: unset
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 7200
@@ -327,6 +331,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: restore-pds
+  namespace: unset
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 7200
@@ -393,6 +398,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: restore-group-host
+  namespace: unset
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 7200
@@ -459,6 +465,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: restore-rustfs
+  namespace: unset
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 7200
@@ -514,6 +521,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: restore
+  namespace: unset
 spec:
   podSelector: { matchExpressions: [{ key: app, operator: In, values: [restore-files, restore-database] }] }
   policyTypes: [Ingress, Egress]
@@ -533,6 +541,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: restore-to-unset
+  namespace: unset
 spec:
   podSelector: { matchLabels: { app: restore-database, database: unset } }
   policyTypes: [Egress]
@@ -544,6 +553,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: restore-into-unset
+  namespace: unset
 spec:
   podSelector: { matchLabels: { cnpg.io/cluster: postgres } }
   policyTypes: [Ingress]
@@ -555,6 +565,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: restore-to-plc
+  namespace: unset
 spec:
   podSelector: { matchLabels: { app: restore-database, database: plc } }
   policyTypes: [Egress]
@@ -566,6 +577,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: restore-into-plc
+  namespace: unset
 spec:
   podSelector: { matchLabels: { cnpg.io/cluster: plc-db } }
   policyTypes: [Ingress]
@@ -577,6 +589,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: restore-to-ozone
+  namespace: unset
 spec:
   podSelector: { matchLabels: { app: restore-database, database: ozone } }
   policyTypes: [Egress]
@@ -588,6 +601,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: restore-into-ozone
+  namespace: unset
 spec:
   podSelector: { matchLabels: { cnpg.io/cluster: ozone-db } }
   policyTypes: [Ingress]
@@ -599,6 +613,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: restore-from
+  namespace: unset
 spec:
   podSelector: { matchLabels: { app: rustfs-backup } }
   policyTypes: [Ingress]
