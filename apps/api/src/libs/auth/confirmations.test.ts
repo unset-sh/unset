@@ -489,6 +489,19 @@ describe("taking a confirmation for an account deletion", () => {
     expect(kept.has(stepUpKey("s1"))).toBe(false);
   });
 
+  test("deleting takes only one made for it, which counts for everything else too", async () => {
+    const { auth, confirmations, kept } = world({ app: "proven" });
+    keep(kept, confirmedBy("u1", "authenticator"));
+    expect(await actionGate(auth, h)).toBeNull();
+    expect(await actionGate(auth, h, "account_deletion")).toBe("passkey_required");
+    expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP, purpose: "account_deletion" })).toBe(
+      "ok",
+    );
+    expect([await actionGate(auth, h), await actionGate(auth, h, "account_deletion")]).toEqual([null, null]);
+    expect(await takeConfirmation(auth, h, "account_deletion")).toBeNull();
+    expect(await actionGate(auth, h)).toBe("passkey_required");
+  });
+
   test("a member with no way to confirm has nothing to take, and no session is no_session", async () => {
     expect(await takeConfirmation(world().auth, h)).toBeNull();
     const signedOut = world();

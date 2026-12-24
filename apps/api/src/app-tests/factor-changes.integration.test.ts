@@ -319,17 +319,19 @@ describe("a confirmation once its method is gone", () => {
       WHERE s.token = '${browser}'`)) === "1";
 
   test("an authenticator's and a backup code's end in every browser when the app is removed, a passkey's stays", async () => {
-    const [own, app, backup] = [await signIn(), await signIn(), await signIn()];
+    const [own, app, backup, leaving] = [await signIn(), await signIn(), await signIn(), await signIn()];
     const { uri, backupCodes } = await addAuthenticator(own);
-    const confirm = (browser: string, method: string, code: string | undefined) =>
-      outcome(browser, "POST", "/me/confirmations", { method, code });
+    const confirm = (browser: string, method: string, code: string | undefined, purpose?: string) =>
+      outcome(browser, "POST", "/me/confirmations", { method, code, purpose });
     expect(await confirm(own, "backup", backupCodes[0])).toBe(204);
     await addPasskey(own);
     await confirmByPasskey(own);
     expect(await confirm(app, "authenticator", totp(uri, 1))).toBe(204);
     expect(await confirm(backup, "backup", backupCodes[1])).toBe(204);
+    expect(await confirm(leaving, "backup", backupCodes[2], "account_deletion")).toBe(204);
+    expect(await confirmed(leaving)).toBe(true);
     expect(await outcome(own, "DELETE", "/me/authenticator")).toBe(204);
-    expect(await Promise.all([own, app, backup].map(confirmed))).toEqual([true, false, false]);
+    expect(await Promise.all([own, app, backup, leaving].map(confirmed))).toEqual([true, false, false, false]);
     expect(await outcome(app, "POST", "/me/passkey-registrations")).toEqual(STRONG);
   });
 

@@ -16,6 +16,7 @@ import { jwt } from "better-auth/plugins/jwt";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { inArray, like, or } from "drizzle-orm";
 import { CONSENT_SCOPES } from "../../modules/agents/contracts.ts";
+import type { ConfirmedFor } from "../../modules/security/passkey/contracts.ts";
 import { BROWSER_NONCE_HEADER, SESSION_USE } from "../../modules/session/contracts.ts";
 import type { Fetch } from "../egress/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
@@ -54,8 +55,8 @@ export type ConfirmedWith = "passkey" | "authenticator" | "backup" | "email";
  * The value a confirmation is kept with: the user's id, and the method unless it was a mailed code, which opens the
  * least. A value that names none is therefore never taken for more (confirmations.ts `ACCEPTED`).
  */
-export const confirmedBy = (userId: string, method: ConfirmedWith): string =>
-  method === "email" ? userId : `${userId} ${method}`;
+export const confirmedBy = (userId: string, method: ConfirmedWith, purpose?: ConfirmedFor): string =>
+  `${method === "email" ? userId : `${userId} ${method}`}${purpose === undefined ? "" : ` for ${purpose}`}`;
 
 type VerificationRow = { identifier: string; value: string; expiresAt: Date };
 

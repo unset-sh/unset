@@ -8,7 +8,7 @@
 // more (`factorGate`), and a few take only a passkey. Removing a method ends what it confirmed, in every session.
 import { createHash, createHmac, hkdfSync, randomInt, timingSafeEqual } from "node:crypto";
 import { APIError } from "better-auth/api";
-import type { StepUp } from "../../modules/security/passkey/contracts.ts";
+import type { ConfirmedFor, StepUp } from "../../modules/security/passkey/contracts.ts";
 import type { CodeRefusal, ConfirmationsPort, Gate, SendMail } from "../../modules/security/confirmation/contracts.ts";
 import type { CodeAttempts } from "./code-attempts.ts";
 import {
@@ -113,13 +113,20 @@ const ACCEPTED = {
 export type Accepted = keyof typeof ACCEPTED;
 const HAS = { any: hasMethod, strong: hasStrong, passkey: hasPasskey } satisfies Record<Accepted, unknown>;
 
-/** Whether `kept` is this member's unexpired confirmation, by a method `accepted` names. */
+/**
+ * Whether `kept` is this member's unexpired confirmation, by a method `accepted` names. For a `purpose` only one made
+ * for just that counts.
+ */
 function freshFor(
   kept: { readonly value: string; readonly expiresAt: Date | string } | null,
   found: Found,
   accepted: Accepted = "any",
+  purpose?: ConfirmedFor,
 ): boolean {
-  const by = ACCEPTED[accepted].map((method) => confirmedBy(found.user.id, method));
+  const by = ACCEPTED[accepted].flatMap((method) => {
+    const made = confirmedBy(found.user.id, method, "account_deletion");
+    return purpose === undefined ? [confirmedBy(found.user.id, method), made] : [made];
+  });
   return kept !== null && by.includes(kept.value) && new Date(kept.expiresAt).getTime() > Date.now();
 }
 
@@ -133,13 +140,14 @@ export async function confirmationState(
   auth: Auth,
   headers: Headers,
   accepted: Accepted = "any",
+  purpose?: ConfirmedFor,
 ): Promise<{ state: StepUp; found: Found | null }> {
   const found = await readSession(auth, headers);
   if (found === null) return { state: "no_session", found };
   const context = await auth.$context;
   if (!(await HAS[accepted](context, found))) return { state: "passkey_missing", found };
   const kept = await context.internalAdapter.findVerificationValue(stepUpKey(found.session.id));
-  return { state: freshFor(kept, found, accepted) ? "fresh" : "passkey_required", found };
+  return { state: freshFor(kept, found, accepted, purpose) ? "fresh" : "passkey_required", found };
 }
 
 const signedInLately = (found: Found) =>
@@ -147,13 +155,14 @@ const signedInLately = (found: Found) =>
 
 /**
  * Whether the caller may do what asks for a confirmation of any kind: a fresh one, or, with none to confirm with yet, a
- * session signed in within ten minutes. Null when they may.
+ * session signed in within ten minutes. Null when they may. With a `purpose`, the confirmation was made for it.
  */
 export async function actionGate(
   auth: Auth,
   headers: Headers,
+  purpose?: ConfirmedFor,
 ): Promise<"no_session" | "sign_in_again" | "passkey_required" | null> {
-  const { state, found } = await confirmationState(auth, headers);
+  const { state, found } = await confirmationState(auth, headers, "any", purpose);
   if (state === "passkey_missing") return found !== null && signedInLately(found) ? null : "sign_in_again";
   return state === "fresh" ? null : state;
 }
@@ -232,7 +241,14 @@ export async function endConfirmations(context: Context, userId: string, methods
     model: "verification",
     where: [
       { field: "identifier", operator: "starts_with", value: stepUpKey("") },
-      { field: "value", operator: "in", value: methods.map((method) => confirmedBy(userId, method)) },
+      {
+        field: "value",
+        operator: "in",
+        value: methods.flatMap((method) => [
+          confirmedBy(userId, method),
+          confirmedBy(userId, method, "account_deletion"),
+        ]),
+      },
     ],
   });
 }
@@ -240,27 +256,29 @@ export async function endConfirmations(context: Context, userId: string, methods
 export async function takeConfirmation(
   auth: Auth,
   headers: Headers,
+  purpose?: ConfirmedFor,
 ): Promise<"no_session" | "passkey_required" | null> {
   const found = await readSession(auth, headers);
   if (found === null) return "no_session";
   const context = await auth.$context;
   if (!(await hasMethod(context, found))) return null;
   const kept = await context.internalAdapter.consumeVerificationValue(stepUpKey(found.session.id));
-  return freshFor(kept, found) ? null : "passkey_required";
+  return freshFor(kept, found, "any", purpose) ? null : "passkey_required";
 }
 
 /**
- * Keeps a confirmation against the session, by `method`, and, with `chatReset`, for that one chat hop's reset.
+ * Keeps a confirmation against the session, by `method`, and, with `chatReset`, for that one chat hop's reset. One made
+ * for a `purpose` counts for everything any other does.
  */
 export async function keepConfirmation(
   context: Context,
   found: Found,
   method: ConfirmedWith,
-  chatReset?: string,
+  { chatReset, purpose }: { readonly chatReset?: string | undefined; readonly purpose?: ConfirmedFor | undefined } = {},
 ): Promise<void> {
   await keepVerification(context.internalAdapter, {
     identifier: stepUpKey(found.session.id),
-    value: confirmedBy(found.user.id, method),
+    value: confirmedBy(found.user.id, method, purpose),
     expiresAt: new Date(Date.now() + STEP_UP_S * 1000),
   });
   if (chatReset !== undefined) {
@@ -586,7 +604,7 @@ export function createConfirmations(
       return sendEmailCode(found, email, "confirm");
     },
 
-    async confirm(headers, { method, code, chatReset }) {
+    async confirm(headers, { method, code, chatReset, purpose }) {
       return aloneFor(auth, changes, headers, async (found) => {
         const ctx = await context;
         if (method === "email") {
@@ -617,7 +635,7 @@ export function createConfirmations(
           }
         });
         if (result !== "ok") return result;
-        await keepConfirmation(ctx, found, method, chatReset);
+        await keepConfirmation(ctx, found, method, { chatReset, purpose });
         return "ok";
       });
     },

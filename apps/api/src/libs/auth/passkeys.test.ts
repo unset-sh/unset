@@ -278,6 +278,9 @@ describe("a chat reset's assertion", () => {
     expect(await passkeys.takeChatReset(new Headers(), "T".repeat(43))).toBe(false);
     expect(await passkeys.takeChatReset(new Headers(), state)).toBe(false);
     await passkeys.finishAssertion(new Headers(), { ceremony: "c", response: {}, chatReset: state });
+    const deleting = { ceremony: "c", response: {}, purpose: "account_deletion" } as const;
+    expect(await passkeys.finishAssertion(new Headers(), deleting)).toBe("ok");
+    expect(kept.get(stepUpKey("s1"))?.value).toBe(confirmedBy("u1", "passkey", "account_deletion"));
     expect(await passkeys.takeChatReset(new Headers(), state)).toBe(true);
     expect(await passkeys.takeChatReset(new Headers(), state)).toBe(false);
   });

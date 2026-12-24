@@ -110,9 +110,9 @@ export function createPasskeys(auth: Auth, changes: FactorChanges): PasskeysPort
   return {
     // A fresh confirmation, not the session's age, is what deleting the account needs (accounts.ts); refused here,
     // before records=delete clears the PDS.
-    gate: (headers) => actionGate(auth, headers),
+    gate: (headers, purpose) => actionGate(auth, headers, purpose),
 
-    takeStepUp: (headers) => takeConfirmation(auth, headers),
+    takeStepUp: (headers, purpose) => takeConfirmation(auth, headers, purpose),
 
     stepUp: async (headers, options) =>
       (await confirmationState(auth, headers, options?.passkeyOnly === true ? "passkey" : "any")).state,
@@ -137,7 +137,7 @@ export function createPasskeys(auth: Auth, changes: FactorChanges): PasskeysPort
     // The plugin consumes the challenge once, checks origin, host, user verification and counter, then calls
     // better-auth.ts's `afterVerification`, which checks the owner and keeps the assertion. Its sign-in is stopped
     // there, so UNABLE_TO_CREATE_SESSION is the success; an answer with a session means a sign-in happened and is thrown on.
-    async finishAssertion(headers, { ceremony, response, chatReset }) {
+    async finishAssertion(headers, { ceremony, response, chatReset, purpose }) {
       if (!COOKIE_OCTET.test(ceremony)) return "refused";
       try {
         await asCaller(auth, headers, async () =>
@@ -149,12 +149,12 @@ export function createPasskeys(auth: Auth, changes: FactorChanges): PasskeysPort
         );
       } catch (error) {
         const code = refusal(error);
-        // better-auth.ts's `afterVerification` already kept the confirmation; the chat reset is kept here.
+        // better-auth.ts's `afterVerification` already kept the confirmation; what it is for is kept here.
         if (code === "UNABLE_TO_CREATE_SESSION") {
-          if (chatReset !== undefined) {
+          if (chatReset !== undefined || purpose !== undefined) {
             const found = await readSession(auth, headers);
             if (found === null) return "no_session";
-            await keepConfirmation(await auth.$context, found, "passkey", chatReset);
+            await keepConfirmation(await auth.$context, found, "passkey", { chatReset, purpose });
           }
           return "ok";
         }
