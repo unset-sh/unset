@@ -278,17 +278,21 @@ describe("route access", () => {
   });
 
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const PROBLEM = "application/problem+json";
   /** The refusal `route` answers in `app` and the operations it called, and the refusal its guard gives, with none. */
   const refusalOf = async (app: ReturnType<typeof internalApi>, route: string) => {
     unusedCalls.length = 0;
     const response = await call(app, route);
     const type = response.headers.get("content-type");
-    return { route, type, body: await response.text(), called: [...unusedCalls] };
+    // Fields and not text: their order says nothing (RFC 9457, 3.1.2). A public route may answer something else.
+    const body: unknown = type === PROBLEM ? await response.json() : await response.text();
+    return { route, status: response.status, type, body, called: [...unusedCalls] };
   };
   const refusal = (route: string, status: number, title: string, code: string) => ({
     route,
-    type: "application/problem+json",
-    body: JSON.stringify({ type: "about:blank", title, status, code }),
+    status,
+    type: PROBLEM,
+    body: { type: "about:blank", title, status, code },
     called: [],
   });
 
