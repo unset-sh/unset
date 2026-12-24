@@ -3,10 +3,13 @@ import { randomUUID } from "node:crypto";
 import { type Browser, type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 import { type Account, type Hold, ORIGIN, PDS_HOST, stack } from "./stack.ts";
 
-/** An account no other journey uses: what one leaves behind is never where another starts. */
-let given = 0;
-export function newMember(): Account {
-  const account = stack().accounts[given++];
+/**
+ * An account no other journey uses: what one leaves behind is never where another starts. The stack counts them, because
+ * a failed test's process is replaced.
+ */
+export async function newMember(): Promise<Account> {
+  const next = await fetch(`${stack().control}/next`);
+  const account = stack().accounts[Number(await next.text())];
   if (account === undefined) throw new Error("no account left: name more in stack.ts");
   return account;
 }
@@ -57,9 +60,31 @@ export async function join(tab: Page, account: Account) {
 }
 
 /** A browser of their own, with the member signed in. */
-export async function signedIn(browser: Browser, account = newMember()) {
+export async function signedIn(browser: Browser) {
+  const account = await newMember();
   const context: BrowserContext = await browser.newContext();
   const tab = await context.newPage();
   await join(tab, account);
   return { account, context, tab };
+}
+
+/** A text card of `words` on the member's own page, saved. */
+export async function addCard(tab: Page, { handle }: Account, words: string) {
+  await tab.goto(`${ORIGIN}/me/@${handle}`);
+  await tab.getByRole("button", { name: "Add a card" }).first().click();
+  await tab.getByRole("dialog").getByRole("button", { name: /^Text/ }).click();
+  // The editor is in the new card, the last; a first page has an empty one of its own, which is not saved.
+  await tab.getByRole("article").getByRole("textbox").last().fill(words);
+  await tab.getByRole("button", { name: /^Save/ }).click();
+  await expect(tab.getByText("Saved", { exact: true })).toBeVisible();
+}
+
+export const cardOf = (tab: Page, words: string) => tab.getByRole("article").filter({ hasText: words });
+
+/** Who sees the card that says `words`, chosen in its menu on the page addCard left open. */
+export async function showCardTo(tab: Page, words: string, audience: string) {
+  await cardOf(tab, words).click({ button: "right" });
+  await tab.getByRole("menuitem", { name: /^Who sees this/ }).click();
+  await tab.getByRole("menuitemradio", { name: audience, exact: true }).click();
+  await expect(cardOf(tab, words).getByText(audience, { exact: true })).toBeVisible();
 }

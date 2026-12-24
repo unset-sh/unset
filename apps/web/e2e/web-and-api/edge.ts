@@ -73,10 +73,15 @@ const bodyOf = async (req: IncomingMessage) => {
   return Buffer.concat(chunks).toString("utf8");
 };
 
-/** Holds, asked for by a test: `/hold/<id>`, `/reached/<id>`, which answers once it is, and `/release/<id>`. */
+let accounts = 0;
+/**
+ * Holds, asked for by a test: `/hold/<id>`, `/reached/<id>`, which answers once it is, and `/release/<id>`. And `/next`,
+ * the number of the next unused account.
+ */
 createHttp((req, res) => {
   void (async () => {
     const [, what, id = ""] = (req.url ?? "").split("/");
+    if (what === "next") return void res.end(String(accounts++));
     if (what === "hold") {
       const hold = JSON.parse(await bodyOf(req)) as Hold;
       const held = { ...hold, reached: Promise.withResolvers<void>(), go: Promise.withResolvers<void>() };

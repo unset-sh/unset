@@ -23,7 +23,7 @@ async function isSignedIn(tab: Page, account: Account) {
 const refused = (tab: Page) => tab.getByRole("heading", { name: "You are already signed in" });
 
 test("a new member signs in at their own server and reaches their first page", async () => {
-  const account = newMember();
+  const account = await newMember();
   const tab = await context.newPage();
   await join(tab, account);
   await tab.goto(`${ORIGIN}/@${account.handle}`);
@@ -32,7 +32,7 @@ test("a new member signs in at their own server and reaches their first page", a
 });
 
 test("a second account's sign-in is refused, and the first stays signed in", async () => {
-  const [first, second] = [newMember(), newMember()];
+  const [first, second] = [await newMember(), await newMember()];
   const [one, two] = [await context.newPage(), await context.newPage()];
   await toOwnServer(two, second);
   await join(one, first);
@@ -43,7 +43,7 @@ test("a second account's sign-in is refused, and the first stays signed in", asy
 });
 
 test("of two sign-ins whose answers come late, one is signed in and the other is told", async () => {
-  const [first, second] = [newMember(), newMember()];
+  const [first, second] = [await newMember(), await newMember()];
   const [one, two] = [await context.newPage(), await context.newPage()];
   await toOwnServer(one, first);
   await toOwnServer(two, second);
@@ -64,7 +64,7 @@ test("of two sign-ins whose answers come late, one is signed in and the other is
 });
 
 test("signing out in one tab ends the other, and another browser stays signed in", async () => {
-  const account = newMember();
+  const account = await newMember();
   const [one, two] = [await context.newPage(), await context.newPage()];
   await join(one, account);
   const elsewhere = await browser.newContext();
