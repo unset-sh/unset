@@ -137,6 +137,7 @@ export const ERROR_CODES = {
   "community.not_an_editor": { status: 403, public: true },
   "community.settings_forbidden": { status: 403, public: true },
   "community.answers_needed": { status: 400, public: true },
+  "community.questions_changed": { status: 409, public: true },
   "community.join_form_invalid": { status: 400, public: true },
   "community.request_gone": { status: 403, public: true },
   "community.card_invalid": { status: 400, public: true },

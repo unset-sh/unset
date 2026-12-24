@@ -49,6 +49,12 @@ export function joinFormRecord(
   return lexicon.$safeParse(record).success ? { ok: true, record } : { ok: false };
 }
 
+const lines = (text: string) => text.replace(/\r\n?/g, "\n");
+
+/** Whether the form asks what the member was shown, in that order. Line ends don't count: a page's form sends its own. */
+export const sameQuestions = (now: readonly string[], shown: readonly string[]): boolean =>
+  now.length === shown.length && now.every((each, index) => lines(each) === lines(shown[index] ?? ""));
+
 /** The answers to send, trimmed: one for each question, none empty or over the limit. */
 export function checkAnswers(
   questions: readonly string[],

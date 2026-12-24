@@ -101,7 +101,7 @@ const TEXTS: readonly (readonly [route: string, text: string, body: (words: stri
     (words) => ({ rules: [{ title: "Rule", text: words }], questions: [] }),
   ],
   ["PUT /communities/:actor/join-form", "a question", (words) => ({ rules: [], questions: [words] })],
-  ["PUT /me/communities/:actor", "an answer", (words) => ({ answers: [words] })],
+  ["PUT /me/communities/:actor", "an answer", (words) => ({ questions: ["Why join?"], answers: [words] })],
 ];
 
 /** Routes that save cards, whose checks refuse each card by itself (own-documents.test.ts, own-pages.test.ts). */

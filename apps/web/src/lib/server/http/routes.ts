@@ -57,7 +57,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     maxBody: 1024,
     session: "required",
   },
-  // A community's request form: up to five answers of up to 250 characters, URL-encoded.
+  // A community's request form: up to five questions of up to 1200 bytes and answers of up to 250 characters, multipart.
   "/(app)/communities/[actor=actor]/join": {
     group: "app",
     limit: "default",

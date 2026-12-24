@@ -55,6 +55,8 @@
   const here = $derived(tabs.find((each) => each.tab === data.tab)?.href ?? page.url.pathname);
   /** Keeps the tab across a form post or edit, so a no-JS answer lands where it was asked. */
   const withQuery = (key: string) => `${here}${here.includes("?") ? "&" : "?"}${key}`;
+  /** A form's action, naming the community this page shows: the action takes it for no other. */
+  const ofCommunity = (action: string) => withQuery(`community=${data.community.did}&${action}`);
   const editHref = $derived(withQuery("edit"));
   /** Every save names its tab, the Public one too, and the community: the action takes neither for another. */
   const saveAction = $derived(`${page.url.pathname}?tab=${cardTab}&edit&community=${data.community.did}&/save`);
@@ -97,15 +99,15 @@
       {#if data.shell.signedIn && standing?.status === "member"}
         <Badge variant="secondary">Member</Badge>
       {:else if data.shell.signedIn && standing?.status === "pending"}
-        <form {@attach pending} method="POST" autocomplete="off" action={asOpened(withQuery("/withdraw"))}>
+        <form {@attach pending} method="POST" autocomplete="off" action={asOpened(ofCommunity("/withdraw"))}>
           <Button type="submit" size="sm" variant="outline">Withdraw request</Button>
         </form>
       {:else if data.shell.signedIn && standing?.joinPolicy === "approval"}
         <Button href={resolve("/(app)/communities/[actor=actor]/join", { actor: data.community.handle })} size="sm"
           >Ask to join</Button
         >
-      {:else if data.shell.signedIn && standing !== null && standing.joinPolicy !== "invite"}
-        <form {@attach pending} method="POST" autocomplete="off" action={asOpened(withQuery("/join"))}>
+      {:else if data.shell.signedIn && standing?.joinPolicy === "open"}
+        <form {@attach pending} method="POST" autocomplete="off" action={asOpened(ofCommunity("/join"))}>
           <Button type="submit" size="sm">Join</Button>
         </form>
       {/if}
@@ -148,6 +150,10 @@
     <p class="text-sm text-muted-foreground">Your request to join is waiting for an admin.</p>
   {:else if standing?.joinPolicy === "invite" && standing.status === "none"}
     <p class="text-sm text-muted-foreground">This community takes new members by invitation only.</p>
+  {:else if standing?.status === "none" && standing.joinPolicy === undefined}
+    <p class="text-sm text-muted-foreground">
+      unset can't tell how this community takes new members, so you can't join it here right now.
+    </p>
   {/if}
   <p role="status" class="text-sm">{said}</p>
   {#if form && "error" in form && !("save" in form)}
@@ -291,21 +297,11 @@
                   {/if}
                 </span>
                 <span class="flex gap-2">
-                  <form
-                    {@attach pending}
-                    method="POST"
-                    autocomplete="off"
-                    action={asOpened(withQuery(`community=${data.community.did}&/admit`))}
-                  >
+                  <form {@attach pending} method="POST" autocomplete="off" action={asOpened(ofCommunity("/admit"))}>
                     <input type="hidden" name="did" value={request.did} />
                     <Button type="submit" size="sm" aria-label="Let {who} in">Let in</Button>
                   </form>
-                  <form
-                    {@attach pending}
-                    method="POST"
-                    autocomplete="off"
-                    action={asOpened(withQuery(`community=${data.community.did}&/decline`))}
-                  >
+                  <form {@attach pending} method="POST" autocomplete="off" action={asOpened(ofCommunity("/decline"))}>
                     <input type="hidden" name="did" value={request.did} />
                     <Button type="submit" size="sm" variant="outline" aria-label="Decline {who}">Decline</Button>
                   </form>
@@ -378,7 +374,7 @@
         {@attach pending}
         method="POST"
         autocomplete="off"
-        action={asOpened(withQuery("/leave"))}
+        action={asOpened(ofCommunity("/leave"))}
         class="self-start"
       >
         <Button type="submit" variant="outline" size="sm">Leave {name}</Button>

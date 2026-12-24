@@ -301,12 +301,65 @@ describe("a member and their communities", () => {
               }),
         }),
       );
-    expect((await ask({ answers: ["Fun", " Hills "] })).status).toBe(200);
+    const questions = ["Why join?", "Where do you ride?"];
+    expect((await ask({ questions, answers: ["Fun", " Hills "] })).status).toBe(200);
     const missing = await ask();
     expect([missing.status, ((await missing.json()) as { code: string }).code]).toEqual([400, "answers_needed"]);
-    expect((await ask({ answers: ["Fun", ""] })).status).toBe(400);
-    expect((await ask({ answers: ["Fun", "h".repeat(251)] })).status).toBe(400);
+    expect((await ask({ questions, answers: ["Fun", ""] })).status).toBe(400);
+    expect((await ask({ questions, answers: ["Fun", "h".repeat(251)] })).status).toBe(400);
     expect(joins).toEqual([[ME, GROUP, "Why join?\nFun\n\nWhere do you ride?\nHills"]]);
+  });
+
+  test("answers written under other questions than the join form asks now are not sent", async () => {
+    const joins: (string | undefined)[] = [];
+    let asked = ["Why join?", "Where do you\r\nride?"];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: ownWrites,
+        communities: riders,
+        membership: membership({
+          standing: async () => ({
+            ok: true,
+            value: { status: "none", joinPolicy: "approval", admits: false, tabs: ["public"] },
+          }),
+          join: async (_member, _group, message) => {
+            joins.push(message);
+            return { ok: true, value: "pending" };
+          },
+        }),
+        joinForms: {
+          read: async () => ({ ok: true, value: { rules: [], questions: asked } }),
+          write: unusedWrite,
+        },
+      }),
+    );
+    const ask = (body: object) =>
+      app.handle(
+        new Request("http://backend/me/communities/riders.c.unset.test", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    const shown = ["Why join?", "Where do you\nride?"];
+    const answers = ["Fun", "Hills"];
+    for (const now of [
+      ["Can you ride at night?", "Where do you\nride?"],
+      ["Where do you\nride?", "Why join?"],
+      ["Why join?"],
+      [],
+    ]) {
+      asked = now;
+      const refused = await ask({ questions: shown, answers });
+      expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([409, "questions_changed"]);
+    }
+    expect((await ask({ answers })).status).toBe(422);
+    expect(joins).toEqual([]);
+    // Line ends are not a change: the page's form sends its own.
+    asked = ["Why join?", "Where do you\r\nride?"];
+    expect((await ask({ questions: shown, answers })).status).toBe(200);
+    expect(joins).toHaveLength(1);
   });
 
   test("nobody asks to join while the host does not say how the community lets people in", async () => {

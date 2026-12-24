@@ -79,6 +79,7 @@ const MEMBER = {
   join_closed: "community.join_closed",
   last_admin: "community.last_admin",
   answers_needed: "community.answers_needed",
+  questions_changed: "community.questions_changed",
   content_refused: "profile.text_refused",
   invalid_request: "http.not_found",
   failed: "community.unreachable",
@@ -292,10 +293,19 @@ export function createCommunities(client: BackendClient) {
     saveCommunityJoinForm: (token: string, actor: string, form: JoinForm, deadline: AbortSignal) =>
       answer(() => api.communities({ actor })["join-form"].put(form, as(token, deadline)), JOIN_FORM_EDIT),
 
-    /** Asks to join a community that approves members, with an answer to each of its join form's questions. */
-    askToJoinCommunity: (token: string, actor: string, answers: readonly string[], deadline: AbortSignal) =>
+    /**
+     * Asks to join a community that approves members, with its join form's questions as the member saw them and an
+     * answer to each: a form that asks others by now is `community.questions_changed`.
+     */
+    askToJoinCommunity: (
+      token: string,
+      actor: string,
+      { questions, answers }: { readonly questions: readonly string[]; readonly answers: readonly string[] },
+      deadline: AbortSignal,
+    ) =>
       answer(
-        () => api.me.communities({ actor }).put({ answers: [...answers] }, as(token, deadline)),
+        () =>
+          api.me.communities({ actor }).put({ questions: [...questions], answers: [...answers] }, as(token, deadline)),
         MEMBER,
         ({ did: _did, ...standing }) => ({ standing }),
       ),

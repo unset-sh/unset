@@ -32,6 +32,7 @@ const post = (action: "joinPolicy" | "joinForm", body: URLSearchParams, member: 
   Promise.resolve(
     actions[action]?.({
       params: { actor: GROUP.handle },
+      url: new URL(`https://unset.test/communities/${GROUP.handle}/settings?community=${GROUP.did}&/${action}`),
       request: new Request(`https://unset.test/communities/${GROUP.handle}/settings`, {
         method: "POST",
         body,
@@ -66,6 +67,14 @@ test("an admin sees how people join now, and the avatar with the version a chang
   });
 });
 
+test("a policy the host does not say is unknown to the page, not open", async () => {
+  accounts.communityStanding.mockResolvedValue({
+    ok: true,
+    standing: { status: "member", tabs: ADMIN_TABS, admits: true },
+  });
+  expect(await visit(ME)).toMatchObject({ joinPolicy: null, form: FORM });
+});
+
 test("a visitor is sent to sign in, and a member who is no admin is refused", async () => {
   const visitor = await visit();
   expect(isRedirect(visitor)).toBe(true);
@@ -91,7 +100,7 @@ test("saving sends the choice as the member; the API's refusal and a made-up cho
   accounts.setCommunityJoinPolicy.mockResolvedValue({ ok: true });
   expect(await save({ joinPolicy: "invite" })).toEqual({ saved: "invite" });
   expect(accounts.setCommunityJoinPolicy.mock.calls.map((call): unknown[] => call.slice(0, 3))).toEqual([
-    ["t", GROUP.handle, "invite"],
+    ["t", GROUP.did, "invite"],
   ]);
   expect(await save({ joinPolicy: "anyone" })).toMatchObject({ status: 400 });
   accounts.setCommunityJoinPolicy.mockResolvedValue({ ok: false, code: "community.settings_forbidden" });
@@ -119,7 +128,7 @@ test("saving the join form sends its rules and questions as the member, and show
   expect(await post("joinForm", body)).toEqual({ formSaved: true });
   expect(accounts.saveCommunityJoinForm.mock.calls[0]?.slice(0, 3)).toEqual([
     "t",
-    GROUP.handle,
+    GROUP.did,
     { rules: [{ title: "Be kind", text: "No insults." }], questions: ["Why join?"] },
   ]);
   accounts.saveCommunityJoinForm.mockResolvedValue({ ok: false, code: "community.settings_forbidden" });
