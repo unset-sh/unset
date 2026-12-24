@@ -75,11 +75,28 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   const relationsUnread = member !== undefined && others && relations?.ok !== true;
   const hidden = blocked || relationsUnread;
   const shown = hidden ? [] : [...cards, read.address];
+  // What tells of the cards goes with them: their addresses, and that some have labels or players.
+  const seen = hidden
+    ? {
+        cards: [],
+        pageAddress: pageSubject(read.profile.did),
+        bookmarks: null,
+        externalContent: OUTSIDE_DEFAULT,
+        sensitivePictures: SENSITIVE_DEFAULT,
+      }
+    : {
+        cards: read.cards,
+        pageAddress,
+        /** The viewer's bookmark buttons for this page and its cards, by what each saves; null shows none. */
+        bookmarks: own ? null : (bookmarks?.states ?? null),
+        externalContent: choices.externalContent,
+        sensitivePictures: choices.sensitivePictures,
+      };
   locals.searchVisible = indexable;
   return {
     profile: only(read.profile, "did", "handle", "lastHandle", "displayName", "description", "avatar", "newMember"),
     name,
-    cards: hidden ? [] : read.cards,
+    ...seen,
     /** The member's look, drawn even when the page keeps its cards from this viewer. */
     style: read.style,
     restricted: read.restricted === true,
@@ -88,9 +105,6 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     /** How many of the member's own cards could not be shown; the API says it to them alone. */
     leftOut: read.leftOut ?? 0,
     signedIn: locals.member !== undefined,
-    pageAddress,
-    /** The viewer's bookmark buttons for this page and its cards, by what each saves; null shows none. */
-    bookmarks: own ? null : (bookmarks?.states ?? null),
     /** The member opened a bookmark, and their bookmarks could not be read to say what it names. */
     openedUnread: opening !== null && member !== undefined && bookmarks === null,
     /** The member opened a bookmark, and what it names is not on the page they are shown now. */
@@ -99,8 +113,6 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
       opening !== null &&
       bookmarks !== null &&
       (bookmarks.opened === null || !shown.includes(bookmarks.opened)),
-    externalContent: choices.externalContent,
-    sensitivePictures: choices.sensitivePictures,
     relations: relations?.ok
       ? { follow: relations.follow, friend: relations.friend, blocked: relations.blocked, muted: relations.muted }
       : null,
