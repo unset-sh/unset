@@ -31,6 +31,11 @@ const SIGNS: readonly { readonly name: string; readonly from: number; readonly m
   { name: "leftoversOverdue", from: 1, means: "what plugins stored for deleted members is still to be removed" },
   { name: "indexSilentS", from: 900, means: "the reader of public records has not answered for 15 minutes" },
   { name: "indexFailing", from: 1, means: "public records could not be stored" },
+  {
+    name: "indexBehindS",
+    from: 900,
+    means: "the public records that wait to be read have not become fewer for 15 minutes",
+  },
 ];
 
 /** The numbers each kind of service always gives. One that is not there is a sign: nobody would see it go wrong. */
@@ -42,7 +47,7 @@ const API = [
   "grantsOverdue",
   "leftoversOverdue",
 ] as const;
-const INDEX = ["indexSilentS", "indexFailing"] as const;
+const INDEX = ["indexSilentS", "indexFailing", "indexBehindS"] as const;
 /** `reading-api` is an API that reads the public records in the indexer's place. */
 const NEEDED = { api: API, indexer: INDEX, "reading-api": [...API, ...INDEX] } as const;
 type Kind = keyof typeof NEEDED;
