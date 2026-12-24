@@ -32,7 +32,7 @@ export type LibraryImagesPort = {
     | {
         readonly ok: false;
         readonly reason: "not_found" | "unavailable" | "failed";
-        /** The file was read, and unset cannot keep it, whatever its record says: another try finds the same. */
+        /** The file was read, and unset cannot keep it, whatever its record says: another try finds the same, unless its server was wrong. */
         readonly unfit?: true;
       }
   >;

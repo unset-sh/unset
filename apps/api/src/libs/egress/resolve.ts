@@ -37,10 +37,13 @@ export type NetGuardCode =
 /** A refused or failed egress. The message is the code only: a host or URL can name a user's PDS or DID. */
 export class NetGuardError extends Error {
   readonly code: NetGuardCode;
-  constructor(code: NetGuardCode) {
+  /** For an answer that was too large (`egress.too_large`): the HTTP status it came with. */
+  readonly status: number | undefined;
+  constructor(code: NetGuardCode, status?: number) {
     super(code);
     this.name = "NetGuardError";
     this.code = code;
+    this.status = status;
   }
 }
 

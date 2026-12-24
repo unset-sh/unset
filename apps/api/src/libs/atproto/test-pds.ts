@@ -251,6 +251,8 @@ export async function startTestPds() {
     calls,
     /** Refuses each call of `method` with this error before it reaches the PDS, until `allow`. */
     refuse: (method: string, error: string, status = 400) => void refusals.set(method, () => refused(error, status)),
+    /** Answers each call of `method` with what `made` gives, in place of the PDS, until `allow`. */
+    answer: (method: string, made: () => Response) => void refusals.set(method, made),
     allow: (method: string) => void refusals.delete(method),
     /**
      * Holds the next batch to a space, or the next call of a method, that `what` names: before it reaches the PDS, or

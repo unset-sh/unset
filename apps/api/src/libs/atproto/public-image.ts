@@ -20,8 +20,8 @@ export type PublicImageResult =
   | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: { width: number; height: number } }
   | (PublicReadFailure & {
       /**
-       * The server gave a file, and it is none unset can keep, whatever its record says: too large, no WebP, or not the
-       * one the record names.
+       * The server gave the file, and it is none unset can keep, whatever its record says: too large, or no WebP. Bytes
+       * the record's CID does not name are not the file but the server's mistake, which it can put right.
        */
       readonly unfit?: true;
     });
@@ -70,6 +70,7 @@ export function createPublicImages(options: PublicImageOptions) {
     if (!parsed.ok) return { ok: false, reason: "not_found" };
     const file = await readPublicBlob(fileFetch, service, did, blobCid(parsed.record.image));
     if (!file.ok) return file;
+    if (!(await bytesMatchCid(blobCid(parsed.record.image), file.bytes))) return { ok: false, reason: "failed" };
     const stripped = (await isRecordFile(parsed.record, file.bytes)) ? stripMetadata(file.bytes) : undefined;
     return stripped?.ok
       ? { ok: true, stored: file.bytes, bytes: stripped.bytes, pixels: parsed.record.aspectRatio }

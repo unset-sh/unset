@@ -333,3 +333,30 @@ test.each([
   },
   60_000,
 );
+
+test.each([
+  [
+    "a failure longer than a picture",
+    () => new Response(new Uint8Array(LARGEST_PICTURE_BYTES + 100_000), { status: 503 }),
+  ],
+  ["another site's page", () => new Response("<html>Sign in</html>", { headers: { "content-type": "text/html" } })],
+  ["an address elsewhere", () => new Response(null, { status: 302, headers: { location: "https://example.com/" } })],
+])(
+  "a server that answers %s for a picture keeps its card moving, until it gives the picture",
+  async (_what, made) => {
+    const bytes = webp(LARGE);
+    const w = await world(bytes);
+    pds.answer("com.atproto.sync.getBlob", made);
+    expect(await w.show("only-me")).toMatchObject({ unfinished: "moving" });
+    await w.work();
+    // Its public card still shows it, and the card itself says that it is not private yet.
+    expect(await w.told()).toEqual(NOTHING);
+    expect(await w.show("only-me")).toMatchObject({ unfinished: "moving" });
+    pds.allow("com.atproto.sync.getBlob");
+    await w.work();
+    expect(await w.fileIsPublic()).toBe(false);
+    expect(await w.told()).toEqual(NOTHING);
+    expect(await w.picture(w.owner)).toBe(named(bytes));
+  },
+  60_000,
+);

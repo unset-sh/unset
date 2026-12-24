@@ -73,11 +73,11 @@ describe("a PDS's error in place of a file", () => {
   });
 
   test.each([
-    ["is nested too deep to walk", `,"more":${'{"a":'.repeat(150)}1${"}".repeat(150)}`],
-    ["is over 1 MiB, though a file may be", `,"more":"${"a".repeat(1024 * 1024)}"`],
-  ])("is refused when it %s", async (_what, more) => {
+    ["is nested too deep to walk", `,"more":${'{"a":'.repeat(150)}1${"}".repeat(150)}`, "failed"],
+    ["is over 1 MiB, though a file may be", `,"more":"${"a".repeat(1024 * 1024)}"`, "unavailable"],
+  ] as const)("is refused when it %s", async (_what, more, reason) => {
     const { images } = network({ file: missing(more) });
-    expect(await images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "failed" });
+    expect(await images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason });
   });
 });
 
@@ -105,7 +105,7 @@ describe("a library image read", () => {
       pixels: { width: 1, height: 1 },
     });
     const other = network({ file: () => new Response(new TextEncoder().encode("RIFF\x08\x00\x00\x00WEBPVP8X")) });
-    expect(await other.images.readStored(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "failed", unfit: true });
+    expect(await other.images.readStored(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "failed" });
   });
 
   test("a_pds_that_answers_another_version_is_not_found", async () => {
@@ -139,7 +139,7 @@ describe("a library image read", () => {
 
   test("other_bytes_than_the_record_names_are_refused", async () => {
     const { images } = network({ file: () => new Response(new TextEncoder().encode("RIFF\x08\x00\x00\x00WEBPVP8X")) });
-    expect(await images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "failed", unfit: true });
+    expect(await images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "failed" });
   });
 
   test("a_directory_that_does_not_answer_is_unavailable", async () => {

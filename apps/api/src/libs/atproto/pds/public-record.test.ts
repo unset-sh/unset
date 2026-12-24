@@ -12,7 +12,7 @@ import {
   testCertificate,
 } from "../../egress/remote.fake.ts";
 import { createNetGuardWith } from "../../egress/request.ts";
-import { boundAtprotoFetch } from "../bounded-fetch.ts";
+import { boundAtprotoFetch, boundFileFetch } from "../bounded-fetch.ts";
 import { readHostStatus } from "./host-status.ts";
 import { readPublicBlob, readPublicRecord } from "./public-record.ts";
 
@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 
 /** The two fetches the wiring gives a reader (wiring/images.ts). */
-function network(timeoutMs = 5_000) {
+function network(timeoutMs = 5_000, fileCap = FILE_CAP) {
   const { hooks } = loopbackDial(server.port);
   const guard = createNetGuardWith(
     { internalHosts: [], allowLoopback: false, commit: "c".repeat(40), ca: tls.cert },
@@ -47,7 +47,7 @@ function network(timeoutMs = 5_000) {
   return {
     records: boundAtprotoFetch(libraryFetch(guard)),
     impatient: boundAtprotoFetch(guardedFetch(guard, atproto, { timeoutMs })),
-    files: guardedFetch(guard, atproto, { maxBytes: FILE_CAP }),
+    files: guardedFetch(guard, atproto, { maxBytes: fileCap }),
   };
 }
 
@@ -185,6 +185,16 @@ describe("a public file", () => {
   test("over the cap of its fetch has failed", async () => {
     send(new Uint8Array(FILE_CAP + 1));
     expect(await file()).toEqual({ ok: false, reason: "failed", unfit: true });
+  });
+
+  test.each([
+    ["over the cap of its fetch", FILE_CAP + 1, FILE_CAP],
+    ["over 1 MiB, though a file may be", 1024 * 1024 + 1, 2 * 1024 * 1024],
+  ])("a failure %s says nothing of the file, which is asked for again", async (_what, length, cap) => {
+    for (const status of [404, 503]) {
+      answer = (_request, response) => response.writeHead(status).end(new Uint8Array(length));
+      expect(await file(boundFileFetch(network(5_000, cap).files))).toEqual({ ok: false, reason: "unavailable" });
+    }
   });
 
   test("the PDS does not hold is not found, and one it cannot send now is not", async () => {
