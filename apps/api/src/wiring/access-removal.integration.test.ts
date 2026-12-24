@@ -1249,9 +1249,8 @@ describe("something another app ends while a member's visits wait out a failure"
       expect((await api.graph.reconcile(other)).ok).toBe(true);
       expect([await api.shown(), await api.picture()]).toEqual([[], 404]);
       await visits(api);
-      // Only the list of whoever was told. That the list of whoever ended it is mended too is covered by the work on
-      // branch refactor/ender-list, not here.
       expect(servers.world.list(other, listOf("friends")).has(ender)).toBe(false);
+      expect(servers.world.list(ender, listOf("friends")).has(other)).toBe(false);
       expect([await api.shown(), await api.picture()]).toEqual([[], 404]);
     },
   );
