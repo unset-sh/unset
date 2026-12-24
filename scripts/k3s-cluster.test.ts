@@ -266,6 +266,52 @@ test("a rollback applies the earlier commit's own manifests and images", async (
   expect(calls().at(-1)).toBe("applied: later");
 });
 
+/** Makes `git archive` write its last padding, which `tar` does not wait for, a moment after the rest. */
+function lateArchive() {
+  const real = Bun.which("git") ?? "";
+  writeFileSync(
+    join(repo, "bin/git"),
+    `#!/usr/bin/env bash
+if [[ " $* " != *" archive "* ]]; then exec "${real}" "$@"; fi
+"${real}" "$@" && sleep 0.3 && dd if=/dev/zero bs=1024 count=256 2> /dev/null
+`,
+    { mode: 0o755 },
+  );
+}
+
+test("deploy.sh goes on when tar has all it needs before the archive is written to its end", async () => {
+  lateArchive();
+  expect(await deployBeside(LOCKS)).toMatchObject({ code: 0, err: "" });
+  expect(at("-l unset.sh/phase=app ")).toBeGreaterThan(-1);
+});
+
+test("deploy.sh applies nothing of an archive that breaks off", async () => {
+  writeFileSync(
+    join(repo, "bin/tar"),
+    '#!/usr/bin/env bash\nhead -c 100 > /dev/null; echo "tar: Truncated input" >&2; exit 1\n',
+    { mode: 0o755 },
+  );
+  const { code, err } = await deployBeside(LOCKS);
+  expect(code).not.toBe(0);
+  expect(err).toContain("Truncated input");
+  expect(calls().filter((call) => /apply|create|patch|delete/.test(call))).toEqual([]);
+});
+
+test("images.sh sends the builder a commit its tar has read to the end", async () => {
+  const kubectl = join(repo, "bin/kubectl");
+  // The builder's own command, on this machine, in a folder of this test and nowhere else.
+  const here =
+    'src=/var/lib/buildkit; own=${!#}; own=${own//$src/$FAKE_LOG.built}; [[ $own != *"$src"* ]] && bash -c "$own" || exit 1; sleep';
+  writeFileSync(
+    kubectl,
+    readFileSync(kubectl, "utf8").replace("cat > /dev/null; sleep", () => here),
+  );
+  mkdirSync(`${log}.built`);
+  lateArchive();
+  expect(await run(script("images.sh"))).toMatchObject({ code: 0 });
+  expect(existsSync(join(`${log}.built`, "src", API))).toBe(true);
+});
+
 test("a deployment that meets another's lock leaves what that one applies, and its lock, alone", async () => {
   release(git("rev-parse", "HEAD"), digests());
   const rendered = join(repo, K3S, "local/app.yaml");
