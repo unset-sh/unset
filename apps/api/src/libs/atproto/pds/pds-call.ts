@@ -18,10 +18,8 @@ import { className, opFailure, restoreOutcome, SpaceRulesError, statusOf, wroteN
 import { memberClient } from "./repo-client.ts";
 import type { PdsCall, PdsOperation } from "./repo-record.ts";
 
-/** A route passes `timeoutMs` for an upload. */
+/** How long one attempt may take, an upload's too, unless the call passes a `timeoutMs` of its own. */
 export const PDS_CALL_TIMEOUT_MS = 10_000;
-/** @public For the picture upload route, which passes it as `timeoutMs`. */
-export const PDS_UPLOAD_TIMEOUT_MS = 30_000;
 
 export type PdsResult<T> =
   | { readonly kind: "ok"; readonly value: T }
