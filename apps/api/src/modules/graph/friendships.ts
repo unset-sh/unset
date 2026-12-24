@@ -1101,7 +1101,7 @@ export function createFriendships({
 
   /**
    * What `me` ends by ending `friendship`, which they were shown: "over" when that is done already. Nothing when they have
-   * another one with `other` by now, which they have not seen. While their server is away, or their record is gone, only
+   * another one with `other` by now, which they have not seen, or do not say which one they mean. While their server is away, or their record is gone, only
    * the name is known, and `finishEnd` ends nothing else. It says less than an ending that is not finished yet, so it does
    * not take the place of one: "waits" when that one covers it.
    */
@@ -1111,6 +1111,7 @@ export function createFriendships({
     const held = await within(reading, MEANT_PATIENCE_MS, undefined);
     const record = held?.ok === true ? held.value?.value : undefined;
     const shown = nameIn(friendship);
+    if (shown === undefined) return CHANGED;
     const name = { at: "", ...shown };
     if (record !== undefined && !isNamed(record, shown, me)) return CHANGED;
     if (record !== undefined && field(record, "state") !== "ended") return { ok: true, value: seenOf(record) ?? name };
@@ -1127,8 +1128,7 @@ export function createFriendships({
     if (record !== undefined)
       return { ok: true, value: (declined || nameOnly(meant) === undefined ? seenOf(record) : meant) ?? name };
     // A no is to a request of theirs, and to no other friendship; nor does one name say anything of another.
-    const covers =
-      meant?.id === shown.id && (declined ? shown.by !== "mine" : [undefined, shown.by].includes(meant.by));
+    const covers = meant?.id === shown.id && (declined ? shown.by !== "mine" : meant.by === shown.by);
     if ((declined || nameOnly(meant) !== undefined) && !covers) return UNREACHED;
     return { ok: true, value: declined ? "waits" : (meant ?? "waits") };
   }

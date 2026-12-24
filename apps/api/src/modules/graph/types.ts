@@ -60,7 +60,7 @@ export type Access = {
 };
 /** All one member keeps about another. */
 export type Relationship = Readonly<Record<Kind, State>> & {
-  /** Names the friendship, or the request that waits, so that ending it ends no other. The oldest records have no name. */
+  /** Names the friendship, or the request that waits, so that ending it ends no other (./ended.ts `Name`). */
   readonly friendship?: string;
   readonly blocked: boolean;
   readonly muted: boolean;

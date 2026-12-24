@@ -9,18 +9,22 @@ import { field, idOf, stateOf } from "./types.ts";
 
 /**
  * Which friendship a page shows: the key of a request, and whose request it is. A key alone does not tell two apart, as
- * whoever was asked can ask back under the same one. Without `by` it is not known, or the page is an older one.
+ * whoever was asked can ask back under the same one. `unsaid`: the record does not say it, and `id` is "" where it has
+ * none either. Without `by` it is a key that unset itself goes by, and no page's.
  */
-export type Name = { readonly id: string; readonly by?: "mine" | "theirs" };
+export type Name = { readonly id: string; readonly by?: Asker | "unsaid" };
+/** Who made a request, as the member whose record it is sees it. */
+export type Asker = "mine" | "theirs";
 /** A name as a page has it and sends it back. */
-export const nameText = ({ id, by }: Name): string => (by === undefined ? id : `${by}:${id}`);
-export function nameIn(text: string): Name {
-  const by = (["mine", "theirs"] as const).find((each) => text.startsWith(`${each}:`));
-  return by === undefined ? { id: text } : { id: text.slice(by.length + 1), by };
+export const nameText = ({ id, by }: Required<Name>): string => `${by}:${id}`;
+/** Undefined for a key alone, which does not say which friendship was shown. */
+export function nameIn(text: string): Required<Name> | undefined {
+  const by = (["mine", "theirs", "unsaid"] as const).find((each) => text.startsWith(`${each}:`));
+  return by === undefined ? undefined : { id: text.slice(by.length + 1), by };
 }
 /** The same friendship as the other person names it. */
 export const fromTheirSide = ({ id, by }: Name): Name =>
-  by === undefined ? { id } : { id, by: by === "mine" ? "theirs" : "mine" };
+  by === undefined ? { id } : { id, by: by === "mine" ? "theirs" : by === "theirs" ? "mine" : by };
 
 /** A date is 32 characters at most, with microseconds and an offset; what is longer is no date, and has to fit in a row. */
 const dateOf = (record: unknown): string => String(field(record, "createdAt")).slice(0, 32);

@@ -4,13 +4,14 @@
 import { recordCid } from "@unset-sh/lexicons";
 import { within } from "../../utils/within.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import { isEndOf, type Name, ofAttempt } from "./ended.ts";
+import { type Asker, isEndOf, type Name, ofAttempt } from "./ended.ts";
 import type { GraphPorts, Read, SpaceReading } from "./types.ts";
 import {
   type Allowance,
   fail,
   field,
   FRIEND_REQUEST,
+  idOf,
   INBOX,
   NOTICE,
   OK,
@@ -329,7 +330,7 @@ export const askedBy = (ref: Ref, me: Did) => ref.uri.includes(`/self/${me}/`);
  * request that waits is the member's, a yes says what it answers, and an accepted record keeps the other person's key
  * beside its own when the member said yes (`deliver`), and none when they were told of one (`applyFriend`).
  */
-function askersOf(value: unknown, me: Did, id: string): readonly ("mine" | "theirs")[] {
+function askersOf(value: unknown, me: Did, id: string): readonly Asker[] {
   const refs = requestsOf(value).filter((ref) => keyOf(ref) === id);
   if (refs.length > 0) return refs.map((ref) => (askedBy(ref, me) ? "mine" : "theirs"));
   const responseTo = field(value, "responseTo");
@@ -342,22 +343,23 @@ function askersOf(value: unknown, me: Did, id: string): readonly ("mine" | "thei
   return [peer === undefined ? "mine" : "theirs"];
 }
 
-/** What a page calls the friendship `record` of `me`'s, or the request that waits; the oldest records have no name. */
-export function nameIt(record: unknown, me: Did): Name | undefined {
-  const id = field(record, "requestId");
-  if (typeof id !== "string") return undefined;
-  const [by] = askersOf(record, me, id);
-  return by === undefined ? { id } : { id, by };
+/** What a page calls the friendship `record` of `me`'s, or the request that waits. */
+export function nameIt(record: unknown, me: Did): Required<Name> {
+  const id = idOf(record) ?? "";
+  const [by = "unsaid"] = askersOf(record, me, id);
+  return { id, by };
 }
 
 /**
  * Whether `name` is of `value`, a friend record of `me`'s or a yes of theirs under way. One that says whose request it is
- * is of none that is another's, or that does not say: what is over is an exception, as there is nothing left to end.
+ * is of none that is another's, or that does not say: what is over is an exception, as there is nothing left to end. One
+ * that says it is not known is only of what does not say it either.
  */
 export function isNamed(value: unknown, name: Name, me: Did): boolean {
-  if (!ofAttempt(value, name.id)) return false;
+  if (name.id === "" ? idOf(value) !== undefined : !ofAttempt(value, name.id)) return false;
   if (name.by === undefined) return true;
   const askers = askersOf(value, me, name.id);
+  if (name.by === "unsaid") return askers.length === 0;
   return askers.includes(name.by) || (askers.length === 0 && field(value, "state") === "ended");
 }
 export const refOf = (request: unknown): Ref | undefined => requestsOf({ requests: [field(request, "ref")] })[0];

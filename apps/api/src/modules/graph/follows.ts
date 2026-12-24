@@ -251,13 +251,13 @@ export function createFollows({
     if (!held.ok) return fail(held.failure);
     const [follow = null, friend = null, block = null, mute = null] = held.value;
     const side = sideIn(ended, me, other, "friend", friend);
-    const friendship = side === "none" ? undefined : nameIt(friend?.value, me);
+    const friendship = side === "none" ? undefined : nameText(nameIt(friend?.value, me));
     return {
       ok: true,
       value: {
         follow: sideIn(ended, me, other, "follow", follow),
         friend: side,
-        ...(friendship === undefined ? {} : { friendship: nameText(friendship) }),
+        ...(friendship === undefined ? {} : { friendship }),
         blocked: blockEnded(ended, me, other) || block !== null,
         muted: mute !== null,
       },

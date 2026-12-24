@@ -151,7 +151,7 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
   const did = form.get("did");
   if (typeof did !== "string" || !did.startsWith("did:")) return fail(400, { error: messageOf("http.bad_request") });
   const ask = form.get("ask") === "1";
-  // Which friendship the page showed: an old page ends no newer one. The oldest records have no name to send.
+  // Which friendship the page showed: an old page ends no newer one.
   const friendship = form.get("friendship") ?? undefined;
   if (
     friendship !== undefined &&
