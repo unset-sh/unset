@@ -177,9 +177,11 @@
       />
     {/if}
     {#if draft.visibility != null && draft.visibility !== data.pageLevel}
-      <!-- A card seen by other people than its page says so where the member sees it. -->
-      <Badge variant="secondary" class="absolute end-2 top-2 z-10" data-card-audience
-        >{levelName(draft.visibility)}</Badge
+      <!-- A card seen by other people than its page says so on its top edge, where it lies over none of the card's buttons. -->
+      <Badge
+        variant="secondary"
+        class="pointer-events-none absolute start-4 -top-2.5 z-10 pointer-coarse:-top-3.5"
+        data-card-audience>{levelName(draft.visibility)}</Badge
       >
     {/if}
     <CardMenu label={name} groups={menuGroups(actions)} cell={actions.cell} afterClose={actions.closeFocus}>
