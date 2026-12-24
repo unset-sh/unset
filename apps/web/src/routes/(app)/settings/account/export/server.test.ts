@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import { AppError } from "#lib/errors/index.ts";
 import { GET } from "./+server.ts";
 const { exportData } = vi.hoisted(() => ({ exportData: vi.fn() }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts: { exportData } }) }));
@@ -50,5 +51,17 @@ describe("data export download", () => {
       status: 303,
       location: "/settings/account?export_error=export.sign_in_again#your-data",
     });
+  });
+
+  test("an export backend never answered goes back to say so, and a redirect or an unknown error is left as it is", async () => {
+    exportData.mockRejectedValueOnce(new AppError("service.unavailable"));
+    await expect(GET(event(true))).rejects.toMatchObject({
+      status: 303,
+      location: "/settings/account?export_error=service.unavailable#your-data",
+    });
+    for (const cause of [{ status: 303, location: "/login" }, new TypeError("broken")]) {
+      exportData.mockRejectedValueOnce(cause);
+      await expect(GET(event(true))).rejects.toBe(cause);
+    }
   });
 });
