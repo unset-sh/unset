@@ -1,6 +1,7 @@
 // The nightly backup (deploy/environments/staging/backup): every data volume of staging and of the chat browser
 // practice stack is backed up or skipped for a stated reason, each dump runs as its server's own user, and the backup
 // store stays apart from the app's RustFS (its own bucket, keys and network) behind plain S3 settings.
+import { $ } from "bun";
 import { describe, expect, test } from "bun:test";
 import { dirname, join } from "node:path";
 
@@ -24,6 +25,8 @@ type Target = {
   reason?: string;
 };
 
+/** The image restic's own release workflow published and signed. Another one is checked before it stands here. */
+const RESTIC = "ghcr.io/restic/restic:0.20.0@sha256:ccb3af1abb107769156f339823d746722eba67bed2d0590a775a566ae7fc2454";
 const root = join(import.meta.dir, "..");
 const environments = join(root, "deploy", "environments");
 const backup = join(environments, "staging", "backup");
@@ -171,6 +174,21 @@ describe("backup store", () => {
     const image = (name: string) => common.match(new RegExp(`^${name}=(\\S+)$`, "m"))?.[1];
     expect(image("POSTGRES_IMAGE")).toBe(staging.services.postgres?.image);
     expect(image("BUN_IMAGE")).toBe(staging.services.plc?.image);
-    expect(image("RESTIC_IMAGE")).toMatch(/^restic\/restic:[\d.]+@sha256:[0-9a-f]{64}$/);
+    expect(image("RESTIC_IMAGE")).toBe(RESTIC);
+  });
+
+  test("restic is named only where a backup is made or put back, always as the one release we checked", async () => {
+    // The advisory list names it without a version, and this file is the test.
+    const others = [":!scripts/repository-advisories.json", ":!scripts/staging-backup.test.ts"];
+    const files = (await $`git grep -lF restic/restic -- . ${others}`.cwd(root).text()).trim().split("\n");
+    expect(files).toEqual([
+      "deploy/environments/k3s-staging/app/backup.yaml",
+      "deploy/environments/k3s-staging/backup/restore.yaml",
+      "deploy/environments/staging/backup/common.sh",
+    ]);
+    const named = await Promise.all(files.map((file) => Bun.file(join(root, file)).text()));
+    expect(new Set(named.join("\n").match(/\S*restic\/restic\S*/g))).toEqual(
+      new Set([RESTIC, `RESTIC_IMAGE=${RESTIC}`]),
+    );
   });
 });
