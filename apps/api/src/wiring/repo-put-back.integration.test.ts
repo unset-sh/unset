@@ -7,7 +7,7 @@ import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import { callsTo, type PdsMember, startTestPds, type TestPds } from "../libs/atproto/test-pds.ts";
-import { loopbackFetch } from "../libs/egress/test-loopback.ts";
+import { keptLoopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createComparisonDue } from "../libs/postgres/comparison-due.ts";
@@ -82,7 +82,7 @@ async function member() {
     const what = [...fails].find((each) =>
       ASKS[each](decodeURIComponent(input instanceof Request ? input.url : input.toString())),
     );
-    if (what === undefined) return loopbackFetch(input, init);
+    if (what === undefined) return keptLoopbackFetch(input, init);
     fails.delete(what);
     return Promise.resolve(Response.json({ error: "InternalServerError" }, { status: 503 }));
   });
