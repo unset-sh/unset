@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { createOneEach, createPlaces, within } from "../../shared/http/places.ts";
 import type { AvatarConverter, ImageConverter } from "../../modules/image/upload.ts";
 
-/** About 100 converted avatars of ordinary size, and at least 20 of the largest (MAX_WEBP_BYTES). */
+/** About 100 converted avatars of ordinary size, and at least 20 of the largest (LARGEST_PICTURE_BYTES). */
 const KEPT_BYTES = 32 * 1024 * 1024;
 /** Counted for each entry besides its file, so refusals cannot pile up. */
 const ENTRY_BYTES = 1024;

@@ -5,10 +5,9 @@
 // certificate and trusts only the CA that signed the worker's (Bun's `fetch` `tls` option, as web's mutualTlsFetch).
 // The worker is one fixed, configured origin on a private network, so the public egress guard (libs/egress) does
 // not apply.
-import { readCapped, requestIdHeaders } from "@unset-sh/server-kit";
+import { LARGEST_PICTURE_BYTES, readCapped, requestIdHeaders } from "@unset-sh/server-kit";
 import { pictureHashes } from "../../modules/image/contracts.ts";
 import type { ImageConverter, PictureCode } from "../../modules/image/upload.ts";
-import { MAX_WEBP_BYTES } from "../../modules/image/upload.ts";
 
 export type WorkerTls = { readonly cert: string; readonly key: string; readonly ca: string };
 
@@ -62,7 +61,7 @@ export function createImageConverter(options: {
         signal: deadline,
         ...(options.tls === undefined ? {} : { tls: { ...options.tls } }),
       });
-      body = await readCapped(response, MAX_WEBP_BYTES, deadline);
+      body = await readCapped(response, LARGEST_PICTURE_BYTES, deadline);
     } catch {
       return { ok: false, code: "unavailable" };
     }

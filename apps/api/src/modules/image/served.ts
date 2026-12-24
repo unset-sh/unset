@@ -13,7 +13,7 @@ export type CheckVerdicts = {
 };
 
 type Read<R extends string> =
-  { readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false; readonly reason: R };
+  { readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false; readonly reason: R; readonly unfit?: true };
 
 /**
  * `read`, answering only files the check clears: a refused file is `not_found`, an unanswered check `unavailable`.

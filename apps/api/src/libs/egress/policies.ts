@@ -1,5 +1,6 @@
 // Egress policies. A policy names which hosts a request may reach; every
 // outbound request names one. There is no model-provider policy: moderation is local.
+import { LARGEST_PICTURE_BYTES } from "@unset-sh/server-kit";
 
 /**
  * The largest request body a policy sends when it names none: 1 MiB. A policy may name more for its own calls, up to
@@ -59,6 +60,13 @@ export const pictureSource: Policy = { name: "picture-source", kind: "public" };
 
 /** A picture's main version, the largest object a hop carries: up to 5,000,000 bytes, so 5 MiB. */
 export const PICTURE_HOP_BYTES = 5 * 1024 * 1024;
+
+/**
+ * What a picture's read may answer: the largest one, and 16 KiB for what a server's compression may add to a file that
+ * does not get smaller. The guard counts the bytes as they arrive and again as they unpack; whether the file itself is
+ * within the limit is checked where it is used (shared/records/image.ts `isRecordFile`).
+ */
+export const PICTURE_READ_BYTES = LARGEST_PICTURE_BYTES + 16 * 1024;
 
 /**
  * A member's picture to their PDS (`com.atproto.repo.uploadBlob`): the atproto policy with a body of up to 5 MiB.

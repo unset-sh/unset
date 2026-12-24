@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_WEBP_BYTES } from "../../modules/image/upload.ts";
+import { LARGEST_PICTURE_BYTES } from "@unset-sh/server-kit";
 import { createImageConverter } from "./index.ts";
 
 const webp = new Uint8Array([...new TextEncoder().encode("RIFF"), 4, 0, 0, 0, ...new TextEncoder().encode("WEBP")]);
@@ -94,7 +94,7 @@ describe("image worker client", () => {
     });
     const sized = { "image-width": "1", "image-height": "1", ...hashed };
     expect(await convert(new Response(endless, { headers: sized }))).toEqual({ ok: false, code: "unavailable" });
-    expect(pulled * 64 * 1024).toBeLessThan(MAX_WEBP_BYTES + 2 * 64 * 1024);
+    expect(pulled * 64 * 1024).toBeLessThan(LARGEST_PICTURE_BYTES + 2 * 64 * 1024);
   });
 
   test("a_worker_that_cannot_be_reached_is_unavailable", async () => {
