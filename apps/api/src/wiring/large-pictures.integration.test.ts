@@ -341,8 +341,8 @@ test("a large picture on a card for friends is shown to a friend and to nobody e
   expect(await w.picture(null)).toBe(named(bytes));
 }, 60_000);
 
-/** Bytes that are no picture, which another app stored and called a WebP. */
-const NO_PICTURE = new TextEncoder().encode("GIF89a, or anything else");
+/** Bytes that are no picture, which another app stored and called a WebP. A PDS believes it, as they begin like no kind it knows. */
+const NO_PICTURE = new TextEncoder().encode("Words, or anything else");
 
 test.each([
   ["larger than unset reads", webp(LARGEST_PICTURE_BYTES + 100_000), "unlisted"],
