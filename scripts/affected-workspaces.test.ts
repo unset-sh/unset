@@ -351,27 +351,36 @@ describe("script output", () => {
     expect(ids((await run(["--all"], "")).stdout)).toEqual(every);
   });
 
-  test.each([
-    "deploy/services/traefik/compose.yaml",
-    "deploy/test/edge/edge.test.ts",
-    "apps/api/Dockerfile",
-    "apps/image-worker/src/main.ts",
-    "packages/server-kit/src/load.ts",
-    "bun.lock",
-    ".github/workflows/ci.yml",
-  ])("%s runs the Docker stack tests", async (file) => {
-    expect((await run([], `${file}\n`)).stdout).toContain("\nstack=true\n");
-  });
+  describe("the Docker stack tests", () => {
+    const stack = async (event: string, args: string[], stdin: string) =>
+      (await run(args, stdin, inheritedEnv({ EVENT_NAME: event }))).stdout.split("\n").at(-2);
 
-  test.each(["apps/web/src/app.css", "packages/brand/src/contract.json", "deployment.md"])(
-    "%s does not run the Docker stack tests",
-    async (file) => {
-      expect((await run([], `${file}\n`)).stdout).toContain("\nstack=false\n");
-    },
-  );
+    test.each([
+      "deploy/services/traefik/compose.yaml",
+      "deploy/test/edge/edge.test.ts",
+      "apps/api/Dockerfile",
+      "apps/image-worker/src/main.ts",
+      "packages/server-kit/src/load.ts",
+      "bun.lock",
+      ".github/workflows/ci.yml",
+    ])("run in a pull request that changes %s", async (file) => {
+      expect(await stack("pull_request", [], `${file}\n`)).toBe("stack=true");
+    });
 
-  test("a push runs the Docker stack tests", async () => {
-    expect((await run(["--all"], "")).stdout).toContain("\nstack=true\n");
+    test.each(["apps/web/src/app.css", "packages/brand/src/contract.json", "deployment.md"])(
+      "do not run in a pull request that changes %s",
+      async (file) => {
+        expect(await stack("pull_request", [], `${file}\n`)).toBe("stack=false");
+      },
+    );
+
+    test("do not run in the merge queue, whatever its entry changes", async () => {
+      expect(await stack("merge_group", [], "deploy/test/edge/edge.test.ts\n")).toBe("stack=false");
+    });
+
+    test("are not selected by a push, to main or to staging", async () => {
+      expect(await stack("push", ["--all"], "")).toBe("stack=false");
+    });
   });
 
   test("each row carries ci-check.yml's inputs, with an empty image for a service the workspace does not start", async () => {
@@ -445,7 +454,7 @@ describe("the ci gate", () => {
     expect(plugin.stderr).toContain("traefik failure");
     const stack = await run(["--gate"], "", inheritedEnv({ ...values, STACK: "skipped" }));
     expect(stack.code).toBe(1);
-    expect(stack.stderr).toContain("health-stack skipped");
+    expect(stack.stderr).toContain("stack-tests skipped");
     const unselected = await run(
       ["--gate"],
       "",
@@ -518,22 +527,34 @@ describe("ci.yml", () => {
     for (const workspace of loadWorkspaces(repo)) expect(yml).not.toContain(`\n  ${workspace.id}:\n`);
   });
 
-  test("the Docker stack tests read only, and take the published image on a staging push alone", () => {
-    type Step = { name?: string; if?: string; run?: string; env?: Record<string, string> };
-    type Job = { if: string; needs: string[]; permissions: Record<string, string>; steps: Step[] };
-    const { jobs } = Bun.YAML.parse(yml) as { jobs: Record<string, Job> };
-    const job = jobs["health-stack"];
-    expect(job?.if).toBe("needs.changes.outputs.stack == 'true'");
-    expect(new Set(Object.values(job?.permissions ?? {}))).toEqual(new Set(["read"]));
-    const pushed = "github.event_name == 'push' && github.ref == 'refs/heads/staging'";
-    const step = (word: string) => job?.steps.find(({ run }) => run?.includes(word));
-    expect(step("staging-published-images.sh")?.if).toBe(pushed);
-    expect(step("docker build")?.if).toBe(`!(${pushed})`);
-    expect(job?.steps.filter(({ env }) => env?.["GH_TOKEN"] !== undefined)).toEqual([
-      step("staging-published-images.sh") as Step,
-    ]);
-    expect(step("bun test ./deploy/test")?.env).toEqual({ HEALTH_STACK: "1" });
-    expect(jobs["ci"]?.needs).toContain("health-stack");
+  describe("the Docker stack tests", () => {
+    type Step = { run?: string; env?: Record<string, string> };
+    type Job = { if?: string; needs?: string[]; permissions: Record<string, string>; steps: Step[] };
+    const { jobs } = Bun.YAML.parse(yml) as { jobs: Record<"stack-tests" | "health-stack" | "ci", Job> };
+    const commands = (job: Job) => job.steps.flatMap(({ run }) => run ?? []).slice(-2);
+
+    test("a pull request's job builds the API image with no token, and `ci` needs it", () => {
+      const job = jobs["stack-tests"];
+      expect(job.if).toBe("needs.changes.outputs.stack == 'true'");
+      expect(job.permissions).toEqual({ contents: "read" });
+      expect(jobBlock(yml, "stack-tests")).not.toContain("github.token");
+      expect(commands(job)).toEqual([
+        'docker build --tag "$HEALTH_API_IMAGE" --file apps/api/Dockerfile .',
+        "bash .github/scripts/stack-tests.sh",
+      ]);
+      expect(jobs.ci.needs).toContain("stack-tests");
+    });
+
+    test("a staging push's job alone takes the published image, reads only, and `ci` does not wait for it", () => {
+      const job = jobs["health-stack"];
+      expect(job.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/staging'");
+      expect(new Set(Object.values(job.permissions))).toEqual(new Set(["read"]));
+      expect(commands(job)).toEqual([
+        'bash .github/scripts/staging-published-images.sh "$GITHUB_SHA" "api=$HEALTH_API_IMAGE"',
+        "bash .github/scripts/stack-tests.sh",
+      ]);
+      expect(jobs.ci.needs).not.toContain("health-stack");
+    });
   });
 
   test("runs every Go module's tests, offline, in a Go image pinned by digest", () => {

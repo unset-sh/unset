@@ -31,8 +31,8 @@ const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies"
 const ALWAYS_JOBS = ["changes", "root", "scan", "traefik"] as const;
 /** The matrix job that runs every affected workspace's entry in .github/ci-workspaces.json. */
 const WORKSPACES_JOB = "workspaces";
-/** Runs deploy/test against the built API and image worker, so a change to either or to deploy/ selects it. */
-const STACK_JOB = "health-stack";
+/** Runs deploy/test against the built API and image worker: in a pull request that changes either, or deploy/. */
+const STACK_JOB = "stack-tests";
 /** Paths that workspaces read by file path, which no package.json records: a change there also rechecks these. */
 const PATH_READERS: Record<string, string[]> = {
   // The publish builds of the three published packages end in this script.
@@ -301,7 +301,9 @@ function main(): void {
   const workspaces = loadWorkspaces(process.cwd());
   const files = flag === "--all" ? [] : changedFiles();
   const affected = affectedIds(files, workspaces, flag === "--all");
-  process.stdout.write(`${matrixOutput(process.cwd(), affected)}stack=${affectsStack(files, affected)}\n`);
+  // Only a pull request: a staging push has a job of its own, and the merge queue and main run no Docker stack.
+  const stack = process.env["EVENT_NAME"] === "pull_request" && affectsStack(files, affected);
+  process.stdout.write(`${matrixOutput(process.cwd(), affected)}stack=${stack}\n`);
 }
 
 if (import.meta.main) main();

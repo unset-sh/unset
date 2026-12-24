@@ -207,9 +207,10 @@ Each workspace is one row of the `workspaces` matrix job in `ci.yml`, built from
 limit and its coverage floor. Services are named once there, each image pinned by digest, the same images
 `compose.yaml` runs, with the variables tooling's check sets for them (Postgres: `PGHOST`, `PGPORT`, `PGUSER`,
 `PGDATABASE`; Valkey: `VALKEY_URL`, `VALKEY_PASSWORD`). The `changes` job reads the
-changed files and prints the affected rows (`scripts/affected-workspaces.ts`), and whether `health-stack` runs the Docker
-tests in `deploy/test`: for a change under `deploy/`, to the API or to the image worker, and on every push. The `ci` gate
-requires `changes`, `root`, `scan`, `traefik`, and `workspaces` and `health-stack` where they were selected. A row first runs `generate` in the workspace's dependencies
+changed files and prints the affected rows (`scripts/affected-workspaces.ts`), and whether a pull
+request runs the Docker tests in `deploy/test` (`stack-tests`): for a change under `deploy/`, to the API or to the image
+worker. A staging push runs them in `health-stack`, which `ci` does not wait for. The `ci` gate requires `changes`, `root`,
+`scan` and `traefik`, and `workspaces` and `stack-tests` where they were selected. A row first runs `generate` in the workspace's dependencies
 (`bun run --if-present --filter '<package name>^...' generate`), so it lists none. To match CI locally, start the same
 services and run that first:
 
