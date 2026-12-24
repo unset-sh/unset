@@ -71,23 +71,28 @@ const locals = () => ({ deadline: AbortSignal.timeout(5000), member: ME });
 const cookies = { delete: () => undefined, set: () => undefined };
 const at = (path: string) => (app.page.url = new URL(`/communities/${HANDLE}${path}`, "https://unset.test"));
 
-/** The page's form whose address holds `key`, as a browser would send it: its address and its hidden fields. */
+/** The page's form whose address holds `key`, as a browser would send it: its address, its hidden fields and the choices made. */
 function formOf(html: string, key: string): { address: string; hidden: [string, string][] } {
   const text = (value: string) =>
     value.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
   for (const [, tag = "", body = ""] of html.matchAll(/<form([^>]*method="POST"[^>]*)>([\s\S]*?)<\/form>/g)) {
     const address = text(/ action="([^"]*)"/.exec(tag)?.[1] ?? "");
     if (!address.includes(key)) continue;
-    const hidden = [...body.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)"/g)];
-    return { address, hidden: hidden.map(([, name = "", value = ""]) => [name, text(value)]) };
+    const hidden = [...body.matchAll(/<input([^>]*)>/g)].flatMap(([, input = ""]): [string, string][] => {
+      const of = (name: string) => text(new RegExp(` ${name}="([^"]*)"`).exec(input)?.[1] ?? "");
+      const goes = of("type") === "hidden" || (of("type") === "radio" && / checked(?=[ =/]|$)/.test(input));
+      return goes ? [[of("name"), of("value")]] : [];
+    });
+    return { address, hidden };
   }
   throw new Error(`no form for ${key}`);
 }
 type Action = (event: never) => unknown;
 async function send(action: Action | undefined, html: string, key: string, typed: [string, string][] = []) {
   const { address, hidden } = formOf(html, key);
+  const left = hidden.filter(([name]) => !typed.some(([other]) => other === name));
   const url = new URL(address, app.page.url);
-  const request = new Request(url, { method: "POST", body: new URLSearchParams([...hidden, ...typed]) });
+  const request = new Request(url, { method: "POST", body: new URLSearchParams([...left, ...typed]) });
   app.page.url = url;
   const event = { params: { actor: HANDLE }, url, request, locals: locals(), cookies };
   return (await Promise.resolve(action?.(event as never)).catch((cause: unknown) => cause)) as {
@@ -268,4 +273,26 @@ test("a form that names no community is refused, and fills in no form of the one
   expect(saved).toMatchObject({ status: 409 });
   expect(await settingsPage(saved.data)).not.toContain("<form");
   expect(writes).toEqual([]);
+});
+
+test("while nobody says how people join, a manager's saves write nothing about it, and the rest still works", async () => {
+  standing = { ...MANAGES, joinPolicy: undefined };
+  at("/settings");
+  const html = await settingsPage();
+  if (html.includes("/joinPolicy")) await send(settingsActions.joinPolicy as Action, html, "/joinPolicy");
+  expect(writes).toEqual([]);
+  expect(html).toContain("can't tell how people join");
+  at("/settings");
+  expect(await send(settingsActions.joinForm as Action, html, "/joinForm", RULES)).toEqual({ formSaved: true });
+  expect(writes).toHaveLength(1);
+});
+
+test("Join is offered only by a community known to be open", () => {
+  const offers = (joinPolicy?: string) => {
+    standing = { status: "none", tabs: ["public"], admits: false, ...(joinPolicy === undefined ? {} : { joinPolicy }) };
+    return communityPage();
+  };
+  expect(offers("open")).toContain("&amp;/join");
+  for (const policy of ["approval", "invite", undefined]) expect(offers(policy), policy).not.toContain("&amp;/join");
+  expect(offers()).toContain("can't tell how this community takes new members");
 });

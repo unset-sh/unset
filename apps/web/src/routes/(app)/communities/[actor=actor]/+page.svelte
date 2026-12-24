@@ -106,7 +106,7 @@
         <Button href={resolve("/(app)/communities/[actor=actor]/join", { actor: data.community.handle })} size="sm"
           >Ask to join</Button
         >
-      {:else if data.shell.signedIn && standing !== null && standing.joinPolicy !== "invite"}
+      {:else if data.shell.signedIn && standing?.joinPolicy === "open"}
         <form {@attach pending} method="POST" autocomplete="off" action={asOpened(ofCommunity("/join"))}>
           <Button type="submit" size="sm">Join</Button>
         </form>
@@ -149,6 +149,10 @@
     <p class="text-sm text-muted-foreground">Your request to join is waiting for an admin.</p>
   {:else if standing?.joinPolicy === "invite" && standing.status === "none"}
     <p class="text-sm text-muted-foreground">This community takes new members by invitation only.</p>
+  {:else if standing?.status === "none" && standing.joinPolicy === undefined}
+    <p class="text-sm text-muted-foreground">
+      unset can't tell how this community takes new members, so you can't join it here right now.
+    </p>
   {/if}
   <p role="status" class="text-sm">{said}</p>
   {#if form && "error" in form && !("save" in form)}

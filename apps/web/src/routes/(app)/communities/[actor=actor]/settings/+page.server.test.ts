@@ -67,6 +67,14 @@ test("an admin sees how people join now, and the avatar with the version a chang
   });
 });
 
+test("a policy the host does not say is unknown to the page, not open", async () => {
+  accounts.communityStanding.mockResolvedValue({
+    ok: true,
+    standing: { status: "member", tabs: ADMIN_TABS, admits: true },
+  });
+  expect(await visit(ME)).toMatchObject({ joinPolicy: null, form: FORM });
+});
+
 test("a visitor is sent to sign in, and a member who is no admin is refused", async () => {
   const visitor = await visit();
   expect(isRedirect(visitor)).toBe(true);

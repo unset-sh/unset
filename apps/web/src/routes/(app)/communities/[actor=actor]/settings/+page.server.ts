@@ -30,7 +30,8 @@ export const load: PageServerLoad = async ({ params, url, locals, cookies }) => 
   if (!avatar.ok) error(ERROR_CODES[refusalCode(avatar, cookies)].status, messageOf(avatar.code));
   return {
     community: only(read.community, "did", "handle", "about"),
-    joinPolicy: standing.standing.joinPolicy ?? "open",
+    /** Null while the host does not say, which is not a choice to show or save. */
+    joinPolicy: standing.standing.joinPolicy ?? null,
     form: only(form.form, "rules", "questions"),
     // One read gives the picture shown and its version, so a change is never made over a picture the page did not show.
     avatar: { file: avatar.avatar, cid: avatar.cid },

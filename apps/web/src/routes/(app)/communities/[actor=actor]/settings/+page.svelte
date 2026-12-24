@@ -21,6 +21,8 @@
   /** Null when the form was sent from the page of a community this address no longer leads to. */
   const opened = $derived(data.moved || (form && "moved" in form && form.moved) ? null : data);
   const name = $derived(opened === null ? "" : (opened.community.about?.displayName ?? opened.community.handle));
+  /** Null while nobody can say how people join. */
+  const joinPolicy = $derived(form && "saved" in form ? form.saved : (opened?.joinPolicy ?? null));
   /** What a refused save of the request form held, so nothing typed is lost. */
   const refused = $derived(form && "form" in form ? form.form : null);
   const entries = $derived([
@@ -49,32 +51,39 @@
           <Card.Title><h1 id="settings-title">{name} settings</h1></Card.Title>
           <Card.Description>Only admins see this page.</Card.Description>
         </Card.Header>
-        <Card.Content>
-          <form
-            {@attach pending}
-            method="POST"
-            autocomplete="off"
-            action={asOpened(`?community=${opened.community.did}&/joinPolicy`)}
-            class="flex flex-col gap-6"
-          >
-            {#if form && "error" in form}
-              <Alert.Root variant="destructive" role="alert">
-                <Alert.Description>{form.error}</Alert.Description>
-              </Alert.Root>
-            {/if}
-            <JoinPolicyFields current={form && "saved" in form ? form.saved : opened.joinPolicy} />
-            <p class="-mt-3 text-sm text-muted-foreground">
-              A change applies to new requests. People already waiting keep their request.
+        <Card.Content class="flex flex-col gap-6">
+          {#if form && "error" in form}
+            <Alert.Root variant="destructive" role="alert">
+              <Alert.Description>{form.error}</Alert.Description>
+            </Alert.Root>
+          {/if}
+          {#if joinPolicy === null}
+            <p class="m-0 text-sm">
+              unset can't tell how people join this community right now, so you can't change it here. You can still
+              change everything else on this page.
             </p>
-            <p role="status" class="text-sm">{form && "saved" in form ? "Saved." : ""}</p>
-            <div class="flex flex-wrap gap-2">
-              <Button type="submit">Save</Button>
-              <Button
-                href={resolve("/(app)/communities/[actor=actor]", { actor: opened.community.handle })}
-                variant="ghost">Back to {name}</Button
-              >
-            </div>
-          </form>
+          {:else}
+            <form
+              {@attach pending}
+              method="POST"
+              autocomplete="off"
+              action={asOpened(`?community=${opened.community.did}&/joinPolicy`)}
+              class="flex flex-col gap-6"
+            >
+              <JoinPolicyFields current={joinPolicy} />
+              <p class="-mt-3 text-sm text-muted-foreground">
+                A change applies to new requests. People already waiting keep their request.
+              </p>
+              <p role="status" class="text-sm">{form && "saved" in form ? "Saved." : ""}</p>
+              <div class="flex flex-wrap gap-2">
+                <Button type="submit">Save</Button>
+                <Button
+                  href={resolve("/(app)/communities/[actor=actor]", { actor: opened.community.handle })}
+                  variant="ghost">Back to {name}</Button
+                >
+              </div>
+            </form>
+          {/if}
         </Card.Content>
       </Card.Root>
 

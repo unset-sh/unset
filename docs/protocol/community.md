@@ -63,7 +63,8 @@ under a policy built from that list that also gives the editing role (`admin`) i
   Public space (anyone reads it): up to 10 rules and 5 questions. Admins save it on the settings page as the group; a
   Public space whose policy does not give that write refuses it ([Saving a tab](#saving-a-tab)). Someone
   who asks to join is told to try again while the host does not say how the community lets people in, so its questions
-  are never skipped. The host says it only to those who may read the meta space, so nobody asks through unset to join a
+  are never skipped. The community page offers Join only when the host says the community is open, and the settings
+  page shows no choice of how people join while the host does not say, so none is saved by accident. The host says it only to those who may read the meta space, so nobody asks through unset to join a
   community that keeps its meta space to members. The request form at `/communities/<handle>/join` shows the rules and asks the questions; the
   request names the community and the questions that page showed: if the handle leads to another community by then, or the
   form asks other questions, nothing is sent and the answers stay on the page. The
