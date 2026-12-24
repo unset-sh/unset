@@ -21,6 +21,7 @@ import {
   every,
   fail,
   field,
+  isYesTo,
   stateOf,
   version,
   type Hidden,
@@ -158,9 +159,7 @@ export function createBlocks(
     if (!friend.ok) return fail(friend.failure);
     if (!follow.ok) return fail(follow.failure);
     if (!jobs.ok) return fail(jobs.failure);
-    const accepting = jobs.value.some(
-      ({ value }) => field(value, "subject") === other && field(value, "kind") === "friend-accepted",
-    );
+    const accepting = jobs.value.some(({ value }) => isYesTo(value, other));
     const friends = friend.value !== null && field(friend.value.value, "state") !== "ended";
     return { ok: true, value: friends || follow.value !== null || accepting };
   }
