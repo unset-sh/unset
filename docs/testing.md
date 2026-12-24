@@ -75,16 +75,16 @@ coverage rounded down to 5%; raise one when the tests do. Generated lexicon code
 its own), and, in a second job, the Synapse suites (`./apps/chat-server-policy/test` and `./apps/chat/test`), so they run even
 when nothing in chat changed. A job of its own runs `bun run check:communities` on a real group host. The job `members` runs these on real PDS, each as a step of its own:
 
-| Command                                   | What it runs                                                                                                                                                                                                |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bun run with:pds bun run check:fence`    | The fence, moving a card (`card-move.check.ts`), a picture near the largest size (`large-pictures.integration.test.ts`), what a sign-in may do, a space another app opened, a second sign-in and page turns |
-| `bun run with:pds bun run check:pds-away` | Fewer people chosen, or a deletion, while the PDS is stopped                                                                                                                                                |
-| `bun run check:removals`                  | Ended access, with a PDS stopped or a process killed                                                                                                                                                        |
-| `bun run check:relationships`             | Friend requests, blocks and lost notices                                                                                                                                                                    |
-| `bun run check:audiences`                 | Who may see what on a page                                                                                                                                                                                  |
-| `bun run check:reports`                   | Reports in unset's own name, on a real Ozone                                                                                                                                                                |
-| `bun run check:page-reads`                | How often one visit asks a PDS and Postgres                                                                                                                                                                 |
-| `bun run check:plugins`                   | The Hello plugin's whole life, from approval to removal                                                                                                                                                     |
+| Command                                        | What it runs                                                                                                                                                                                                |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run with:pds bun run check:fence`         | The fence, moving a card (`card-move.check.ts`), a picture near the largest size (`large-pictures.integration.test.ts`), what a sign-in may do, a space another app opened, a second sign-in and page turns |
+| `bun run with:pds bun run check:pds-away`      | Fewer people chosen, or a deletion, while the PDS is stopped                                                                                                                                                |
+| `bun run check:removals`                       | Ended access, with a PDS stopped or a process killed                                                                                                                                                        |
+| `bun run with:pds bun run check:relationships` | Friend requests, blocks and lost notices                                                                                                                                                                    |
+| `bun run check:audiences`                      | Who may see what on a page                                                                                                                                                                                  |
+| `bun run check:reports`                        | Reports in unset's own name, on a real Ozone                                                                                                                                                                |
+| `bun run check:page-reads`                     | How often one visit asks a PDS and Postgres                                                                                                                                                                 |
+| `bun run check:plugins`                        | The Hello plugin's whole life, from approval to removal                                                                                                                                                     |
 
 It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests,
 by Alex's decision. Its job `web-and-api` is the one that pull requests run as well, through `ci.yml`.
@@ -158,8 +158,8 @@ Unit tests answer for outside services with fakes. Each fake below has a check t
 calls, so a fake that drifts from the real answer fails somewhere. `bun run check:pds` runs the `.check.ts` files against
 the chatbrowser stack (`deploy/environments/chatbrowser`), and the nightly full-stack run runs them too.
 `bun run check:removals` starts two PDS of its own and shows that ended access holds while one is stopped or a process is killed
-([spaces](protocol/spaces.md#running-the-check)). `bun run check:relationships` does the same for friend requests, blocks and lost
-notices ([friendship](protocol/friendship.md)).
+([spaces](protocol/spaces.md#running-the-check)). `bun run with:pds bun run check:relationships` does the same for friend requests, blocks
+and lost notices ([friendship](protocol/friendship.md)); the PDS it is given is for `erased-notices.check.ts`.
 `bun run check:audiences` starts two PDS too, and asks the profile route what each kind of reader is shown of a card at
 each level on a page at each level, also while something the answer rests on cannot be read. The expected answers are in
 `apps/api/src/wiring/test-audience-table.ts`, each with the document it comes from. Change one only together with that document.
@@ -168,8 +168,8 @@ A cell marked `open` is one the documents do not settle; it is not checked.
 approved, added, used, told of an event, switched off, exported, removed, and its values deleted. It also shows that a
 job from before a change and a package with other bytes run nothing ([plugins](plugins.md)). The nightly full-stack run
 runs these four.
-`bun run with:pds <command>` starts a PDS for one command and removes it after, so `bun run with:pds bun run check:fence` and
-`bun run with:pds bun run check:pds-away` need only a Postgres.
+`bun run with:pds <command>` starts a PDS for one command and removes it after, so `bun run with:pds bun run check:fence`,
+`bun run with:pds bun run check:pds-away` and `bun run with:pds bun run check:relationships` need only a Postgres.
 `bun run check:reports` starts an Ozone of its own and shows that what unset reports in its own name arrives, that the stand-in in
 `libs/atproto/ozone.fake.ts` takes and refuses the same DID documents, and that a PDS gives nobody unset's DID or name.
 `bun run check:communities` starts a group host of its own and shows where a person's rights in a community end

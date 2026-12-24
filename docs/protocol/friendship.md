@@ -219,7 +219,7 @@ Remote convergence is eventual, not instantaneous. If Bob's PDS/app is offline o
 
 ## Compatibility checks
 
-The reusable [JSON fixtures](../../apps/api/src/modules/graph/fixtures/friendship-v1.json) cover matching acceptance, unrelated and unversioned notices, matching withdrawal, and delayed acceptance after ending. `bun run check:relationships` runs crossed requests, repeated actions, a block during an acceptance, a replayed grant, a lifted block, a lost notice and the public lists through the API with two PDS of its own. The [domain tests](../../apps/api/src/modules/graph/graph.test.ts) additionally cover discovery outside Unset, duplicate retries, failed local writes, restarts, crossed requests, re-friending, blocking, and stale queued deliveries.
+The reusable [JSON fixtures](../../apps/api/src/modules/graph/fixtures/friendship-v1.json) cover matching acceptance, unrelated and unversioned notices, matching withdrawal, and delayed acceptance after ending. `bun run with:pds bun run check:relationships` runs crossed requests, repeated actions, a block during an acceptance, a replayed grant, a lifted block, a lost notice and the public lists through the API with two PDS of its own. The [domain tests](../../apps/api/src/modules/graph/graph.test.ts) additionally cover discovery outside Unset, duplicate retries, failed local writes, restarts, crossed requests, re-friending, blocking, and stale queued deliveries.
 
 Run the focused tests with the repository's pinned Bun:
 
