@@ -141,6 +141,8 @@ function pds(
     asked,
     told,
     policyOf,
+    /** Another app changes the rules of `space`. */
+    change: (space: string, policy: Policy) => void policies.set(space, policy),
     own: createPrivateRecords(pdsCall),
     cards: createSpaceCardRepo(pdsCall),
     check: createSpaceCheck(pdsCall, (_did, type) => Promise.resolve(void told.push(`${type} limited`))),
@@ -295,6 +297,23 @@ describe("a space with other rules than unset gave it", () => {
     expect((await member.own.put(DID, NOTE, "a", note("a"))).ok).toBe(false);
     expect(member.records.size).toBe(0);
     expect(member.asked).not.toContain("updateSpace");
+  });
+
+  test.each<[string, Policy, boolean]>([
+    ["closed to all but some apps", { $type: MEMBERS, allowedApps: ["https://other.example/client.json"] }, true],
+    ["limited to some apps, and still open", { ...OPEN, allowedApps: ["https://other.example/client.json"] }, false],
+  ])("that another app has %s since it was read keeps the other app's rules", async (_name, rule, closed) => {
+    let changes = 1;
+    const telling = () => {
+      if (changes-- > 0) member.change(friends, rule);
+    };
+    const member = pds([friends], undefined, { rules: { [friends]: OPEN }, telling });
+    expect((await member.lists.add(DID, FRIENDS, [])).ok).toBe(closed);
+    expect(member.policyOf(friends)).toMatchObject(rule);
+    expect(member.asked).not.toContain("updateSpace");
+    // The next one starts from what it is by then.
+    expect((await member.lists.add(DID, FRIENDS, [])).ok).toBe(true);
+    expect(member.policyOf(friends)).toMatchObject({ publicRead: false, allowedApps: rule.allowedApps });
   });
 
   test.each<[string, SpaceType, Policy, string[]]>([

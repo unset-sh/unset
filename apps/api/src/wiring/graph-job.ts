@@ -107,7 +107,8 @@ function visitPorts(
       ? {}
       : {
           untell: async (to, ...what) => {
-            if (await may(to)) await untell(to, ...what);
+            if (!(await may(to))) throw new Error("not this visit's to take back");
+            await untell(to, ...what);
           },
         }),
   };
