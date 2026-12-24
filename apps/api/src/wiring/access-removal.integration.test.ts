@@ -1222,7 +1222,7 @@ describe("something another app ends while a member's visits wait out a failure"
     ["owner", OWNER, READER],
     ["reader", READER, OWNER],
   ] as const)(
-    "a friendship the %s ends by a notice alone lets in until the other's visit, which word from their host brings, and ends for both",
+    "a friendship the %s ends by a notice alone lets in until the other's visit, which word from their host brings, and ends for them",
     async (_who, ender, other) => {
       const api = await friends();
       const due = await waitingOut(other);
@@ -1249,7 +1249,8 @@ describe("something another app ends while a member's visits wait out a failure"
       expect((await api.graph.reconcile(other)).ok).toBe(true);
       expect([await api.shown(), await api.picture()]).toEqual([[], 404]);
       await visits(api);
-      // The list of whoever ended it is for the app that wrote the notice to change; unset lets nobody in by it.
+      // Only the list of whoever was told. That the list of whoever ended it is mended too is covered by the work on
+      // branch refactor/ender-list, not here.
       expect(servers.world.list(other, listOf("friends")).has(ender)).toBe(false);
       expect([await api.shown(), await api.picture()]).toEqual([[], 404]);
     },
