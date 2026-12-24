@@ -27,7 +27,8 @@ async function member(did: Did) {
     (await store.list(viewerOf(userId), 20)).entries.map(({ reason, topic }) => `${reason}: ${topic}`);
   return { userId, tell: spaceNotices(async (asked) => (asked === did ? userId : null), store), listed };
 }
-const [A, B, C, D] = ["a", "b", "c", "d"].map((letter) => `did:plc:${letter.repeat(24)}` as Did) as [
+const [A, B, C, D, E] = ["a", "b", "c", "d", "e"].map((letter) => `did:plc:${letter.repeat(24)}` as Did) as [
+  Did,
   Did,
   Did,
   Did,
@@ -50,6 +51,12 @@ test("a member is told once a day of each space and state, whatever they hide", 
     "space_closed: what you keep to yourself",
     "space_open: what you keep to yourself",
   ]);
+});
+
+test("the member is told that what plugins keep for them was open", async () => {
+  const { tell, listed } = await member(E);
+  await tell(E, "sh.unset.space.plugin", "open");
+  expect(await listed()).toEqual(["space_open: what plugins keep for you"]);
 });
 
 test("a space opened again after it was closed is told of again on the same day", async () => {

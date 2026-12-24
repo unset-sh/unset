@@ -77,6 +77,7 @@ import {
 export {
   /** @public Retained at the existing entry point for compatibility. */
   SPACE_POLICIES,
+  type ListedSpaceType,
   type SpaceType,
 } from "./space-client.ts";
 export {
@@ -666,7 +667,7 @@ export function createSpaceFinder(pdsCall: PdsCall) {
 /**
  * Looks at the rules of each space `did` has, also for a member who writes nothing. One unset uses that others can read is
  * put right, and the member is told of each (pds-call.ts); one it uses that keeps out who it is for is only told of, with
- * `limited`. False when one of them could not be asked now.
+ * `limited`. Plugins' spaces are looked at one by one and only told of. False when one of them could not be asked now.
  */
 export const createSpaceCheck =
   (pdsCall: PdsCall, limited: (did: Did, type: SpaceType) => Promise<void>) =>
@@ -687,6 +688,8 @@ export const createSpaceCheck =
       const others = all.filter((space) => space !== used);
       if (others.length > 0) await look((client) => othersClosed(client, others, type));
     }
+    const plugins = ASKS_FOR_PLUGIN_SPACES ? await look((client) => allSpaces(client, did, PLUGIN_SPACE)) : undefined;
+    for (const space of plugins ?? []) await look((client) => othersClosed(client, [space], PLUGIN_SPACE));
     return asked;
   };
 
