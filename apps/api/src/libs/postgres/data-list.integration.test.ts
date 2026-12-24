@@ -119,8 +119,8 @@ test("every record type of any lexicon has a line, in every space that takes it,
   expect(unique(placed.map(({ at }) => at).filter((at) => !at.startsWith("repo ")))).toEqual(unique(taken));
 });
 
-test("every record type a sign-in may write in the public repo has a line there", () => {
-  const written = SCOPE.split(" ").flatMap((scope) => (scope.startsWith("repo:") ? [scope.slice("repo:".length)] : []));
+test("every record type a sign-in may write or delete in the public repo has a line there", () => {
+  const written = SCOPE.split(" ").flatMap((scope) => (/^repo:([^?]+)/.exec(scope) ?? []).slice(1));
   expect(written.length).toBeGreaterThan(0);
   const listed = placed.map(({ at }) => at);
   expect(written.filter((type) => !listed.includes(`repo ${type}`))).toEqual([]);
