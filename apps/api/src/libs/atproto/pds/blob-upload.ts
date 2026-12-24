@@ -13,7 +13,7 @@ import type { PdsCall } from "./repo-record.ts";
  * PDS, under `blob:image/webp` (oauth/scopes.ts). A blob is addressed by its content, so sending the same bytes again
  * stores nothing new: a retry is safe.
  */
-export function createWebpUpload(pdsCall: PdsCall, operationMs = RECORD_OPERATION_MS) {
+export function createWebpUpload(pdsCall: PdsCall) {
   return async (
     did: Did,
     webp: Uint8Array,
@@ -21,7 +21,7 @@ export function createWebpUpload(pdsCall: PdsCall, operationMs = RECORD_OPERATIO
     { readonly ok: true; readonly file: StoredBlob } | { readonly ok: false; readonly failure: StoreFailure }
   > => {
     const result = await pdsCall(
-      operationContext(operationMs),
+      operationContext(RECORD_OPERATION_MS),
       did,
       async (_xrpc, client) => {
         const { body } = await client.uploadBlob(webp, { encoding: "image/webp" });
