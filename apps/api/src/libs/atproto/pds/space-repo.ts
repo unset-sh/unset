@@ -290,7 +290,7 @@ export function spaceWrite(write: DocumentWrite | FenceWrite | RecordUpdate) {
 }
 
 /** Each create's and update's record, in write order, or undefined when the answer does not match the writes. */
-export function recordsOf(results: unknown, writes: readonly (DocumentWrite | FenceWrite)[]) {
+export function recordsOf(results: unknown, writes: readonly (DocumentWrite | FenceWrite | RecordUpdate)[]) {
   if (!Array.isArray(results) || results.length !== writes.length) return undefined;
   const records: { rkey: string; cid: string }[] = [];
   for (const [index, write] of writes.entries()) {
@@ -745,26 +745,6 @@ export function createPrivateRecords(pdsCall: PdsCall) {
         },
         { idempotent: true },
       ).then((result) => done(result)),
-    /**
-     * Removes the record if it is still the version `cid`. Space deletes take no version (com.atproto.space.deleteRecord,
-     * @atproto/api 0.34.2), so it is read again just before. shortcut: another app's write landing between that read and
-     * the delete is not seen; upgrade when the space API takes a swap.
-     */
-    removeVersion: (did: Did, collection: string, rkey: string, cid: string) =>
-      pdsCall(
-        context(),
-        did,
-        async (_agent, client) => {
-          const space = await findSpace(client, did);
-          if (space === undefined) return "removed" as const;
-          const current = await recordIn(client, space, { collection, rkey });
-          if (current === null) return "removed" as const;
-          if (current.cid !== cid) return "changed" as const;
-          await deleteRecord(client, space, { collection, rkey });
-          return "removed" as const;
-        },
-        { idempotent: true },
-      ).then((result) => done(result)),
   };
 }
 
@@ -779,20 +759,27 @@ const FENCED_TRIES = 5;
  * writes later than that, and what is still on its way is refused from their first batch on.
  */
 export function createFencedRecords(pdsCall: PdsCall) {
-  /** Ends the fence with `write` in the same batch. Without `write`, and for a delete of what is not there, on its own. */
-  const change = async (did: Did, write?: Upsert | Removal) => {
+  /**
+   * Ends the fence with `write` in the same batch. Without `write`, and for a delete of what is not there, on its own.
+   * `version`: what is removed may only be that. Answers what is there after it, by its version.
+   */
+  const change = async (did: Did, write?: Upsert | Removal, version?: string) => {
     const result = await pdsCall(
       context(),
       did,
       async (_agent, client) => {
         const space = write?.op === "put" ? await ensureSpace(client, did) : await findSpace(client, did);
-        if (space === undefined) return;
+        if (space === undefined) return undefined;
         for (let tried = 1; ; tried += 1) {
           try {
             const fence = await readFence(client, space);
-            const there = write !== undefined && (await recordIn(client, space, write)) !== null;
-            await applyWrites(client, space, [...stepsOf(write, there), ...passFence(fence).writes].map(spaceWrite));
-            return;
+            const held = write === undefined ? null : await recordIn(client, space, write);
+            if (version !== undefined && held !== null && held.cid !== version) return held.cid;
+            const writes = [...stepsOf(write, held !== null), ...passFence(fence).writes];
+            const landed = recordsOf(await applyWrites(client, space, writes.map(spaceWrite)), writes);
+            if (write?.op !== "put") return undefined;
+            if (landed?.[0] === undefined) throw new Error("applyWrites answered no version");
+            return landed[0].cid;
           } catch (error) {
             const failure = opFailure(error);
             const overtaken = failure.kind === "rejected" && REFUSED_FENCE.has(failure.xrpcError);
@@ -803,14 +790,25 @@ export function createFencedRecords(pdsCall: PdsCall) {
       { idempotent: true },
     );
     return result.kind === "ok"
-      ? { ok: true as const, value: undefined }
+      ? { ok: true as const, value: result.value }
       : { ok: false as const, failure: failureOf(result) };
   };
   return {
     ...createPrivateRecords(pdsCall),
-    put: (did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
-      change(did, { op: "put", collection, rkey, record }),
+    async put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) {
+      const kept = await change(did, { op: "put", collection, rkey, record });
+      return kept.ok ? { ok: true as const, value: String(kept.value) } : kept;
+    },
     remove: (did: Did, collection: string, rkey: string) => change(did, { op: "delete", collection, rkey }),
+    /**
+     * Removes the record if it is still the version `cid`. shortcut: another app, which ends no fence, may write it
+     * between that look and the delete, and is not seen; upgrade when the space API takes a swap.
+     */
+    async removeVersion(did: Did, collection: string, rkey: string, cid: string) {
+      const left = await change(did, { op: "delete", collection, rkey }, cid);
+      if (!left.ok) return left;
+      return { ok: true as const, value: left.value === undefined ? ("removed" as const) : ("changed" as const) };
+    },
     /** Has every write of an earlier turn that is still on its way refused, so what is read after this stays so. */
     refuseLate: (did: Did) => change(did),
   };

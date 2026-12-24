@@ -23,6 +23,7 @@ import { askForPrivateSpace } from "./pds/private-space-check.ts";
 import { readPublicBlob, readPublicRecord } from "./pds/public-record.ts";
 import { type PdsCall, saveRecord } from "./pds/repo-record.ts";
 import {
+  createFencedRecords,
   createForeignSpaceWrites,
   createMemberLists,
   createMemberRecordsCleanup,
@@ -243,7 +244,7 @@ describe("a bookmark, the community's record type, with the grant a sign-in give
 
   test("is written, listed, removed, and taken with the account, in the private space", async () => {
     const m = await signedIn(SCOPE);
-    const own = createPrivateRecords(m.pdsCall);
+    const own = createFencedRecords(m.pdsCall);
     const listed = async () => {
       const held = await own.list(m.did, BOOKMARK);
       if (!held.ok) throw new Error(held.failure);
