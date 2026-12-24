@@ -6,9 +6,16 @@ import type { AuthzFacts, ReadAt } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { DraftPicture, DraftPictures } from "../../shared/documents/own-documents.ts";
 import type { CardRepo } from "../../shared/documents/card-repo.ts";
+import type { DocumentWrite } from "../../shared/documents/page-commit.ts";
 import { lookAtRepo } from "../../shared/documents/put-back.ts";
 import { commitProfileAsIs } from "../../shared/documents/repo-head.ts";
-import { type ProfileField, type StoredBlob, chosenAvatar, readField } from "../../shared/records/profile.ts";
+import {
+  type ProfileField,
+  type StoredBlob,
+  chosenAvatar,
+  PROFILE_COLLECTION,
+  readField,
+} from "../../shared/records/profile.ts";
 import { type FieldRefusal, type ProfileRecord, parseEdit, withEdit, withAvatar } from "./profile.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import { type Built, createVersionedRecord, type RecordStore } from "../../shared/documents/record-store.ts";
@@ -60,6 +67,35 @@ export const dropAvatarIn =
     return saved.ok ? { ok: true, dropped } : { ok: false, reason: "failure" in saved ? saved.failure : "failed" };
   };
 
+/** Whether avatar `file`, in version `cid` of the member's profile, is a picture they deleted. */
+type IsAvatarGone = (did: Did, file: string, cid: string | null) => Promise<"yes" | "no" | "untold">;
+const without = (value: unknown) => withAvatar(value as ProfileRecord, null);
+
+/**
+ * `repo`, the public one, whose commits of the member's profile leave out an avatar they deleted, which is there again in
+ * a repo that was put back: a commit of the profile as it is (repo-head.ts) would count as the member choosing it. While
+ * that cannot be told nothing is sent, as if the server had not answered.
+ */
+export function leavingOutGoneAvatar(repo: CardRepo, isGone: IsAvatarGone): CardRepo {
+  const current = async (did: Did, write: DocumentWrite): Promise<DocumentWrite> => {
+    if (write.op === "delete" || write.collection !== PROFILE_COLLECTION) return write;
+    const file = chosenAvatar(write.record);
+    if (file === undefined) return write;
+    const gone = await isGone(did, file, await repo.recordCid(write.record));
+    if (gone === "untold") throw new Error("nobody can say yet whether the avatar was deleted");
+    return gone === "yes" ? { ...write, record: without(write.record) } : write;
+  };
+  return {
+    ...repo,
+    async applyWrites(did, writes, swap) {
+      // Told as a server that did not answer.
+      // ast-grep-ignore: no-silent-catch
+      const kept = await Promise.all(writes.map((write) => current(did, write))).catch(() => undefined);
+      return kept === undefined ? { ok: false, failure: "pds_unreachable" } : repo.applyWrites(did, kept, swap);
+    },
+  };
+}
+
 /**
  * `store` as if a deleted picture were not the avatar, which it is again in a repo that was put back to an earlier state:
  * the member sees what others see, and no save here brings it back. `isGone`: of avatar `file` in version `cid`; `untold`
@@ -68,7 +104,7 @@ export const dropAvatarIn =
  */
 export function withoutGoneAvatar(
   store: ProfileStore,
-  isGone: (did: Did, file: string, cid: string | null) => Promise<"yes" | "no" | "untold">,
+  isGone: IsAvatarGone,
   commit: (did: Did) => Promise<{ readonly ok: true } | { readonly ok: false; readonly failure: WriteFailure }>,
 ): ProfileStore {
   const goneFrom = async (did: Did, value: unknown, cid: string | null) => {
@@ -77,7 +113,6 @@ export function withoutGoneAvatar(
     // ast-grep-ignore: no-silent-catch
     return file === undefined ? "no" : isGone(did, file, cid).catch(() => "unread" as const);
   };
-  const without = (value: unknown) => withAvatar(value as ProfileRecord, null);
   const unreadable = { ok: false, failure: "pds_unreachable" } as const;
   return {
     async load(did) {
