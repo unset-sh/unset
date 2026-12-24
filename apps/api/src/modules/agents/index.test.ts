@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
-import { problemOf } from "../../app-tests/test-deps/requests.ts";
 
 describe("the caller's agents", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -12,43 +11,6 @@ describe("the caller's agents", () => {
   ] as const;
   const send = (app: ReturnType<typeof internalApi>, [method, path]: (typeof routes)[number]) =>
     app.handle(new Request(`http://backend${path}`, { method }));
-
-  test("every route asks to manage the caller's own account's security, and a refusal reaches no agent", async () => {
-    for (const [decision, status, code] of [
-      ["deny", 403, "forbidden"],
-      ["unavailable", 503, "authorization_unavailable"],
-    ] as const) {
-      const asked: unknown[] = [];
-      // testDeps' agents.list and agents.disconnect fail the test if called, so reaching one fails here.
-      const app = internalApi(
-        testDeps({
-          sessions: {
-            current: async () => ({ did: ME, expiresAt: new Date() }),
-          },
-          authorizer: {
-            may: async (_principal, action, resource) => {
-              asked.push({ action, resource });
-              return decision;
-            },
-          },
-        }),
-      );
-      for (const route of routes) {
-        const response = await send(app, route);
-        expect({
-          route,
-          status: response.status,
-          code: ((await problemOf(response)) as { code: string }).code,
-        }).toEqual({ route, status, code });
-      }
-      expect(asked).toEqual(
-        routes.map(() => ({
-          action: "manage_security",
-          resource: { kind: "account", id: ME },
-        })),
-      );
-    }
-  });
 
   test("allowing an agent takes an active member; refusing one does not", async () => {
     const answers: boolean[] = [];
@@ -77,20 +39,6 @@ describe("the caller's agents", () => {
     expect((await answer(false, "deny")).status).toBe(200);
     expect((await answer(true, "allow")).status).toBe(200);
     expect(answers).toEqual([false, true]);
-  });
-
-  test("without a session, every route is 401 before the authorizer is asked", async () => {
-    const asked: unknown[] = [];
-    const app = internalApi(
-      testDeps({
-        sessions: { current: async () => null },
-        authorizer: {
-          may: async (...args) => (asked.push(args), "allow" as const),
-        },
-      }),
-    );
-    for (const route of routes) expect((await send(app, route)).status).toBe(401);
-    expect(asked).toEqual([]);
   });
 
   test("passes the caller's headers and the client id on, and maps each outcome", async () => {

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { Decision } from "./shared/authz/index.ts";
 import { type Did, parseDid } from "./shared/identity/index.ts";
 import { LockError } from "./libs/postgres/lock.ts";
 import { LeaseError } from "./libs/postgres/work-lease.ts";
@@ -7,8 +8,10 @@ import { routeAuthz, routeWhileInactive } from "./shared/http/route-guards.ts";
 import { internalApi } from "./app.ts";
 import { createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./app-tests/test-deps/index.ts";
+import { PUBLIC_ROUTES } from "./app-tests/test-deps/public-routes.ts";
+import { unusedCalls } from "./app-tests/test-deps/unused.ts";
 import { NONCE, problemOf, post } from "./app-tests/test-deps/requests.ts";
-import { sampleOf } from "./app-tests/test-deps/route-samples.ts";
+import { samplesOf } from "./app-tests/test-deps/route-samples.ts";
 
 describe("every refusal is an RFC 9457 problem document", () => {
   test("a path with no route, through the whole server", async () => {
@@ -255,14 +258,11 @@ describe("every refusal is an RFC 9457 problem document", () => {
 
 describe("route access", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const call = (app: ReturnType<typeof internalApi>, route: string) => {
-    const { path, init } = sampleOf(route);
-    return app.handle(new Request(`http://backend${path}`, init));
-  };
-
   // What each route declared through the authz macros (shared/http/route-guards.ts).
   const ROUTE_AUTHZ = routeAuthz(internalApi(testDeps()));
   const WHILE_INACTIVE = routeWhileInactive(internalApi(testDeps()));
+  /** Each route with a request for each body it takes. */
+  const SAMPLES = Object.keys(ROUTE_AUTHZ).flatMap((route) => samplesOf(route).map((sample) => ({ route, sample })));
   /** What a route asks of the authorizer: what it declares, and an active member unless it is open to an inactive one. */
   const needsOf = (route: string) => {
     const access = ROUTE_AUTHZ[route];
@@ -276,71 +276,90 @@ describe("route access", () => {
     expect(undeclared).toEqual([]);
   });
 
-  test("a throwing check is no decision: 503, and nothing after it runs", async () => {
-    // testDeps leaves the PDS, the page store, passkeys and the session list unset, so one of them being reached
-    // throws and the answer would be 500. The message must not leave the process either.
-    const leaked = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
-    const app = internalApi(
-      testDeps({
-        sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
-        authorizer: {
-          may: async () => {
-            throw new Error(`no answer ${leaked}`);
-          },
-        },
-      }),
-    );
-    for (const route of Object.keys(ROUTE_AUTHZ)) {
-      if (needsOf(route).length === 0) continue;
-      const response = await call(app, route);
-      expect(response.headers.get("content-type")).toBe("application/problem+json");
-      const text = await response.text();
-      expect(text).not.toContain(leaked);
-      expect({
-        route,
-        status: response.status,
-        body: JSON.parse(text) as unknown,
-      }).toEqual({
-        route,
-        status: 503,
-        body: {
-          type: "about:blank",
-          title: "Service Unavailable",
-          status: 503,
-          code: "authorization_unavailable",
-        },
-      });
-    }
+  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const PROBLEM = "application/problem+json";
+  /** The refusal `sample` is answered with in `app` and the operations it called, and the one its guard gives, with none. */
+  const refusalOf = async (app: ReturnType<typeof internalApi>, { route, sample }: (typeof SAMPLES)[number]) => {
+    unusedCalls.length = 0;
+    const response = await app.handle(new Request(`http://backend${sample.path}`, sample.init));
+    const type = response.headers.get("content-type");
+    // Fields and not text: their order says nothing (RFC 9457, 3.1.2). A public route may answer something else.
+    const body: unknown = type === PROBLEM ? await response.json() : await response.text();
+    return { route, status: response.status, type, body, called: [...unusedCalls] };
+  };
+  const refusal = (route: string, status: number, title: string, code: string) => ({
+    route,
+    status,
+    type: PROBLEM,
+    body: { type: "about:blank", title, status, code },
+    called: [],
   });
 
-  test("each handler asks for what its entry declares and for an active member, and a public or worker route never asks", async () => {
+  // In the walks below testDeps leaves every operation unset, so a handler that is reached throws and the answer would
+  // be 500. One called before the guard is noted, also where its error is caught. A route whose sample its schema refuses answers 422, so a new one cannot pass unasked.
+  test("without a session every route but the public ones named is 401, and the authorizer is never asked", async () => {
     const asked: string[] = [];
     const app = internalApi(
       testDeps({
-        sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+        sessions: { current: async () => null },
         authorizer: {
           may: async (_principal, action, resource) => {
-            expect(resource.id).toBe(ME);
             asked.push(`${resource.kind} ${action}`);
-            return "deny";
+            return "allow";
           },
         },
       }),
     );
-    for (const route of Object.keys(ROUTE_AUTHZ)) {
-      asked.length = 0;
-      const response = await call(app, route);
-      const needs = needsOf(route);
-      expect({ route, asked }).toEqual({ route, asked: needs });
-      if (needs.length > 0) expect({ route, status: response.status }).toEqual({ route, status: 403 });
+    for (const { route, sample } of SAMPLES) {
+      if (PUBLIC_ROUTES.includes(route)) continue;
+      expect(await refusalOf(app, { route, sample })).toEqual(refusal(route, 401, "Unauthorized", "no_session"));
+      expect({ route, asked }).toEqual({ route, asked: [] });
     }
   });
+
+  const UNDECIDED = [503, "Service Unavailable", "authorization_unavailable"] as const;
+  test.each([
+    [
+      "throws is no decision",
+      (): Decision => {
+        // The message must not leave the process: the whole body is compared.
+        throw new Error("no answer did:plc:bbbbbbbbbbbbbbbbbbbbbbbb");
+      },
+      UNDECIDED,
+    ],
+    ["answers unavailable is no decision", (): Decision => "unavailable", UNDECIDED],
+    ["denies is a refusal", (): Decision => "deny", [403, "Forbidden", "forbidden"]],
+  ] as const)(
+    "a check that %s: each route asks once for what it declares and for an active member, a public one never, and nothing after it runs",
+    async (_how, decision, [status, title, code]) => {
+      const asked: unknown[] = [];
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: {
+            may: async (principal, action, resource) => {
+              asked.push({ principal, need: `${resource.kind} ${action}`, of: resource.id });
+              return decision();
+            },
+          },
+        }),
+      );
+      for (const { route, sample } of SAMPLES) {
+        asked.length = 0;
+        const answer = await refusalOf(app, { route, sample });
+        const needs = needsOf(route);
+        const own = needs.map((need) => ({ principal: { kind: "member", did: ME }, need, of: ME }));
+        expect({ route, asked }).toEqual({ route, asked: own });
+        if (needs.length > 0) expect(answer).toEqual(refusal(route, status, title, code));
+      }
+    },
+  );
 
   // Each module's routes are mounted under the origin gate (app.ts), so a module cannot leave it out.
   test("every route refuses a cookie from another origin before it runs", async () => {
     const app = internalApi(testDeps());
-    for (const route of Object.keys(ROUTE_AUTHZ)) {
-      const { path, init } = sampleOf(route);
+    for (const { route, sample } of SAMPLES) {
+      const { path, init } = sample;
       const response = await app.handle(
         new Request(`http://backend${path}`, {
           ...init,

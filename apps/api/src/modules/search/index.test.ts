@@ -272,13 +272,6 @@ describe("web search", () => {
     expect(await response.json()).toEqual({ data: [pictured, RESULT], partial: false });
   });
 
-  test("without a session it is 401 and the provider is never asked", async () => {
-    const app = internalApi(testDeps({ sessions: { current: async () => null } }));
-    const response = await search(app, "x");
-    expect(response.status).toBe(401);
-    expect(((await problemOf(response)) as { code: string }).code).toBe("no_session");
-  });
-
   test("an empty or too long query is 422 before the session is read", async () => {
     const app = internalApi(testDeps());
     expect((await search(app, "")).status).toBe(422);
@@ -332,28 +325,6 @@ describe("search capabilities and media", () => {
       expiresAt: new Date(),
     }),
   };
-  test("both endpoints require a session before invoking providers", async () => {
-    let calls = 0;
-    const app = internalApi(
-      testDeps({
-        sessions: { current: async () => null },
-        searchCapabilities: async () => {
-          calls++;
-          return SEARCH_CAPS;
-        },
-        searchMedia: async () => {
-          calls++;
-          return { ok: false, reason: "unavailable" };
-        },
-      }),
-    );
-    for (const path of [
-      "/search/capabilities",
-      "/search/media?path=" + encodeURIComponent("/image?url=https://example.com/a&h=" + "a".repeat(64)),
-    ])
-      expect((await app.handle(new Request("http://backend" + path))).status).toBe(401);
-    expect(calls).toBe(0);
-  });
   test("returns enabled categories and explicitly disabled media", async () => {
     const app = internalApi(
       testDeps({
