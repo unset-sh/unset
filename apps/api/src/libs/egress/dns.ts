@@ -1,6 +1,6 @@
-// DNS TXT lookups through net-guard, for `_atproto.<handle>`: c-ares via a `node:dns` Resolver, off the libuv
+// The name lookups of net-guard that are not for a request. DNS TXT lookups, for `_atproto.<handle>`: c-ares via a `node:dns` Resolver, off the libuv
 // threadpool, bounded by our own timer, since c-ares's per-try timeout grows between tries.
-import { CANCELLED, NODATA, NOTFOUND, Resolver, TIMEOUT } from "node:dns/promises";
+import { CANCELLED, lookup, NODATA, NOTFOUND, Resolver, TIMEOUT } from "node:dns/promises";
 import { lookupWithin, NetGuardError } from "./resolve.ts";
 
 /** The part of a `node:dns/promises` Resolver this file uses; tests pass a stub (DNS is an unmanaged dependency). */
@@ -47,3 +47,10 @@ export async function resolveTxt(name: string, options: TxtOptions): Promise<str
   if (records.length === 0) throw new NetGuardError("egress.dns_no_record");
   return records;
 }
+
+/** The address of each copy of our own `service` that runs now; none when it has none. The name comes from the environment. */
+export const copiesOf = (service: string): Promise<string[]> =>
+  lookup(service, { all: true, family: 4 }).then(
+    (found) => found.map(({ address }) => address),
+    () => [],
+  );

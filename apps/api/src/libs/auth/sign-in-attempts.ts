@@ -20,6 +20,8 @@ const KEPT_S = 60 * 60;
 type Open = { readonly attempt: string; readonly session?: string; readonly using?: string };
 /** A sign-in's name among its browser's, and when it started, by Postgres's clock. */
 export type Started = { readonly attempt: string; readonly startedAt: string };
+/** What a session's first use finds: it is this browser's, it is over, or it was made for another and ends. */
+export type Arrival = "arrived" | "over" | "other_browser";
 type Tx = Parameters<Parameters<AuthDatabase["db"]["transaction"]>[0]>[0];
 
 export type SignInAttempts = {
@@ -31,14 +33,15 @@ export type SignInAttempts = {
    */
   begin(nonce: string, held: string | undefined): Promise<Started | undefined>;
   /**
-   * The first use of the session `id`, by a browser that sends `nonce` with it. Two first visits at once give a browser two
-   * nonces, one after the other, and a sign-in started with each. What the present one has open ends here: its sign-in,
-   * and a session of it not used yet. When the browser has used one already, also one that is signing in again, the later
-   * answer took its place unasked. Another account's: both sessions end. The same member's: the earlier one does, also
-   * the one a member signed in again from. False
-   * when `id` is over; one that was over before ends nothing.
+   * The first use of the session `id`, by a browser that sends `nonce` with it; undefined, it has none. Only the browser
+   * the session was made for, whose nonce is still the same, gets it. Any other nonce means that something happened in
+   * between: the browser signed out, or another page's answer gave it a new one, under which it may have signed in. So the
+   * session ends, and with it those of the present nonce, whose cookie it has just replaced. After its first use nothing
+   * looks at the nonce again.
+   * In its own browser: a session this one was signed in again from ends, and a late start finds this one in use. One that
+   * was over before ends nothing.
    */
-  arrive(id: string, nonce: string): Promise<boolean>;
+  arrive(id: string, nonce: string | undefined): Promise<Arrival>;
   /**
    * For a browser that signs out: the open sign-in can sign in no more, and a session it made or started from that the
    * browser does not send ends, used or not.
@@ -91,25 +94,39 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
       .where(and(eq(session.id, id), gt(session.expiresAt, sql`now()`)));
     return live?.did;
   };
-  /** Marks the session `id` as used, and says whose it is. Undefined when it is over. */
-  const markUsed = async (tx: Tx, id: string): Promise<string | undefined> => {
+  const lasting = (id: string) => and(eq(session.id, id), gt(session.expiresAt, sql`now()`));
+  /** Marks the session `id`, made for the browser `key` and not used yet, as used, and says whose it is. */
+  const markUsed = async (tx: Tx, id: string, key: string): Promise<string | undefined> => {
     // Its time stays: that it arrived is no renewal, and a question that counts as no use can be the first.
-    const used = { arrived: true, updatedAt: sql`${session.updatedAt}` };
-    const lasts = and(eq(session.id, id), gt(session.expiresAt, sql`now()`));
-    const [marked] = await tx.update(session).set(used).where(lasts).returning({ did: session.did });
+    const used = { arrived: true, browser: null, updatedAt: sql`${session.updatedAt}` };
+    const here = and(lasting(id), eq(session.arrived, false), eq(session.browser, key));
+    const [marked] = await tx.update(session).set(used).where(here).returning({ did: session.did });
     return marked?.did;
+  };
+  /** Ends the session `id`, made for another browser, unless its own has used it just now or it is over. */
+  const refuse = async (tx: Pick<Tx, "delete" | "select">, id: string): Promise<Arrival> => {
+    const unused = and(lasting(id), eq(session.arrived, false));
+    if ((await tx.delete(session).where(unused).returning({ id: session.id })).length > 0) return "other_browser";
+    return (await tx.select({ id: session.id }).from(session).where(lasting(id))).length > 0 ? "arrived" : "over";
   };
   /** The sessions the browser may have besides `id`: what its last sign-in made, and what it started from. */
   const others = (open: Open | undefined, id: string | undefined): string[] =>
     [...new Set([open?.session, open?.using])].filter((other) => other !== undefined && other !== id) as string[];
   const arrive: SignInAttempts["arrive"] = async (id, nonce) => {
+    if (nonce === undefined) return refuse(db, id);
     const key = browserKey(nonce);
     return locked(key, async (tx) => {
       // First, as it holds the row: nothing ends for a session that is over, and none ends it while this decides.
-      const did = await markUsed(tx, id);
-      if (did === undefined) return false;
+      const did = await markUsed(tx, id, key);
       const before = await read(tx, key);
-      if (before?.using === id) return true;
+      if (did === undefined) {
+        const answer = await refuse(tx, id);
+        if (answer !== "other_browser") return answer;
+        const replaced = others(before, id);
+        if (replaced.length > 0) await tx.delete(session).where(inArray(session.id, replaced));
+        return answer;
+      }
+      if (before?.using === id) return "arrived";
       const answered = before?.session === id;
       let taken = false;
       for (const other of others(before, id)) {
@@ -122,7 +139,7 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
       if (taken) await tx.delete(session).where(eq(session.id, id));
       // Nobody is told a new name, so what was open is not any more, and a late start finds the session in use.
       await write(tx, key, { attempt: answered ? before.attempt : crypto.randomUUID(), session: id });
-      return !taken;
+      return taken ? "over" : "arrived";
     });
   };
   const begin: SignInAttempts["begin"] = (nonce, held) =>

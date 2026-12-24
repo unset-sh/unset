@@ -9,8 +9,18 @@ import type { Did } from "../identity/index.ts";
 import { type Authorizer, type Decision, principalOf, type ResourceKind, type Resources } from "../authz/index.ts";
 import { problem } from "./problem.ts";
 
+/**
+ * The header of a 401 to the first use of a session in another browser than the one it was made for: `unfinished`, so
+ * web can tell the visitor that this sign-in did not finish here. The answer itself is any missing session's.
+ */
+export const SIGN_IN_HEADER = "sign-in";
+
 export type AuthzDeps = {
-  readonly sessions: { current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null> };
+  readonly sessions: {
+    current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
+    /** Whether that null is a sign-in that did not finish in this browser; the 401 then says so in a header. */
+    unfinished?(headers: Headers): boolean;
+  };
   readonly authorizer: Authorizer;
 };
 
@@ -59,9 +69,12 @@ export const isActiveMember = (authorizer: Authorizer, session: { readonly did: 
 export const authz = ({ sessions, authorizer }: AuthzDeps) => {
   const guard = (policy: RouteAuthz, needs: readonly Need[], { whileInactive }: Partial<Exception>) => ({
     detail: { "x-authz": policy, ...(whileInactive === undefined ? {} : { "x-while-inactive": whileInactive }) },
-    async derive({ request, status }: Pick<Context, "request" | "status">) {
+    async derive({ request, set, status }: Pick<Context, "request" | "set" | "status">) {
       const session = await sessions.current(request.headers);
-      if (session === null) return status(401, problem(401, "no_session"));
+      if (session === null) {
+        if (sessions.unfinished?.(request.headers) === true) set.headers[SIGN_IN_HEADER] = "unfinished";
+        return status(401, problem(401, "no_session"));
+      }
       const decision = await decide(authorizer, session, needs);
       if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
       if (decision === "deny") return status(403, problem(403, "forbidden"));

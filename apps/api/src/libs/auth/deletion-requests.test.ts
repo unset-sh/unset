@@ -31,7 +31,15 @@ function world(
   let session: Session = { id: "s1", signedInAt: now() };
   const auth = {
     api: {
-      getSession: () => ({ session: { id: session.id, createdAt: session.signedInAt }, user: { ...user } }),
+      getSession: () => ({
+        session: {
+          arrived: true,
+          expiresAt: new Date(Date.now() + 604_800_000),
+          id: session.id,
+          createdAt: session.signedInAt,
+        },
+        user: { ...user },
+      }),
     },
     $context: Promise.resolve({
       adapter: {

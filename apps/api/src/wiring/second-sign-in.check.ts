@@ -81,8 +81,8 @@ async function member() {
   const sql = (text: string) => postgres.sql(database, text);
   const [userId] = await signUp(sql, did);
   const addBrowser = (browser: string, session: string = crypto.randomUUID()) =>
-    sql(`INSERT INTO auth."session" (id, "expiresAt", token, "updatedAt", "userId", did)
-      VALUES ('${session}', now() + interval '7 days', '${browser} ${did}', now(), '${userId}', '${did}')`);
+    sql(`INSERT INTO auth."session" (id, "expiresAt", token, "updatedAt", "userId", did, arrived)
+      VALUES ('${session}', now() + interval '7 days', '${browser} ${did}', now(), '${userId}', '${did}', true)`);
   return {
     did,
     account,
@@ -237,7 +237,7 @@ describe("a second sign-in", () => {
     );
     if (!signedIn.ok) throw new Error(signedIn.reason);
     const token = signedIn.sessionToken;
-    const headers = new Headers({ authorization: `Bearer ${token}` });
+    const headers = new Headers({ authorization: `Bearer ${token}`, "browser-nonce": nonce });
     const row = () =>
       postgres.sql(database, `SELECT id, token, "createdAt", "expiresAt" FROM auth."session" WHERE did = '${m.did}'`);
     const before = await row();

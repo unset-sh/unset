@@ -88,6 +88,11 @@ export type SpaceCardRepo = CardRepo & {
     did: Did,
     until?: ReadUntil,
   ): Promise<{ readonly ok: true; readonly rev: string } | { readonly ok: false; readonly failure: StoreFailure }>;
+  /**
+   * Has every batch to the space that is still on its way refused, so what is read there after this stays so. False when
+   * that is not certain. A space that is not there has none.
+   */
+  refuseLate(did: Did): Promise<boolean>;
   /** Runs `reads`, looking up where the space is only once for all of them. */
   asOne<T>(reads: () => Promise<T>): Promise<T>;
 };

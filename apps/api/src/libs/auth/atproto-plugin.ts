@@ -11,11 +11,13 @@ import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
 import { type Did, MAX_ACCOUNT_NAME, parseDid } from "../../shared/identity/index.ts";
 import { type Logger, warnOf } from "../../shared/log/index.ts";
-import type { SignInAttempts } from "./sign-in-attempts.ts";
+import { NO_BROWSER_NONCE } from "../../modules/session/contracts.ts";
+import type { Arrival, SignInAttempts } from "./sign-in-attempts.ts";
 import {
   type Admitted,
   type Asked,
   BROWSER_NONCE,
+  browserKey,
   type Entry,
   type EntryRefused,
   type FinishFailure,
@@ -186,18 +188,15 @@ const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
   },
 };
 
-/** A session's id, and the nonce of the browser that sent it. */
-const arrivedBody: StandardSchemaV1<{ session: string; nonce: string }> = {
+/** A session's id, and what the request that sent it said of its browser. */
+const arrivedBody: StandardSchemaV1<{ session: string; browser?: string }> = {
   "~standard": {
     version: 1,
     vendor: "unset",
     validate(value) {
-      const { session, nonce } = value as { session?: unknown; nonce?: unknown };
+      const { session, browser } = value as { session?: unknown; browser?: unknown };
       if (typeof session !== "string") return { issues: [{ message: "session: an id" }] };
-      if (typeof nonce !== "string" || !BROWSER_NONCE.test(nonce)) {
-        return { issues: [{ message: "nonce: 32 bytes of base64url" }] };
-      }
-      return { value: { session, nonce } };
+      return { value: { session, ...(typeof browser === "string" ? { browser } : {}) } };
     },
   },
 };
@@ -245,10 +244,19 @@ export function atproto(
           return begun === undefined ? SIGNED_IN : grant.create(ctx.body.nonce, deadline, begun);
         },
       ),
-      /** A session's first use (sign-in-attempts.ts `arrive`). False when that finds it over. */
+      /**
+       * A session's first use (sign-in-attempts.ts `arrive`), by a request that brings its browser's nonce or says it has
+       * none. One that says nothing signs nobody in and ends nothing: a route of web's forgot to, which the log tells.
+       */
       atprotoArrived: createAuthEndpoint.serverOnly(
         { method: "POST", body: arrivedBody },
-        async (ctx): Promise<boolean> => attempts.arrive(ctx.body.session, ctx.body.nonce),
+        async (ctx): Promise<Arrival | "unnamed"> => {
+          const { session, browser } = ctx.body;
+          if (browser === NO_BROWSER_NONCE) return attempts.arrive(session, undefined);
+          if (browser !== undefined && BROWSER_NONCE.test(browser)) return attempts.arrive(session, browser);
+          log.warn("auth.browser_unnamed", {});
+          return "unnamed";
+        },
       ),
       /**
        * Ends the sign-ins the browser with this nonce has open, for one that signs out: none of them signs it in again.
@@ -361,6 +369,7 @@ export function atproto(
             const admit = async (): Promise<Admitted<CompleteResult & { ok: true }> | EntryRefused> => {
               const session = await adapter.createSession(userId, false, {
                 did,
+                browser: browserKey(nonce),
                 userAgent: ctx.body.device ?? "",
                 ipAddress: ctx.body.address ?? "",
               });

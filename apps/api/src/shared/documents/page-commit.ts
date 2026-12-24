@@ -1,5 +1,6 @@
 // The com.atproto.repo.applyWrites list for one save of the caller's page: each entry a whole record or a delete,
 // unchanged records left out. The order rule for page entries is in docs/domains.md.
+import { isDeepStrictEqual } from "node:util";
 import { sh } from "@unset-sh/lexicons";
 import { CARD_COLLECTION, type CardLayout, cardRef, entriesFit, PAGE_CARDS, parsedPage } from "./public-page.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
@@ -140,4 +141,23 @@ export function sameLayout(stored: unknown, layout: CardLayout): boolean {
   if (typeof stored !== "object" || stored === null) return false;
   const { x, y, w, h } = stored as Partial<Record<keyof CardLayout, unknown>>;
   return x === layout.x && y === layout.y && w === layout.w && h === layout.h;
+}
+
+/**
+ * Whether the page record `next` is `stored` with entries taken out and nothing else: each one left is as it was, in the
+ * order it was in, and so is every other field. A page that has no date yet gets one with any change.
+ */
+export function onlyLosesCards(stored: unknown, next: Readonly<Record<string, unknown>>): boolean {
+  if (typeof stored !== "object" || stored === null) return false;
+  const { cards: held, ...before } = stored as Record<string, unknown>;
+  const { cards: left, ...after } = next;
+  if (!Array.isArray(held) || !Array.isArray(left)) return false;
+  const dated = typeof before.createdAt === "string" ? before : { ...before, createdAt: after.createdAt };
+  if (!isDeepStrictEqual(after, dated)) return false;
+  let from = 0;
+  return left.every((entry) => {
+    const at = held.findIndex((each, index) => index >= from && isDeepStrictEqual(each, entry));
+    from = at + 1;
+    return at !== -1;
+  });
 }

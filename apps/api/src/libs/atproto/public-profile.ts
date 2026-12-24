@@ -35,7 +35,7 @@ import type { AppviewIndex, IndexRead, Standing } from "../postgres/appview-inde
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import type { Identity, ResolvedIdentity } from "./identity.ts";
 import { readHostStatus } from "./pds/host-status.ts";
-import { readPublicRecord, readRevision } from "./pds/public-record.ts";
+import { readPublicRecord, readLatestCommit } from "./pds/public-record.ts";
 
 /** `handle` is `handle.invalid` when it does not verify, and absent when that could not be checked. */
 export type PublicProfile = HandleNames & {
@@ -124,7 +124,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         }
       }
       if (since !== undefined && collection === PAGE_COLLECTION && rkey === MAIN_PAGE) {
-        const rev = await readRevision(fetch, host, did);
+        const rev = (await readLatestCommit(fetch, host, did))?.rev;
         if (rev === undefined || rev < since) return { ok: false, reason: "unavailable" };
       }
       return readPublicRecord(fetch, host, did, collection, rkey);

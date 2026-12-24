@@ -27,7 +27,7 @@ The API checks every picture against it (apps/api libs/ozone): set `OZONE_URL=ht
 `OZONE_DID` to `OZONE_SERVER_DID`. It reads labels with the public `com.atproto.label.queryLabels`, so it needs no
 login; a takedown, hide or adult label on a picture's record or its account hides the picture within five minutes.
 Without Ozone, pictures are unchecked only on loopback and `.test` origins, or where `PICTURE_CHECK=skip` says every
-account is a test account (staging); anywhere else uploads stay off.
+account is a test account; anywhere else uploads stay off. The API refuses that setting beside `OZONE_URL`, so staging checks.
 
 ## Reports in unset's own name
 

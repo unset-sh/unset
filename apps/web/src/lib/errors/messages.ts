@@ -45,6 +45,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "login.deleting":
     "This unset account is still being deleted. You can sign in to start a new one once that has finished.",
   "login.session_ended": "That sign-in ended. Sign in again.",
+  "login.unfinished": "That sign-in didn't finish in this browser, so nobody is signed in here. Sign in again.",
   "login.reconnect": "unset is no longer connected to your account's server. Reconnect, then try again.",
   "logout.failed": "Could not sign you out, try again.",
   "email.unavailable": "Your account provider did not answer just now. Try again in a minute.",
@@ -73,6 +74,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
     "New members can add 20 pictures a day. Try again tomorrow, or see how to lift this in Settings › Account.",
   "picture.busy": "Another picture is still being added. Wait for it to finish, then try again.",
   "picture.crowded": "Pictures are busy right now. Try again in a minute.",
+  "picture.too_slow": "The picture was coming in too slowly while others were waiting. Please try again.",
   "picture.unavailable": "The picture could not be added right now. Try again.",
   "pictures.unavailable": "Your pictures could not be reached right now. Try again in a minute.",
   "pictures.not_found": "That picture is already gone.",
@@ -94,6 +96,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "graph.new_member_limit":
     "New members can follow 20 people and ask 10 to be friends each day. Try again tomorrow, or see how to lift this in Settings › Account.",
   "graph.chosen_full": "You've chosen as many people as you can. Take someone off to add another.",
+  "graph.already_friends": "You are friends already.",
   "graph.unavailable": "That could not be done right now. Try again.",
   "bookmarks.full": "You've saved as many bookmarks as you can. Remove one to save another.",
   "bookmarks.changed": "Another app changed that bookmark just now, so it was kept. Look at it again.",

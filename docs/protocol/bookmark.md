@@ -70,4 +70,5 @@ write lands late. A member's own next run is a new save. What it saved is the me
 removed.
 
 Every write to a member's bookmarks holds one lock per member (a Postgres advisory lock), so two saves of one address at
-the same moment make one bookmark.
+the same moment make one bookmark. A save or removal that has lost that lock, for example at a database failover, sends
+no more writes and fails.

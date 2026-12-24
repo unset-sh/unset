@@ -1,0 +1,19 @@
+id: claims-choose-once
+language: typescript
+severity: error
+message: >-
+  Choose the rows in a WITH, `WITH next AS MATERIALIZED (SELECT … LIMIT … FOR UPDATE SKIP LOCKED)`, and join it.
+note: >-
+  Postgres may run a subquery again for each row of the table around it, and one that locks finds other rows each time, so
+  the statement takes more than its LIMIT.
+files:
+  - apps/**/*.ts
+  - packages/**/*.ts
+ignores:
+  - "**/*.test.ts"
+  - "**/node_modules/**"
+rule:
+  any:
+    - kind: template_string
+    - kind: string
+  regex: '(?is)\b(?:IN|ANY|FROM|USING|JOIN)\s*\(\s*SELECT\b(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\bLIMIT\b(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\bFOR\s+(?:NO\s+KEY\s+)?UPDATE\b'

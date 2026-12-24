@@ -224,6 +224,9 @@
       >The picture could not be drawn here, so its crop can't be chosen. Try another picture.</Field.Description
     >
   {:else}
+    <Field.Description
+      >Cropping only changes what the card shows. The whole picture stays available to people who can see this card.</Field.Description
+    >
     <!-- Pointer only: the window button and the Move and Zoom buttons below do all of this from the keyboard. -->
     <div
       role="presentation"

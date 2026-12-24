@@ -1,7 +1,6 @@
 // The gate's session answers, kept a short while per token, so a member's page reads do not each ask backend again.
 // A sign-out in another browser reaches an open tab within `freshMs` (approved: 10 s), and no answer is used past its
-// session's own end. Each entry also remembers the expiry last sent in `__Host-sid`, so the cookie is sent again only
-// when backend moves the session's end.
+// session's own end.
 import { createHash } from "node:crypto";
 import type { EmailStatus, LegalVersions } from "../accounts/index.ts";
 
@@ -17,8 +16,7 @@ type Entry = { answer: SessionAnswer; freshUntil: number };
 export type SessionCache = {
   /** The answer read for `token` within the last `freshMs`, while its session lasts; else undefined. */
   fresh(token: string): SessionAnswer | undefined;
-  /** Keeps `answer` for `token`; true when its expiry differs from the last one kept, so the cookie is sent again. */
-  keep(token: string, answer: SessionAnswer): boolean;
+  keep(token: string, answer: SessionAnswer): void;
   forget(token: string): void;
 };
 
@@ -38,14 +36,12 @@ export function createSessionCache(options: {
     },
     keep(token, answer) {
       const key = keyOf(token);
-      const before = entries.get(key);
       entries.delete(key);
       entries.set(key, { answer, freshUntil: now() + options.freshMs });
       if (entries.size > options.maxEntries) {
         const oldest = entries.keys().next().value;
         if (oldest !== undefined) entries.delete(oldest);
       }
-      return before?.answer.expiresAt !== answer.expiresAt;
     },
     forget(token) {
       entries.delete(keyOf(token));

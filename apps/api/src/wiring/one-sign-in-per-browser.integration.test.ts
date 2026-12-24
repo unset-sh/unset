@@ -82,7 +82,7 @@ async function replica(deleting: () => Promise<void> = () => Promise.resolve()) 
       server.account = account;
       return outcome(await sessions.complete(answer, browser, undefined, undefined, held));
     },
-    /** Who the session is, as asked by a browser that sends the nonce `browser`; null: a request that sends none. */
+    /** Who the session is, as asked by a browser that sends the nonce `browser`; null: a request that does not say. */
     async whoIs(token: string, browser: string | null = BROWSER) {
       const headers = bearer(token);
       if (browser !== null) headers.set("browser-nonce", browser);
@@ -91,6 +91,11 @@ async function replica(deleting: () => Promise<void> = () => Promise.resolve()) 
     /** The hourly pass over sessions and grants (housekeeping.ts). */
     sweep: createSessionSweep(auth, grantOver(grants), grants.liveGrants, silent),
     endAs: async (token: string) => sessions.signOut(bearer(token)),
+    /** As web signs a browser out: its open sign-ins end, then its session. */
+    async signsOut(token: string, browser: string) {
+      await sessions.endSignIns(browser, token);
+      await sessions.signOut(bearer(token));
+    },
     /** How a call for `account` to its server ends. */
     works: async (account: Did) =>
       (await grants.pdsCall(null, account, (xrpc) => xrpc.com.atproto.server.getSession(), { idempotent: true })).kind,
@@ -251,24 +256,15 @@ describe("two first visits, the second page's answer late, so the browser has ha
   const signInAs = async (api: Awaited<ReturnType<typeof replica>>, who: Did, browser: string) =>
     token(await api.finish(await api.start(who, undefined, browser), who, undefined, browser));
 
-  test("the account that is used first stays, and the other's answer signs nobody in", async () => {
-    const [one, two] = [await replica(), await replica()];
-    const [anns, bobs] = [await signInAs(one, ann, FIRST), await signInAs(two, bob, LAST)];
-    expect(await one.whoIs(anns, LAST)).toBe(ann);
-    expect(await two.whoIs(bobs, LAST)).toBeNull();
-    expect(await signedIn()).toEqual([ann]);
-    expect(await one.whoIs(anns, LAST)).toBe(ann);
-  });
-
-  test("a sign-in under way with the later nonce is over once the first one's account is used", async () => {
+  // A browser with neither account yet: the answer that comes now was asked for by a page it no longer knows of.
+  test("the earlier one's answer signs nobody in, and what is under way with the later one goes on", async () => {
     const [one, two] = [await replica(), await replica()];
     const forBob = await two.start(bob, undefined, LAST);
     const anns = await signInAs(one, ann, FIRST);
-    expect(await one.whoIs(anns, LAST)).toBe(ann);
-    expect(await two.finish(forBob, bob, undefined, LAST)).toEqual({ refused: "replaced" });
-    // Its form was sent before the browser had a session.
-    expect(await two.asks(bob, undefined, LAST)).toBe("already_signed_in");
-    expect(await signedIn()).toEqual([ann]);
+    expect(await one.whoIs(anns, LAST)).toBeNull();
+    expect(await signedIn()).toEqual([]);
+    const bobs = token(await two.finish(forBob, bob, undefined, LAST));
+    expect(await two.whoIs(bobs, LAST)).toBe(bob);
   });
 
   test("the browser that has shown one account and then gets the other's answer is signed out of both", async () => {
@@ -280,13 +276,44 @@ describe("two first visits, the second page's answer late, so the browser has ha
     expect(await two.whoIs(await signInAs(two, bob, LAST), LAST)).toBe(bob);
   });
 
-  test("of two sessions of one member the one the browser holds stays", async () => {
+  // Meant so, though nobody else is involved: one rule for every answer that comes to a browser with another nonce.
+  test("one member who signed in with both is signed out too, and signs in once more", async () => {
     const api = await replica();
     const [before, now] = [await signInAs(api, ann, LAST), await signInAs(api, ann, FIRST)];
     expect(await api.whoIs(before, LAST)).toBe(ann);
-    expect(await api.whoIs(now, LAST)).toBe(ann);
-    expect(await api.whoIs(before, LAST)).toBeNull();
-    expect(await signedIn()).toEqual([ann]);
+    expect(await api.whoIs(now, LAST)).toBeNull();
+    expect(await signedIn()).toEqual([]);
+    expect(await api.whoIs(await signInAs(api, ann, LAST), LAST)).toBe(ann);
+  });
+
+  test("an answer that comes once the browser has signed out signs nobody in", async () => {
+    const [one, two] = [await replica(), await replica()];
+    const [anns, bobs] = [await signInAs(one, ann, FIRST), await signInAs(two, bob, LAST)];
+    expect(await two.whoIs(bobs, LAST)).toBe(bob);
+    // As web signs out; the browser has neither cookie from here on.
+    await two.signsOut(bobs, LAST);
+    expect(await one.whoIs(anns, "none")).toBeNull();
+    expect(await signedIn()).toEqual([]);
+  });
+
+  // A third page's answer came after Bob had signed in, so the browser's nonce says nothing about him.
+  test("with a third nonce by then, the earlier one's answer replaces nobody", async () => {
+    const [one, two] = [await replica(), await replica()];
+    const third = `${"C".repeat(42)}Q`;
+    const [anns, bobs] = [await signInAs(one, ann, FIRST), await signInAs(two, bob, LAST)];
+    expect(await two.whoIs(bobs, LAST)).toBe(bob);
+    expect(await one.whoIs(anns, third)).toBeNull();
+    expect(await signedIn()).toEqual([bob]);
+    // A session in use is not asked again which browser it is in.
+    for (const browser of [third, FIRST, "none", null]) expect(await two.whoIs(bobs, browser)).toBe(bob);
+  });
+
+  test("a session that names no browser, as an API from before made it, is over at its first use", async () => {
+    const api = await replica();
+    const anns = await signInAs(api, ann, FIRST);
+    await sql(`UPDATE auth."session" SET browser = NULL`);
+    expect(await api.whoIs(anns, FIRST)).toBeNull();
+    expect(await signedIn()).toEqual([]);
   });
 
   // What is under way does not make the browser forget who it shows.
@@ -297,7 +324,7 @@ describe("two first visits, the second page's answer late, so the browser has ha
     const answer = await two.reconnect(bobs, LAST);
     expect(await one.whoIs(anns, LAST)).toBeNull();
     expect(await signedIn()).toEqual([]);
-    expect(await two.finish(answer, bob, bobs, LAST)).toEqual({ refused: "replaced" });
+    expect(await two.finish(answer, bob, bobs, LAST)).toEqual({ refused: "expired" });
   });
 
   test("the same while the account shown signs in again for a permission, before and after its answer", async () => {
@@ -357,7 +384,7 @@ describe("two first visits, the second page's answer late, so the browser has ha
     const bobs = await signInAs(api, bob, LAST);
     expect(await api.whoIs(bobs, LAST)).toBe(bob);
     const row = await sql("SELECT value FROM auth.verification");
-    expect(await api.arrives(crypto.randomUUID(), LAST)).toBe(false);
+    expect(await api.arrives(crypto.randomUUID(), LAST)).toBe("over");
     expect(await sql("SELECT value FROM auth.verification")).toBe(row);
     expect(await api.whoIs(bobs, LAST)).toBe(bob);
   });
@@ -372,25 +399,35 @@ describe("two first visits, the second page's answer late, so the browser has ha
     }
   }, 60_000);
 
-  // As by signing out, or on any route but the one web asks who is there: none of those sends the nonce.
-  test.each([null, "not a nonce"])("a use that names no browser settles nothing yet: %s", async (none) => {
-    const [one, two] = [await replica(), await replica()];
-    const [anns, bobs] = [await signInAs(one, ann, FIRST), await signInAs(two, bob, LAST)];
-    expect(await two.whoIs(bobs, LAST)).toBe(bob);
-    expect(await one.whoIs(anns, none)).toBe(ann);
-    expect(await signedIn()).toEqual([ann, bob].toSorted());
-    expect(await one.whoIs(anns, LAST)).toBeNull();
-    expect(await signedIn()).toEqual([]);
+  test("a session no browser has used yet is not kept longer by requests that are refused", async () => {
+    const one = await replica();
+    const anns = await signInAs(one, ann, FIRST);
+    // Two days old, so past the day after which a use moves its end.
+    await sql(`UPDATE auth."session" SET "expiresAt" = now() + interval '5 days'`);
+    const end = () => sql(`SELECT "expiresAt" FROM auth."session"`);
+    const before = await end();
+    for (const browser of [null, "not a nonce"]) expect(await one.whoIs(anns, browser)).toBeNull();
+    for (const close of closing.splice(0)) await close();
+    const restarted = await replica();
+    expect(await restarted.whoIs(anns, null)).toBeNull();
+    expect(await end()).toBe(before);
+    // Its own browser's first use is a use like any other.
+    expect(await restarted.whoIs(anns, FIRST)).toBe(ann);
+    expect(await sql(`SELECT "expiresAt" > now() + interval '6 days 23 hours' FROM auth."session"`)).toBe("t");
   });
 
-  test("a nonce that is not one changes nothing, and neither does the browser's own", async () => {
-    const api = await replica();
-    const anns = await signInAs(api, ann, FIRST);
-    expect(await api.whoIs(anns, "not a nonce")).toBe(ann);
-    const bobs = await signInAs(api, bob, LAST);
-    expect(await api.whoIs(bobs, LAST)).toBe(bob);
-    expect(await signedIn()).toEqual([ann, bob].toSorted());
-  });
+  test.each([null, "not a nonce"])(
+    "a first use that does not name the browser is nobody's and ends nothing: %s",
+    async (none) => {
+      const [one, two] = [await replica(), await replica()];
+      const [anns, bobs] = [await signInAs(one, ann, FIRST), await signInAs(two, bob, LAST)];
+      expect(await two.whoIs(bobs, LAST)).toBe(bob);
+      expect(await one.whoIs(anns, none)).toBeNull();
+      expect(await one.endAs(anns)).toBe("no_session");
+      expect(await signedIn()).toEqual([ann, bob].toSorted());
+      expect(await one.whoIs(anns, FIRST)).toBe(ann);
+    },
+  );
 });
 
 describe("what a start leaves alone", () => {
@@ -426,6 +463,7 @@ describe("reconnecting", () => {
     const phone = token(
       await api.finish(await api.start(ann, undefined, OTHER_BROWSER), ann, undefined, OTHER_BROWSER),
     );
+    expect([await api.whoIs(laptop), await api.whoIs(phone, OTHER_BROWSER)]).toEqual([ann, ann]);
     await sql("DELETE FROM app.oauth_session");
     return { laptop, phone };
   }

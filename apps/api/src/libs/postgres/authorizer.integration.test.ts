@@ -34,6 +34,8 @@ const log = createLogger({
 const admin = (text: string) => postgres.sql(database, text);
 
 const VISITOR = principalOf(null);
+/** Three states of a repo, oldest first. */
+const REVISIONS = ["3n3nteahpxc2a", "3n3nteahpxc2b", "3n3nteahpxc2c"] as const;
 let made = 0;
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 const newDid = () => {
@@ -226,6 +228,43 @@ describe("a member being erased", () => {
     expect(await read(did)).toBe("allow");
   });
 
+  test("after a restore no page opens before its repo is as new as what is known, nor a held one before its member chooses", async () => {
+    const [held, other] = [await member("public"), await member("public")];
+    // As packages/db/src/level-restore-cli.ts leaves it: no level counts, the index is empty, and what it knows as
+    // deleted stays. Both PDS repos came back as they were before that delete.
+    await admin(`UPDATE app.profile_level SET verified = false WHERE did IN ('${held}', '${other}');
+      INSERT INTO app.page_narrowing (did, card, level, state, due_at) VALUES ('${held}', '', 'owner-only', 'conflict', now());
+      INSERT INTO appview.deletion (did, rev) VALUES ('${held}', '${REVISIONS[1]}'), ('${other}', '${REVISIONS[1]}')`);
+    let rev: string = REVISIONS[0];
+    const pages = createProfileVisibility({
+      active: async () => true,
+      store: {
+        latestCommit: async () => ({ ok: true, cid: "head", rev }),
+        loadPage: async () => ({ ok: true, value: { visibility: "public" } }),
+        listRecords: async () => ({ ok: true, records: [] }),
+        applyWrites: async () => ({ ok: true, cid: "next", results: [] }) as never,
+      },
+      narrowings: createPageNarrowings(pool),
+      facts: {
+        readingNow: () => levels.readingNow(),
+        recordProfileVisibility: (...level) => levels.record(...level),
+        newestRevision: (did: Did) => levels.newestRevision(did),
+        narrowProfileVisibility: (...level: Parameters<typeof levels.narrow>) => levels.narrow(...level),
+      },
+      now: () => "2026-12-22T12:00:00.000Z",
+      pause: async () => undefined,
+    });
+    const both = async () => [await read(held), await read(other)];
+    await Promise.all([pages.sync(held), pages.sync(other)]);
+    expect(await both()).toEqual(["deny", "deny"]);
+    // Their next write is newer than all that is known.
+    rev = REVISIONS[2];
+    await Promise.all([pages.sync(held), pages.sync(other)]);
+    expect(await both()).toEqual(["deny", "allow"]);
+    expect(await pages.set(held, "public")).toMatchObject({ ok: true, visibility: "public" });
+    expect(await both()).toEqual(["allow", "allow"]);
+  });
+
   test.each([
     ["signed up again", true],
     ["came back before their old account went", false],
@@ -245,7 +284,12 @@ describe("a member being erased", () => {
         applyWrites: async () => ({ ok: false, failure: "pds_unreachable" }),
       },
       narrowings: createPageNarrowings(pool),
-      facts: { readingNow: () => levels.readingNow(), recordProfileVisibility: (...level) => levels.record(...level) },
+      facts: {
+        readingNow: () => levels.readingNow(),
+        recordProfileVisibility: (...level) => levels.record(...level),
+        newestRevision: (did: Did) => levels.newestRevision(did),
+        narrowProfileVisibility: (...level: Parameters<typeof levels.narrow>) => levels.narrow(...level),
+      },
       now: () => "2026-12-22T12:00:00.000Z",
       pause: async () => undefined,
     });

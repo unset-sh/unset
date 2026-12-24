@@ -77,6 +77,7 @@
   });
 
   const STILL_TELLING = "We're still telling your data server.";
+  const STILL_FRIENDS = "Declining a request doesn't end a friendship, so nothing was changed.";
   const REQUESTS_PROBLEM = "Your friend requests couldn't be loaded";
 
   /** Whether requests are left that this part of the inbox does not list. */
@@ -168,11 +169,16 @@
 <!-- Without script the answer reloads the page, where the request is no longer listed: the outcome shows here. -->
 {#if form && "answered" in form && form.answered && chosenRequest === null}
   <Alert.Root class="mb-4" role="status">
-    <Alert.Description
-      >{form.answered.approved
-        ? "Request accepted."
-        : `Request declined. They aren't told.${form.answered.waiting ? ` ${STILL_TELLING}` : ""}`}</Alert.Description
-    >
+    <Alert.Description>
+      {#if "friends" in form.answered}
+        You are friends already. {STILL_FRIENDS}
+        {@render endFriendship(form.answered.did)}
+      {:else}
+        {form.answered.approved
+          ? "Request accepted."
+          : `Request declined. They aren't told.${form.answered.waiting ? ` ${STILL_TELLING}` : ""}`}
+      {/if}
+    </Alert.Description>
   </Alert.Root>
 {/if}
 
@@ -444,6 +450,11 @@
   </div>
 {/snippet}
 
+<!-- Leads to the question on their profile, which asks before it ends anything, with or without script. -->
+{#snippet endFriendship(actor: string)}
+  <a data-role="text-link" href="{resolve('/(app)/@[actor=actor]', { actor })}?confirm=unfriend">End the friendship</a>
+{/snippet}
+
 {#snippet requestDetail(request: NonNullable<typeof chosenRequest>)}
   {@const name = actorName(request)}
   {@const answered = form && "answered" in form && form.answered?.did === request.did ? form.answered : null}
@@ -469,7 +480,13 @@
   >
   <!-- Always on the page, so a change of its text is read out; a region inserted already filled often is not. -->
   <div role="status">
-    {#if answered !== null}
+    {#if answered !== null && "friends" in answered}
+      <p class="mt-4 font-medium">You are friends already</p>
+      <p class="mt-1 text-sm text-muted-foreground">
+        {STILL_FRIENDS}
+        {@render endFriendship(profilePath(request).slice(2))}
+      </p>
+    {:else if answered !== null}
       <p class="mt-4 font-medium">{answered.approved ? "Request accepted" : "Request declined"}</p>
       <p class="mt-1 text-sm text-muted-foreground">
         {answered.approved
@@ -485,7 +502,7 @@
     </p>
     {#if answerFailed}
       <p role="alert" class="mt-3 text-sm text-destructive">
-        Couldn’t answer the request. {name}’s request is still pending. Try again.
+        Couldn’t answer the request. It may be gone by now: reload the page to see, then try again.
       </p>
     {/if}
     <!-- The answer stays in place: the status line reads it out, so the list is not reloaded under it. -->

@@ -1,0 +1,9 @@
+id: claims-choose-once
+valid:
+  - "sql`WITH next AS MATERIALIZED (SELECT id FROM t WHERE state IN ('a', 'b') ORDER BY due_at LIMIT ${n} FOR UPDATE SKIP LOCKED) UPDATE t SET n = 1 FROM next WHERE t.id = next.id`"
+  - "sql`SELECT id FROM t WHERE id IN (SELECT id FROM u LIMIT 5) FOR UPDATE`"
+  - "sql`SELECT id FROM t WHERE id = ANY(${ids}) LIMIT 5 FOR UPDATE SKIP LOCKED`"
+invalid:
+  - "sql`UPDATE t SET n = 1 WHERE id IN (SELECT id FROM t WHERE due_at <= now() ORDER BY due_at LIMIT ${n} FOR UPDATE SKIP LOCKED)`"
+  - "sql`UPDATE t SET n = 1 FROM (SELECT id FROM t WHERE coalesce(a, lower(b)) = '' LIMIT ${size(n)} FOR UPDATE SKIP LOCKED) AS due WHERE t.id = due.id`"
+  - "sql`DELETE FROM t USING (SELECT id FROM t LIMIT 5 FOR NO KEY UPDATE) AS due WHERE t.id = due.id`"

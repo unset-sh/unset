@@ -55,6 +55,7 @@ function refusal<S extends (code: never, body: never) => unknown>(status: S, fai
       return send(403, problem(403, failure));
     case "inbox_missing":
     case "chosen_full":
+    case "already_friends":
       return send(409, problem(409, failure));
     case "failed":
       return send(502, problem(502, failure));
@@ -282,7 +283,8 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
             "Keeps the answer in the caller's private space. Approving lets the asker read the caller's pages for " +
             "friends and leaves them a notice; the friendship is then mutual. Follows need no answer. Denying takes back " +
             "an approval that did not go through. It holds from now on, also when the caller's data server does not " +
-            "answer: then `waiting`, and unset tells it later.",
+            "answer: then `waiting`, and unset tells it later. Denying somebody who is a friend by now ends nothing: " +
+            "`already_friends`.",
           tags: ["graph"],
         },
       },

@@ -58,14 +58,6 @@ test("a forgotten token is read again at once", () => {
   expect(kept.fresh("token-a")).toBeUndefined();
 });
 
-test("the cookie is sent again only when the session's end moves", () => {
-  const { kept, wait } = cache();
-  expect(kept.keep("token-a", ANSWER)).toBe(true);
-  wait(60_000);
-  expect(kept.keep("token-a", ANSWER)).toBe(false);
-  expect(kept.keep("token-a", { ...ANSWER, expiresAt: "2026-12-17T10:00:00.000Z" })).toBe(true);
-});
-
 test("past its size the oldest token is dropped", () => {
   const { kept } = cache();
   kept.keep("token-a", ANSWER);

@@ -5,11 +5,13 @@ import { describe, expect, test } from "bun:test";
 import {
   CARD_COLLECTION,
   cardRefs,
+  parsedCard,
   presentCards,
   publicMember,
   publicPage,
   type PublicRecordRead,
 } from "./public-page.ts";
+import { ownerCardBody } from "../records/card-kinds.ts";
 import { PAGE_COLLECTION } from "./visibility.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -258,6 +260,26 @@ describe("publicPage cards", () => {
     // The following cases assert the public body shape; identity behavior has its own regression below.
     return presentCards(result.cards);
   };
+
+  test("a text card has the pictures its words show, and not one it only lists", async () => {
+    const LISTED = `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2b`;
+    const listed = { image: { uri: LISTED, cid: CID }, alt: "Not in the words" };
+    // In words, code and links an address shows no picture.
+    const text = `![Shore](${SHORE}) ${LISTED} \`![x](${LISTED})\` [x](${LISTED})`;
+    const document = body({ $type: "sh.unset.md.defs#document", text, images: [listed, use] });
+    const result = await publicPage(
+      DID,
+      readOf(
+        new Map<string, unknown>([
+          ["page", page([NOTE])],
+          [NOTE, document],
+        ]),
+      ).read,
+    );
+    expect(result).toMatchObject({ ok: true, cards: [{ kind: "text", images: [use] }] });
+    // The owner's editor has the card as it is, so that a save can take the entry away.
+    expect(ownerCardBody(parsedCard(document) as never)).toMatchObject({ images: [listed, use] });
+  });
 
   test("every kind the lexicon defines, in page order, with its layout and surface", async () => {
     const records = new Map<string, unknown>([
