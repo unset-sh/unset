@@ -15,6 +15,7 @@
   import { setPrivacy } from "./card-privacy.ts";
   import type { Draft } from "./drafts.ts";
   import { type PicturesLeft, PICTURES_PUBLIC, type PicturesStay, picturesStayText } from "./pictures-public.ts";
+  import { PUT_BACK, PUT_BACK_TITLE } from "./put-back.ts";
   import { CARD_MOVING, notOnlyYet } from "./still-moving.ts";
 
   let {
@@ -88,6 +89,12 @@
     <Alert.Description>{CARD_MOVING}</Alert.Description>
   </Alert.Root>
 {/each}
+{#if waiting.some(({ draft }) => draft.putBack)}
+  <Alert.Root role="status">
+    <Alert.Title>{PUT_BACK_TITLE}</Alert.Title>
+    <Alert.Description>{PUT_BACK}</Alert.Description>
+  </Alert.Root>
+{/if}
 {#each waiting as { draft, other } (draft.id)}
   {@const name = cardName(draft.card.kind)}
   <Alert.Root role="status">
@@ -118,7 +125,11 @@
     {:else if other === undefined}
       <Alert.Title>{name}: choose who sees it</Alert.Title>
       <Alert.Description>
-        It was opened to more people outside unset, or a change here didn't finish. Until you choose from its menu,
+        {#if draft.putBack}
+          You had closed or deleted it, and it is on your server again.
+        {:else}
+          It was opened to more people outside unset, or a change here didn't finish.
+        {/if} Until you choose from its menu,
         {#if draft.visibility === "public"}
           unset doesn't show it to everyone.
         {:else}

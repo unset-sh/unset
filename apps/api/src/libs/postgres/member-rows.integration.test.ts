@@ -218,6 +218,7 @@ describe("member rows", () => {
     ];
     const exceptions: Record<string, string> = {
       "app.account_leaving.did": "a view of the two tables erasure keeps",
+      "app.awaiting_agreement.did": "a view of auth.account, whose rows Better Auth deletes with the user",
       "app.oauth_session.did": "the AT Protocol token set, deleted when erasure ends the grant",
       "app.replaced_grant.did": "a token set a newer sign-in replaced, deleted when erasure ends the grant",
       "app.chat_session_end.session_id": "a session that no longer exists, deleted once the door ends it",

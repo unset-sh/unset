@@ -1,4 +1,4 @@
-// Members as a sign-up leaves them in Better Auth's tables, for tests of what is written only while an account is there
+// Members as a sign-up leaves them in Better Auth's tables, the terms agreed to, for tests of what is written only while an account is there
 // (packages/db migration account_leaving).
 import { createHash } from "node:crypto";
 
@@ -17,8 +17,8 @@ export async function signUp(run: Run, ...dids: readonly string[]): Promise<stri
 export async function signUpAs(run: Run, ...users: readonly { did: string; userId: string }[]): Promise<void> {
   const email = (did: string) => `${createHash("sha256").update(did).digest("hex")}@did.invalid`;
   await run(`
-    INSERT INTO auth."user" (id, name, email, "emailVerified")
-      VALUES ${users.map(({ did, userId }) => `('${userId}', '', '${email(did)}', false)`).join(", ")};
+    INSERT INTO auth."user" (id, name, email, "emailVerified", "legalAcceptedAt")
+      VALUES ${users.map(({ did, userId }) => `('${userId}', '', '${email(did)}', false, now())`).join(", ")};
     INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt")
       VALUES ${users.map(({ did, userId }) => `('${did}', 'atproto', '${userId}', now())`).join(", ")}`);
 }

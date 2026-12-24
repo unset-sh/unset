@@ -61,6 +61,8 @@
     const hidden = "unset shows this picture to nobody else.";
     if (reason === "card_kept")
       return `${hidden} A card's text points at it in a way unset can't remove, so it shows that card to nobody else either. Edit the card's text, then delete the picture again.`;
+    if (reason === "page_gone")
+      return `${hidden} Your page isn't there, so unset can't delete it yet. Open Settings › Privacy and choose who can see your page: unset then deletes the picture.`;
     if (reason === "scope_missing")
       return `${hidden} To delete it, unset needs a fresh sign-in. Sign in again, then delete it again.`;
     if (reason === "session_ended")

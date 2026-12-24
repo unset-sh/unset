@@ -132,6 +132,7 @@ const headOf = (did: Did) => `head${heads.get(did) ?? 0}`;
 const pageStore: PageStore = {
   latestCommit: async (did) => ({ ok: true, cid: headOf(did), rev: "3n3pfgfshrz2d" }),
   loadPage: async (did) => ({ ok: true, value: pages.get(did) ?? null }),
+  loadCard: async () => ({ ok: false, failure: "not_found" }),
   listRecords: async () => ({ ok: true, records: [] }),
   applyWrites: async (did, writes, swap) => {
     if (swap !== headOf(did)) return { ok: false, failure: "conflict" };

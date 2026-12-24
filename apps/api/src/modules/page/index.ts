@@ -48,6 +48,7 @@ import {
   PictureQuery,
   PicturesBody,
   ReadFailed,
+  CardLevelConflict,
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
@@ -216,7 +217,12 @@ export function plugin({
             const change = heldFor(unfinished, card.rkey);
             if (change?.state !== "moving" && change?.state !== "conflict") return card;
             if (change.deletes === true) return { ...card, unfinished: change.state, deleting: true as const };
-            if (change.state === "conflict") return { ...card, unfinished: change.state };
+            if (change.state === "conflict")
+              return {
+                ...card,
+                unfinished: change.state,
+                ...(change.putBack === true ? { putBack: true as const } : {}),
+              };
             const { visibility: before, ...rest } = card;
             const chosen = change.ownLevel;
             // The level the caller chose, though the card may still name the one before; a stricter one there stays.
@@ -269,7 +275,7 @@ export function plugin({
           401: PageRefused[401],
           403: PageRefused[403],
           404: CardMissing,
-          409: WriteConflict,
+          409: CardLevelConflict,
           502: WriteFailed,
           503: PageRefused[503],
           ...ALWAYS,
@@ -290,7 +296,8 @@ export function plugin({
             "public names a private picture that was replaced since, which publishes nothing. Audience copies are withdrawn " +
             "before the change, and published again after it. For a change to more people `late` says that failed: the " +
             "card is changed, and the server publishes them later. While the caller's PDS does not answer, a change " +
-            "to fewer people is recorded and answered `unfinished`, and one to more people is refused (503).",
+            "to fewer people is recorded and answered `unfinished`, and one to more people is refused (503). `page_gone`: " +
+            "it cannot be finished while the caller has no page; choosing who sees the page makes one, and the server goes on.",
           tags: ["page"],
         },
       },
@@ -333,6 +340,8 @@ export function plugin({
             left.deletes !== true &&
             left.ownLevel === body.visibility &&
             result.unsure !== true;
+          // Trying again does not help until the member has a page.
+          if (reason === "page_gone") return status(409, problem(409, reason));
           if (changing && !NEEDS_SIGN_IN.has(reason)) {
             await pageChanges.enqueue(did);
             return { cid: body.cid, ...level, unfinished: "moving" as const };
@@ -478,6 +487,12 @@ export function plugin({
           );
           // A card deleted while it was being moved out of the public repo leaves nothing there.
           for (const { rkey } of result.deleted) if (!(await dropLeftCopy(moves, session.did, rkey))) break;
+          // A commit without an answer may still land, with a card the member drops now: the page job ends that.
+          if (
+            result.unsaved.length + result.conflicts.length > 0 &&
+            (await narrowings.sentOn(session.did)) !== undefined
+          )
+            await pageChanges.enqueue(session.did);
           const published = await audiences.publish(session.did);
           for (const { rkey } of result.deleted) asked.delete(rkey);
           const left = asked.size === 0 ? [] : await narrowings.of(session.did);
@@ -526,6 +541,7 @@ export function plugin({
             ...(undecided === 0 ? {} : { undecided }),
             ...(result.chosen === undefined ? {} : { chosen: result.chosen }),
             ...(result.unfinished === undefined ? {} : { unfinished: result.unfinished }),
+            ...(result.putBack === undefined ? {} : { putBack: result.putBack }),
           };
         }
         const { reason } = result;

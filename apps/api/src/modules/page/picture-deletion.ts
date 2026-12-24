@@ -12,11 +12,12 @@ import {
   withPictureKeys,
 } from "../../shared/documents/narrowing.ts";
 import { mayPass } from "../../shared/documents/own-documents.ts";
+import { endLateWrites } from "../../shared/documents/repo-head.ts";
 import { deletePicture, type PictureGone, pictureGone, type Stores } from "./pictures.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 
 /** Why a deletion is not done: the PDS or the page's lock, the sign-in, or a card whose text cannot be changed here. */
-export type PictureHeld = "pds_unreachable" | "session_ended" | "scope_missing" | "failed" | "card_kept";
+export type PictureHeld = "pds_unreachable" | "session_ended" | "scope_missing" | "failed" | "card_kept" | "page_gone";
 
 export type PictureDeletion = {
   readonly stores: Stores;
@@ -68,14 +69,18 @@ export async function tryPicture(
     const keys = [...pictureKeys(last)].map(([key, end]) => [key, end ?? { rev, now: others.get(key) }] as const);
     await narrowings.update(did, last, { state: "finished", sourceCid: withPictureKeys(new Map(keys)) });
   };
-  const left = async (failure: WriteFailure | "unconfirmed" | "card_kept") => {
+  const left = async (failure: WriteFailure | "unconfirmed" | "card_kept" | "page_gone") => {
     // Whatever the page is by now, the picture still goes: a change meanwhile is only a reason to try again.
-    const again = failure === "conflict" || mayPass(failure);
+    const again = failure === "conflict" || failure === "page_gone" || mayPass(failure);
     if (!again && last !== null) await narrowings.update(did, last, { state: "conflict" });
     const reason = failure === "conflict" || failure === "unconfirmed" ? "pds_unreachable" : failure;
     return { again, reason };
   };
   if (!(await withdraw(did))) return left("pds_unreachable");
+  // A card on its way to everyone would bring its pictures along, under keys nobody can tell yet.
+  const ended = await endLateWrites(stores.public, narrowings, did);
+  // As for the deletion below, the job does not repeat for ever what gets no clear answer.
+  if (!ended.ok) return left(ended.reason === "unconfirmed" && by === "job" ? "failed" : ended.reason);
   const avatar = await dropAvatar(did, file);
   if (!avatar.ok) return left(avatar.reason);
   const deleted = await deletePicture(stores, did, file, async (keys) => {

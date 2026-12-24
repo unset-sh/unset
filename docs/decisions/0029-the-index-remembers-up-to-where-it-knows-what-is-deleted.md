@@ -48,7 +48,8 @@ We will keep one revision for each account in `appview.deletion`: that of the la
 - A PDS whose clock is further ahead can have an old write of a member who came back taken for a new one.
 - While a PDS is away, such a record stays unseen in the index.
 - A repo that really was put back stays unseen or closed here as far as its state is older, until the member writes
-  again, or an operator says so for that account (apps/api/docs/libs.md).
+  again, or an operator says so for that account (apps/api/docs/libs.md). What was closed or deleted here stays hidden
+  after that too, until its member chooses (apps/api/docs/domains.md).
 - An unseen page can close the member's page, never open it: when their PDS does not answer, the page job holds the page to
   the narrower of the recorded level and the index's.
 - The API's login may show a marked record through one database function. The database takes the API's word for what the

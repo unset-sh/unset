@@ -32,7 +32,8 @@ async function heldCopies(target: CardRepo, did: Did): Promise<ReadonlySet<strin
 /**
  * Remove readable copies before a mutation can narrow or delete their canonical source. No source write follows
  * failure. A space with no page and no card is left alone: a publish still on its way to it only opens it
- * (`publishAudience`).
+ * (`publishAudience`), and the batch that fills one updates its page, which the PDS refuses once that is gone
+ * (space-fence.check.ts).
  */
 export async function withdrawAudience(did: Did, stores: AudienceStores): Promise<boolean> {
   const found = async (target: CardRepo) => {

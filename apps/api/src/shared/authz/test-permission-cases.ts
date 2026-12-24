@@ -23,9 +23,11 @@ export type Happened =
 
 /**
  * `owner`: the member the case is about. `member`: anyone else signed in. `inactive`: someone else signed in, whose own
- * account its host reports inactive. `visitor`: no session.
+ * account its host reports inactive. `unagreed`: someone who deleted their account, signed in again and has not agreed to
+ * the terms since. `newcomer`: someone who signed in for the first time and has not agreed to them yet. `visitor`: no
+ * session.
  */
-export type Asker = "owner" | "member" | "inactive" | "visitor";
+export type Asker = "owner" | "member" | "inactive" | "unagreed" | "newcomer" | "visitor";
 
 type Asked = {
   [K in ResourceKind]: {
@@ -46,7 +48,7 @@ export type PermissionCase = {
 };
 type Answer = Extract<Decision, "allow" | "deny">;
 
-const ASKERS: readonly Asker[] = ["owner", "member", "inactive", "visitor"];
+const ASKERS: readonly Asker[] = ["owner", "member", "inactive", "unagreed", "newcomer", "visitor"];
 
 /** One case for each asker: those in `allowed` are allowed and every other one is denied. */
 const forEachAsker = (
@@ -70,7 +72,7 @@ const update = { kind: "profile", action: "update" } as const;
 const NOBODY: readonly Asker[] = [];
 const OWNER: readonly Asker[] = ["owner"];
 const MEMBERS: readonly Asker[] = ["owner", "member"];
-const EVERYONE: readonly Asker[] = ["owner", "member", "inactive", "visitor"];
+const EVERYONE: readonly Asker[] = ["owner", "member", "inactive", "unagreed", "newcomer", "visitor"];
 
 /**
  * Who may read a page at each level, and its cards for signed-in members. Followers, friends and chosen people are not

@@ -138,7 +138,14 @@ function pds(credentials: Credentials, holding: Readonly<Record<string, unknown>
 const staleIndex: AppviewIndex = {
   read: async (_did, collection) =>
     collection in PUBLISHED
-      ? { state: "found", cid: CID, rev: REV, value: PUBLISHED[collection as keyof typeof PUBLISHED] }
+      ? {
+          state: "found",
+          since: REV,
+          live: true,
+          cid: CID,
+          rev: REV,
+          value: PUBLISHED[collection as keyof typeof PUBLISHED],
+        }
       : { state: "missing" },
   readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => staleIndex.read(did, collection, rkey))),
   open: async (did, rkey, collections) => ({
@@ -169,7 +176,6 @@ function member(credentials: Credentials = "gone") {
     facts: {
       readingNow: async () => NOW as ReadAt,
       recordProfileVisibility: async () => undefined,
-      newestRevision: async () => null,
       narrowProfileVisibility: async () => true,
     },
     narrowings,
@@ -272,7 +278,8 @@ test.each<[string, Answer, Credentials]>([
   const kept = await refused();
   expect(await kept.showToEveryone()).toMatchObject({ ok: true });
   await kept.finish();
-  expect([kept.pds.holdsCard(), await kept.change(), await kept.shown()]).toEqual([true, undefined, 1]);
+  // The row stays for any other version from before the first deletion.
+  expect([kept.pds.holdsCard(), await kept.change(), await kept.shown()]).toEqual([true, "finished", 1]);
 });
 
 test("a card whose deletion was refused for a head that moved is shown as before, as the save was refused whole", async () => {
@@ -353,7 +360,8 @@ test("a card whose deletion was lost twice is shown again once the member choose
   await them.finish();
   expect(await them.showToEveryone()).toMatchObject({ ok: true });
   await them.finish();
-  expect([await them.change(), await them.shown()]).toEqual([undefined, 1]);
+  // What they opened stays on record: a later deletion ends that (docs/domains.md, "A repo put back to an earlier state").
+  expect([await them.change(), await them.shown()]).toEqual(["finished", 1]);
 });
 
 test("a deleted card that cannot be read for a while stays hidden, and the change ends once it can", async () => {

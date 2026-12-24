@@ -170,8 +170,9 @@ export type VisibleCardsPort = {
 };
 
 /**
- * What came of holding the recorded level to the page. `now`: it is the page's. `older`: the repo was in an older state
+ * What came of holding the recorded level to the page. `now`: it is the page's. `partly`: so it is, and something else of the
+ * page could not be looked at, which has to be done again. `older`: the repo was in an older state
  * than one known here, and the level is for as few people as that one said. `kept`: so it was, and that state said more
  * people, who were not let in. `unread`: the page or the authorizer could not answer.
  */
-export type PageReconciled = "now" | "older" | "kept" | "unread";
+export type PageReconciled = "now" | "partly" | "older" | "kept" | "unread";

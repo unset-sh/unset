@@ -65,6 +65,7 @@ const DOCUMENT = {
   // A card's level: the card changed since the editor read it, or is gone.
   conflict: "profile.conflict",
   not_found: "profile.conflict",
+  page_gone: "profile.page_gone",
   record_invalid: "profile.invalid",
 } as const satisfies Record<DocumentCodes, ErrorCode>;
 

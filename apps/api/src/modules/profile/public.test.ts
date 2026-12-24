@@ -167,6 +167,17 @@ describe("GET /users/:actor/profile", () => {
       none,
     );
     expect(await answer([open, closed], { ok: false, listed: null })).toEqual(none);
+    const alone = { ...open, layout: { x: 0, y: 0, w: 5, h: 1 } };
+    const above = { ...closed, layout: { x: 0, y: 0, w: 5, h: 2 } };
+    const under = { ...open, layout: { x: 0, y: 2, w: 5, h: 1 } };
+    const beside = { ...closed, layout: { x: 0, y: 0, w: 2, h: 1 } };
+    expect(await answer([above, under], { ok: true, cards: [], listed: [] })).toEqual(
+      await answer([alone], { ok: true, cards: [], listed: [] }),
+    );
+    const narrow = (x: number) => ({ ...open, layout: { x, y: 0, w: 2, h: 1 } });
+    expect(await answer([beside, narrow(2)], { ok: true, cards: [], listed: [] })).toEqual(
+      await answer([narrow(0)], { ok: true, cards: [], listed: [] }),
+    );
   });
 
   test("a public card carries its record key, never its source address", async () => {
@@ -238,6 +249,7 @@ describe("GET /users/:actor/profile", () => {
       },
       {
         kind: "pictures",
+        layout: { x: 0, y: 2, w: 5, h: 1 },
         surface: "outlined",
         images: [
           {
@@ -249,6 +261,7 @@ describe("GET /users/:actor/profile", () => {
       },
       {
         kind: "links",
+        layout: { x: 0, y: 3, w: 2, h: 2 },
         surface: "plain",
         title: "Elsewhere",
         show: "icons",
@@ -256,6 +269,7 @@ describe("GET /users/:actor/profile", () => {
       },
       {
         kind: "contact",
+        layout: { x: 2, y: 3, w: 3, h: 1 },
         heading: "Say hello",
         buttons: [
           { type: "link", uri: "https://cal.example", preset: "book-call" },
@@ -264,6 +278,7 @@ describe("GET /users/:actor/profile", () => {
       },
       {
         kind: "code",
+        layout: { x: 0, y: 5, w: 5, h: 1 },
         surface: "outlined",
         fileName: "a.css",
         language: "css",
@@ -271,12 +286,14 @@ describe("GET /users/:actor/profile", () => {
       },
       {
         kind: "projects",
+        layout: { x: 0, y: 6, w: 5, h: 1 },
         show: "titles",
         items: [{ title: "A talk", tag: "2026", uri: "https://t.example", image }],
       },
-      { kind: "skills", items: ["Svelte", "Elysia"] },
+      { kind: "skills", layout: { x: 0, y: 7, w: 3, h: 1 }, items: ["Svelte", "Elysia"] },
       {
         kind: "article",
+        layout: { x: 0, y: 8, w: 4, h: 1 },
         uri: "https://blog.example/a",
         title: "On coasts",
         cover: image,

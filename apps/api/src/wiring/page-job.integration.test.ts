@@ -225,7 +225,7 @@ test("a change whose process died before it told the queue is finished by the ne
 }, 60_000);
 
 /** What a process with the connections `on` changes pages with. */
-function pageCardsOn(on: Pool, call: ReturnType<typeof callsTo>, levelTimes?: LevelTimes) {
+function pageCardsOn(on: Pool, call: ReturnType<typeof callsTo>, levelTimes?: LevelTimes, facts?: object) {
   const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
   return wirePageCards(
     {
@@ -237,9 +237,9 @@ function pageCardsOn(on: Pool, call: ReturnType<typeof callsTo>, levelTimes?: Le
       pdsCall: call,
       facts: {
         readingNow: () => createProfileLevels(pool).readingNow(),
-        newestRevision: (did: Did) => createProfileLevels(pool).newestRevision(did),
         narrowProfileVisibility: () => Promise.resolve(true),
         recordProfileVisibility: () => Promise.resolve(),
+        ...facts,
       },
       levelTimes,
     } as unknown as Parameters<typeof wirePageCards>[0],
@@ -911,6 +911,14 @@ async function publicPage(visibility: string | undefined = "public") {
 }
 /** Later than every revision there is. */
 const LATER = "3zzzzzzzzzz2z";
+/** As if the repo had come past all that is known of it: `LATER` is no revision it can reach. */
+const caughtUp = async (who: Member) => {
+  const [rev, { did }] = [await who.rev(), who];
+  await sql(`UPDATE appview.deletion SET rev = '${rev}' WHERE did = '${did}' AND rev > '${rev}';
+    UPDATE appview.record SET since_rev = '${rev}', seen_live = false WHERE did = '${did}' AND since_rev > '${rev}';
+    UPDATE appview.record SET rev = '${rev}' WHERE did = '${did}' AND rev > '${rev}';
+    UPDATE app.page_narrowing SET rev = '${rev}' WHERE did = '${did}' AND rev > '${rev}'`);
+};
 
 test.each([
   { from: "public", to: "owner-only", held: "owner-only" },
@@ -1046,14 +1054,115 @@ test.each(["in", "out"])(
       [],
     ]);
     expect(app.logged("page.sync_failed")[0]).toMatchObject({ reason: "cards" });
-    // Its next write is later than all that is known of it.
-    await sql(`UPDATE appview.deletion SET rev = '${KEY}' WHERE did = '${alice.did}'`);
+    // It has caught up.
+    await caughtUp(alice);
     await makeDue();
     await until(async () => !(await queued(alice)));
     expect([await level(alice), await pluginMayRead(alice)]).toEqual(["public true", "allow"]);
   },
   60_000,
 );
+
+test.each([
+  ["the repo's revision", "gone", "com.atproto.sync.getLatestCommit", ""],
+  ["the card", "gone", "com.atproto.repo.getRecord", CARD_COLLECTION],
+  ["the page", WHOLE_PAGE, "com.atproto.repo.getRecord", PAGE_COLLECTION],
+])(
+  "a change is not called done while %s could not be looked at",
+  async (what, card, method, of) => {
+    const alice = await member();
+    const { did } = alice;
+    await alice.nowSays("only-me");
+    const { levelTurns, narrowings, finishPage } = pageCardsOn(pool, callsTo(pds.url, members, log));
+    const pass = () => levelTurns.run(did, () => finishPage(did));
+    expect(await pass()).toBe("done");
+    await levelTurns.run(did, async () => {
+      const ask = { card, level: "only-me", ownLevel: "only-me", withPage: false, sourceCid: null } as const;
+      await narrowings.update(did, await narrowings.begin(did, ask), { state: "settling" });
+    });
+    const state = async () => (await narrowings.of(did)).find((each) => each.card === card)?.state;
+    // The page is there for all that comes before the look, which begins with the revision.
+    const look = pds.holdNext("after", "com.atproto.sync.getLatestCommit", what === "the repo's revision");
+    const looking = pass();
+    await look.reached;
+    if (of !== "") pds.refuse(method, "InternalServerError", 503, of);
+    look.release();
+    expect([await looking, await state()]).toEqual(["cards", "settling"]);
+    pds.allow(method);
+    expect([await pass(), await state()]).toEqual(["done", "finished"]);
+  },
+  60_000,
+);
+
+test("batches of an earlier turn to the repo and the space, at a PDS that was put back, change nothing in the end", async () => {
+  const alice = await member();
+  const { did } = alice;
+  const call = callsTo(pds.url, members, log);
+  const levels = createProfileLevels(pool);
+  const facts = {
+    recordProfileVisibility: (...level: Parameters<typeof levels.record>) => levels.record(...level),
+    narrowProfileVisibility: (...level: Parameters<typeof levels.narrow>) => levels.narrow(...level),
+  };
+  const slow = pageCardsOn(pool, call, undefined, facts);
+  const next = pageCardsOn(await postgres.connectAs(database, "backend"), call, undefined, facts);
+  const pass = () => next.levelTurns.run(did, () => next.finishPage(did));
+  await alice.nowSays("signed-in");
+  await alice.owe();
+  expect(await pass()).toBe("done");
+  expect([await level(alice), await alice.friendsHave()]).toEqual(["signed-in true", ["first"]]);
+  // Put back to when the page was public; what was deleted since tells of the later revision.
+  await alice.nowSays("public");
+  await sql(`INSERT INTO appview.deletion (did, rev) VALUES ('${did}', '${LATER}')`);
+
+  const answers = await slow.levelTurns.run(did, async () => {
+    const { pageCards } = slow;
+    const late = async (store: CardRepo, what: string, writes: Writes) => {
+      const head = await store.latestCommit(did);
+      if (!head.ok) throw new Error(head.failure);
+      const held = pds.holdNext("before", what);
+      const answer = store.applyWrites(did, writes, head.cid);
+      await held.reached;
+      return { answer, release: held.release };
+    };
+    const batches = [
+      await late(pageCards.public, "repo", [
+        { op: "create", collection: CARD_COLLECTION, rkey: OPEN_KEY, record: card("open") },
+      ]),
+      await late(pageCards.private, PRIVATE_SPACE, [
+        { op: "update", collection: CARD_COLLECTION, rkey: KEY, record: card("late") },
+      ]),
+    ];
+    await sql(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${did}'`);
+    // The member dropped the new card, whose save got no answer.
+    await next.levelTurns.run(did, () =>
+      next.narrowings.begin(did, {
+        card: OPEN_KEY,
+        level: "only-me",
+        ownLevel: null,
+        withPage: false,
+        sourceCid: null,
+        deletes: true,
+      }),
+    );
+    await alice.owe();
+    const deletion = async () => (await next.narrowings.of(did)).find((row) => row.card === OPEN_KEY)?.state;
+
+    // Older than what is known here: nothing opens, nothing is over, and the job makes no new revision of that state.
+    const before = await alice.rev();
+    expect(await pass()).toBe("cards");
+    expect([await level(alice), await deletion(), await alice.rev()]).toEqual(["signed-in true", "moving", before]);
+
+    // Caught up: both earlier batches are ended before anything is over or copied.
+    await caughtUp(alice);
+    expect(await pass()).toBe("done");
+    expect(await deletion()).toBe("finished");
+    for (const { release } of batches) release();
+    return Promise.all(batches.map(({ answer }) => answer));
+  });
+  expect(answers).toMatchObject([{ ok: false }, { ok: false }]);
+  expect(await alice.publicHas()).toEqual([]);
+  expect([await alice.privateHas(), await alice.friendsHave()]).toEqual([["first"], ["first"]]);
+}, 60_000);
 
 test("a page the PDS has in an older version, open to fewer, is held to it", async () => {
   const alice = await publicPage();
@@ -1082,7 +1191,7 @@ test("an older version of a page publishes nothing to its audiences until the PD
   const app = start("only");
   await until(() => app.logged("page.sync_failed").length > 0);
   expect(await alice.friendsHave()).toEqual([]);
-  await sql(`UPDATE appview.deletion SET rev = '${KEY}' WHERE did = '${alice.did}'`);
+  await caughtUp(alice);
   await makeDue();
   await settles(alice, "first");
 }, 60_000);

@@ -2,6 +2,8 @@
 // Over real Postgres and the real queue, with the members' PDS a server on this machine. That such a record is marked
 // is in index-reader.integration.test.ts. Fails, never skips, without them (PGHOST, PGUSER, VALKEY_URL, VALKEY_PASSWORD).
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
+import type { Narrowing } from "../shared/documents/narrowing.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
@@ -48,6 +50,8 @@ let unclear: (() => Response) | undefined;
 /** The CID of their page there, whether its lists never end, and what its host is called. */
 let page: string | undefined;
 let endless: boolean;
+/** Their page there, in place of PAGE. */
+let listed: object | undefined;
 let host: (did: string) => string;
 let meanwhile: (() => Promise<void>) | undefined;
 /** What happens before it answers for a single record, and what a PDS at `localhost` has instead, at the revision NOW. */
@@ -87,7 +91,7 @@ beforeAll(async () => {
         const [collection, rkey = ""] = [searchParams.get("collection"), searchParams.get("rkey") ?? ""];
         const cid = collection === PAGE_COLLECTION ? page : (other ?? has)[rkey];
         if (cid === undefined) return Response.json({ error: "RecordNotFound" }, { status: 400 });
-        const value = collection === PAGE_COLLECTION ? PAGE : CARD;
+        const value = collection === PAGE_COLLECTION ? (listed ?? PAGE) : CARD;
         return Response.json({ uri: `at://${did}/${collection}/${rkey}`, cid, value });
       }
       if (endless) {
@@ -109,12 +113,12 @@ afterAll(() => Promise.all([postgres?.stop(), pds?.stop(true)]));
 beforeEach(async () => {
   await postgres.sql(
     database,
-    "DELETE FROM appview.record; DELETE FROM appview.comparison_due; DELETE FROM appview.page_change; DELETE FROM appview.deletion",
+    "DELETE FROM appview.record; DELETE FROM appview.comparison_due; DELETE FROM appview.page_change; DELETE FROM appview.deletion; DELETE FROM appview.account",
   );
   has = { [KEPT]: CID, [CHANGED]: OTHER, [LATER]: CID };
   [away, meanwhile, asked, most, page, endless] = [false, undefined, [], 0, undefined, false];
   host = () => "127.0.0.1";
-  [unclear, beforeRecord, elsewhere] = [undefined, undefined, undefined];
+  [unclear, beforeRecord, elsewhere, listed] = [undefined, undefined, undefined, undefined];
   revision = AFTER;
   logged = [];
 });
@@ -196,6 +200,81 @@ test("a PDS that is at an earlier state than the last delete confirms nothing", 
   await until(async () => (await rows()) === `${KEPT} unseen,newer unseen`);
   await Bun.sleep(300);
   expect([await rows(), await dueCount()]).toEqual([`${KEPT} unseen,newer unseen`, 1]);
+}, 30_000);
+
+/** What a visitor sees of ADA's page: the texts of its cards, or why there are none. */
+const visitorSees = async (narrowings: readonly Narrowing[] = []) => {
+  await postgres.sql(
+    database,
+    `INSERT INTO appview.account (did, active, status) VALUES ('${ADA}', true, 'active') ON CONFLICT DO NOTHING`,
+  );
+  const pdsOf = () => new URL(`http://127.0.0.1:${pds.port}`);
+  const profiles = createPublicProfiles({
+    fetch: (input, init) => fetch(input, init),
+    identity: {
+      pdsOf: async () => pdsOf(),
+      resolve: async (did: string) => ({ did, pds: pdsOf(), handle: { status: "invalid" } }),
+    } as never,
+    index: createAppviewIndex(backend),
+    narrowings: { of: async () => narrowings },
+  });
+  const read = await profiles.read(ADA);
+  return read.ok ? [read.visibility, read.cards.length] : read.reason;
+};
+const listing = (rkey: string) => ({
+  $type: PAGE_COLLECTION,
+  visibility: "public",
+  cards: [{ uri: `at://${ADA}/${CARD.$type}/${rkey}` }],
+});
+
+test("a card deleted since is not shown from a server that is at an earlier state, whoever still lists it", async () => {
+  const { apply } = await createIndexWriter(indexer, { quietMs: 0 }).takeTurn(async () => true);
+  const at = { id: 1, type: "record", did: ADA } as const;
+  const page = { action: "create", cid: OTHER, value: listing(GONE) } as const;
+  await apply({ ...at, collection: PAGE_COLLECTION, rkey: "self", rev: OLD, write: page });
+  // Another app deletes the card and leaves it on the page; then Tap sends its older version again.
+  await send(GONE);
+  expect(await rows()).toBe(`${GONE} unseen,self`);
+  // The server says that it is there still.
+  [has, revision] = [{ [GONE]: CID }, NOW];
+  expect(await visitorSees()).toEqual(["public", 0]);
+  revision = AFTER;
+  expect(await visitorSees()).toEqual(["public", 1]);
+}, 30_000);
+
+test("a card or page the index has nothing of is not shown from a server that is behind the account's last delete", async () => {
+  // Another app deletes the card and leaves it on the page. The index keeps the revision, and no row of the card.
+  await send(GONE, { rev: NEXT, again: false, deleted: true });
+  expect(await rows()).toBe("");
+  [has, page, listed, revision] = [{ [GONE]: CID }, OTHER, listing(GONE), NOW];
+  expect(await visitorSees()).toBe("unavailable");
+  const { apply } = await createIndexWriter(indexer, { quietMs: 0 }).takeTurn(async () => true);
+  const write = { action: "create", cid: OTHER, value: listing(GONE) } as const;
+  await apply({ id: 1, type: "record", did: ADA, collection: PAGE_COLLECTION, rkey: "self", rev: LAST, write });
+  expect(await visitorSees()).toEqual(["public", 0]);
+  revision = LAST;
+  expect(await visitorSees()).toEqual(["public", 1]);
+}, 30_000);
+
+test("a page and a card the index never had stay closed by a finished change until the member opened them since", async () => {
+  const finished = (card: string, opened: string | null = null): Narrowing => ({
+    card,
+    level: "only-me",
+    ownLevel: null,
+    withPage: false,
+    version: card,
+    state: "finished",
+    sourceCid: opened,
+    rev: NEXT,
+  });
+  [has, page, listed] = [{ [KEPT]: CID }, OTHER, listing(KEPT)];
+  revision = NOW;
+  expect(await visitorSees([finished("")])).toEqual(["only-me", 1]);
+  expect(await visitorSees([finished(KEPT)])).toEqual(["public", 0]);
+  // A later commit, whoever's, says nothing about that.
+  revision = AFTER;
+  expect(await visitorSees([finished(""), finished(KEPT)])).toEqual(["only-me", 0]);
+  expect(await visitorSees([finished("", OTHER), finished(KEPT, CID)])).toEqual(["public", 1]);
 }, 30_000);
 
 test.each([

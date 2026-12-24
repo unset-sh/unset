@@ -47,6 +47,7 @@ export async function setPrivacy(
     draft.visibility = card.visibility ?? null;
     draft.unfinished = card.unfinished ?? null;
     draft.deleting = false;
+    draft.putBack = false;
     const left = picturesLeft(card);
     const said =
       card.unfinished === "moving"

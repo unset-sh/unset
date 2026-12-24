@@ -25,6 +25,8 @@ export const PageBody = closed({
    * when only choosing again ends it.
    */
   unfinished: t.Optional(Unfinished),
+  /** With `conflict`: the caller's server was put back to an earlier state, in which more people could see the page. */
+  putBack: t.Optional(t.Literal(true)),
   /** After a change to more people that is saved: the copies for the audiences are not published yet; the server does it. */
   late: t.Optional(t.Literal(true)),
   ...PicturesLeft,
@@ -67,6 +69,8 @@ export const PageRefused = {
 export const LevelRefused = Problem(503, ["authorization_unavailable", "busy", "outcome_unknown", "pds_unreachable"]);
 export const ReadFailed = Problem(502, ["failed"]);
 export const BadBody = Problem(400, ["invalid_request"]);
+/** `page_gone`: an earlier save may still land, and only a page the member sets up again rules that out. */
+export const CardLevelConflict = Problem(409, ["conflict", "page_gone"]);
 export const WriteConflict = Problem(409, ["conflict"]);
 export const WriteFailed = Problem(502, ["record_invalid", "failed"]);
 
@@ -83,7 +87,7 @@ export const PictureQuery = closed({
  */
 export const PictureHeldBody = closed({
   again: t.Boolean(),
-  reason: t.UnionEnum(["pds_unreachable", "session_ended", "scope_missing", "failed", "card_kept"]),
+  reason: t.UnionEnum(["pds_unreachable", "session_ended", "scope_missing", "failed", "card_kept", "page_gone"]),
 });
 /** The caller's pictures, newest first: one per file, its records in either store, and the cards that use them. */
 export const PicturesBody = closed({

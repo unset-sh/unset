@@ -30,6 +30,10 @@ import { silent } from "./test-log.ts";
 type Implementation = {
   /** Records what happened to `did`, as the running system would before the next decision. */
   record(did: Did, happened: Happened): Promise<void>;
+  /** `did`, whose account was erased, signs in and has not agreed to the terms yet. */
+  signInAgain(did: Did): Promise<void>;
+  /** `did` signs in for the first time and has not agreed to the terms yet. */
+  signInFirst(did: Did): Promise<void>;
   readonly authorizer: Pick<Authorizer, "may">;
   /** The same decision when what it decides from cannot be reached. */
   readonly down: Pick<Authorizer, "may">;
@@ -57,6 +61,11 @@ async function onPostgres(): Promise<Implementation> {
     log: silent,
   });
   return {
+    signInFirst: async (did) => void (await members.signIn(did, "not agreed")),
+    async signInAgain(did) {
+      await members.signIn(did, "not agreed");
+      await erased.returned(did, true);
+    },
     async record(did, happened) {
       if (happened === "signed in") {
         await members.signIn(did);
@@ -105,6 +114,9 @@ async function onPostgres(): Promise<Implementation> {
 const MEMBER = parseDid("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz") as Did;
 /** Signed in, while the host of their own account reports it inactive. */
 const INACTIVE_MEMBER = parseDid("did:plc:yyyyyyyyyyyyyyyyyyyyyyyy") as Did;
+/** Deleted their account and signed in again, without agreeing to the terms so far. */
+const UNAGREED_MEMBER = parseDid("did:plc:xxxxxxxxxxxxxxxxxxxxxxxx") as Did;
+const NEWCOMER = parseDid("did:plc:wwwwwwwwwwwwwwwwwwwwwwww") as Did;
 let made = 0;
 /** A member no other case has touched, so no case sees another's facts. */
 const newMember = () =>
@@ -118,7 +130,9 @@ const newMember = () =>
 const principal = (asker: Asker, owner: Did): Principal =>
   asker === "visitor"
     ? principalOf(null)
-    : principalOf({ did: { owner, member: MEMBER, inactive: INACTIVE_MEMBER }[asker] });
+    : principalOf({
+        did: { owner, member: MEMBER, inactive: INACTIVE_MEMBER, unagreed: UNAGREED_MEMBER, newcomer: NEWCOMER }[asker],
+      });
 
 const resource = (owner: Did, { kind, plugin }: PermissionCase["asked"]): Resource => ({
   kind,
@@ -132,6 +146,10 @@ describe("permissions decided by Postgres", () => {
     await on.record(MEMBER, "signed in");
     await on.record(INACTIVE_MEMBER, "signed in");
     await on.record(INACTIVE_MEMBER, "inactive");
+    await on.record(UNAGREED_MEMBER, "signed in");
+    await on.record(UNAGREED_MEMBER, "erased");
+    await on.signInAgain(UNAGREED_MEMBER);
+    await on.signInFirst(NEWCOMER);
   });
   afterAll(() => on?.stop());
 
@@ -229,6 +247,7 @@ describe("permissions decided by Postgres", () => {
 /** What unset.sh can hold about the owner of a page whose own record says public, in every combination. */
 const HELD = {
   account: [true, false],
+  agreed: [true, false],
   erased: [true, false],
   erasing: [true, false],
   inactive: [true, false],
@@ -236,11 +255,18 @@ const HELD = {
 } as const;
 type Held = { readonly [K in keyof typeof HELD]: (typeof HELD)[K][number] };
 const COMBINATIONS: readonly Held[] = HELD.account.flatMap((account) =>
-  HELD.erased.flatMap((erased) =>
-    HELD.erasing.flatMap((erasing) =>
-      HELD.inactive.flatMap((inactive) => HELD.level.map((level) => ({ account, erased, erasing, inactive, level }))),
+  // Without an account there is nobody to agree.
+  HELD.agreed
+    .filter((agreed) => account || !agreed)
+    .flatMap((agreed) =>
+      HELD.erased.flatMap((erased) =>
+        HELD.erasing.flatMap((erasing) =>
+          HELD.inactive.flatMap((inactive) =>
+            HELD.level.map((level) => ({ account, agreed, erased, erasing, inactive, level })),
+          ),
+        ),
+      ),
     ),
-  ),
 );
 
 describe("reading a page whose own record says public", () => {
@@ -273,10 +299,11 @@ describe("reading a page whose own record says public", () => {
     };
     owners = COMBINATIONS.map((held) => [newMember(), held]);
     const rows: string[] = [];
-    for (const [did, { account, erased, erasing, inactive, level }] of owners) {
+    for (const [did, { account, agreed, erased, erasing, inactive, level }] of owners) {
       if (account)
-        rows.push(`WITH u AS (INSERT INTO auth."user" (name, email, "emailVerified")
-            VALUES ('', encode(sha256('${did}'), 'hex') || '@did.invalid', false) RETURNING id)
+        rows.push(`WITH u AS (INSERT INTO auth."user" (name, email, "emailVerified", "legalAcceptedAt")
+            VALUES ('', encode(sha256('${did}'), 'hex') || '@did.invalid', false, ${agreed ? "now()" : "NULL"})
+            RETURNING id)
           INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt")
             SELECT '${did}', 'atproto', id, now() FROM u`);
       if (erased) rows.push(`INSERT INTO app.erased_member (did) VALUES ('${did}')`);
@@ -321,18 +348,26 @@ describe("reading a page whose own record says public", () => {
     expect(should.length).toBeGreaterThan(1);
   });
 
-  test("an inactive member reads as a visitor, whatever else closes their own page", async () => {
+  test("who is inactive, erased or has not agreed to the terms reads as a visitor, whatever else closes their own page", async () => {
     const wrong: object[] = [];
     for (const [reader, held] of owners) {
       if (!held.account) continue;
       const answer = await pages.readsAs(reader);
-      if (answer !== (held.inactive ? "visitor" : "member")) wrong.push({ answer, ...held });
+      if (answer !== (held.inactive || held.erased || held.erasing || !held.agreed ? "visitor" : "member"))
+        wrong.push({ answer, ...held });
     }
     expect(wrong).toEqual([]);
   });
 
   const find = (held: Held) => owners.find(([, each]) => Bun.deepEquals(each, held))?.[0] as Did;
-  const nothing: Held = { account: false, erased: false, erasing: false, inactive: false, level: "none" };
+  const nothing: Held = {
+    account: false,
+    agreed: false,
+    erased: false,
+    erasing: false,
+    inactive: false,
+    level: "none",
+  };
   const visitor = principalOf(null);
 
   test.each(["visitor", "member"] as const)(
@@ -345,13 +380,13 @@ describe("reading a page whose own record says public", () => {
 
   test("when their standing cannot be read nobody is taken for a stranger to unset, nor listed", async () => {
     const decided = without["their standing"];
-    for (const owner of [find(nothing), find({ ...nothing, account: true, level: "public" })])
+    for (const owner of [find(nothing), find({ ...nothing, account: true, agreed: true, level: "public" })])
       expect(await decided.mayRead(visitor, owner, "public")).toBe("unavailable");
     expect(await decided.openToVisitors(owners.map(([owner]) => owner))).toEqual(new Set());
   });
 
   test("a standing this version does not know opens nothing", async () => {
-    const [owner, member] = [find(nothing), find({ ...nothing, account: true, level: "public" })];
+    const [owner, member] = [find(nothing), find({ ...nothing, account: true, agreed: true, level: "public" })];
     const decided = createPublicPages({
       authorizer: { may: () => Promise.resolve("allow") },
       standings: async (asked) => new Map(asked.map((did) => [did, "suspended" as never])),
@@ -366,7 +401,7 @@ describe("reading a page whose own record says public", () => {
 
   test("when no decision can be had a member's page is not shown, nor listed", async () => {
     const decided = without["a decision"];
-    const member = find({ ...nothing, account: true, level: "public" });
+    const member = find({ ...nothing, account: true, agreed: true, level: "public" });
     expect(await decided.mayRead(visitor, member, "public")).toBe("unavailable");
     expect(await decided.openToVisitors([member])).toEqual(new Set());
   });

@@ -45,6 +45,8 @@ export type Draft = {
   unfinished: OwnedCard["unfinished"] | null;
   /** The unfinished change is a deletion the member asked for before. */
   deleting: boolean;
+  /** The member's server was put back to an earlier state, and what they closed or deleted is there again. */
+  putBack: boolean;
   surface: Surface;
   deleted: boolean;
 };
@@ -110,6 +112,7 @@ export function openedDraft({
   visibility,
   unfinished,
   deleting,
+  putBack,
   ...card
 }: OwnedCard): Draft {
   const layout = stored ?? null;
@@ -133,6 +136,7 @@ export function openedDraft({
     visibility: visibility ?? null,
     unfinished: unfinished ?? null,
     deleting: deleting === true,
+    putBack: putBack === true,
     surface,
     deleted: false,
   };

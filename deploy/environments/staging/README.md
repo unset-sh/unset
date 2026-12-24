@@ -565,7 +565,8 @@ and leaves the member's row in `app.notification_choices` behind when it deletes
 `notice-events` tells a member again of what they dismissed or what was taken back, and leaves their rows in
 `app.notification_event` behind in the same way. Do the same when `unset.sh/schema` differs there: it
 is the last migration that an API without it cannot run on, so no old copy may be there when the migrations run, and an
-image from before it is not started again.
+image from before it is not started again. For `20261224084000` that goes for the old indexer as well (`service=indexer`
+below): it would leave the proof that a member wants one version of a card on another.
 Coolify does not stop them for you, as the K3s environment's `deploy.sh` does. The site
 answers with errors in between. Do it after step 1 above:
 

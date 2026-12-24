@@ -18,6 +18,7 @@ read of Postgres (`libs/postgres/authorizer.ts`):
 | ---------------------------------------- | ---------------------------------------------------------------- |
 | Who owns a profile and an account        | `app.member`, a view of Better Auth's account rows               |
 | Whose account is erased, or being erased | `app.erased_member`, `app.erasure_pending`                       |
+| Who has not agreed to the terms          | `app.awaiting_agreement`, a view of Better Auth's users          |
 | Who sees a page: everyone, or signed in  | `app.profile_level`, once the page's own record has confirmed it |
 | What a plugin may do for a member        | `app.plugin_installation`: enabled, and the operations it holds  |
 
@@ -26,12 +27,15 @@ read of Postgres (`libs/postgres/authorizer.ts`):
   `app.page_narrowing` only removes access ([how a level is written and closed](../../../docs/trust-boundaries.md#who-decides-who-may-read-a-page)).
 - **Writing a level:** take the page's lease and ask `readingNow` before reading the page. Fewer people is recorded before
   the page record is written, more people after it.
-- **A PDS in an older state than one known here** (`newestRevision`: the index's latest revision, or that of the account's
-  last delete), as after a restore, only takes away. The page job then lowers the recorded level or keeps it, shows no
-  card or copy to more people and ends no unfinished change. If that state had the page for more people, the job tries
-  again until the PDS has caught up, which the member's next write does. A plugin that asks for another member's profile goes by the recorded level alone.
+- **A PDS in an older state than one known here**, as after a restore, only takes away. The page job then lowers the
+  recorded level or keeps it, shows no card or copy to more people and ends no unfinished change. A later commit does not
+  end that by itself ([a repo put back to an earlier state](#a-repo-put-back-to-an-earlier-state)). A plugin that asks for
+  another member's profile goes by the recorded level alone.
 - **Whatever shows part of a page to someone other than its owner** asks `mayOpen` in `shared/authz/public-page.ts` first,
   a page for followers, friends or chosen people included. It also decides for people without an account here.
+- **Until a member has agreed to the terms** they read other people's pages as a visitor does, after their first sign-in
+  as after coming back from an erasure. Web asks them before anything else, but the API answers without web too. Newer
+  terms take nothing away.
 - **Every permission is written out** in `shared/authz/test-permission-cases.ts`, allowed and denied.
 
 Organisations, roles and communities have no permissions here until a feature writes them. Alex's rules for them
@@ -192,12 +196,105 @@ never waits for an opening under way, and that opening stops.
 The record hides the card before the first write that can fail, so a failure delays the clean-up and never the privacy.
 It moves through these states:
 
-| State      | Meaning                                                             | Ends when                                               |
-| ---------- | ------------------------------------------------------------------- | ------------------------------------------------------- |
-| `moving`   | Writes are left at the PDS or in an audience's space                | The page job, or the member asking again, finishes them |
-| `settling` | Every write landed; the public repo is still to be seen without it  | The job has looked                                      |
-| `conflict` | The copies differ, it was opened elsewhere, or a deletion failed    | The member chooses a version or a level, or deletes it  |
-| `finished` | Index versions up to one repo revision stay hidden; later ones show | The card is opened to everyone again here               |
+| State      | Meaning                                                                                  | Ends when                                               |
+| ---------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `moving`   | Writes are left at the PDS or in an audience's space                                     | The page job, or the member asking again, finishes them |
+| `settling` | Every write landed; the public repo is still to be seen without it                       | The job has looked                                      |
+| `conflict` | The copies differ, it was opened elsewhere, a deletion failed, or an old version is back | The member chooses a version or a level, or deletes it  |
+| `finished` | Only versions the member opened since are shown                                          | Never by itself; the next change of that card uses it   |
+
+What a row in `app.page_narrowing` means to a reader who is not the owner, by its key (`card`) and state:
+
+| Key                                | State              | What it does                                                                                       |
+| ---------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------- |
+| A card, or the whole page (empty)  | All but `finished` | Holds it to `level`, whatever version is read                                                      |
+| A card                             | `finished`         | Hides every version but the one opened here (`source_cid`) and one Tap saw written after `rev`     |
+| The whole page                     | `finished`         | Holds a page for more people than `level` to it, unless Tap saw that page written after `rev`      |
+| `BEHIND`                           | `finished`         | Nobody by itself. The repo was seen behind revision `rev`, when its page was at `level`            |
+| A deleted picture (`narrowing.ts`) | Any                | Hides the picture on every card; once `finished`, on versions up to the revision kept with its key |
+| `REOPENED`, `ENDED`                | `finished`         | Its version tells a reader on the way that something opened again, or ended                        |
+| `SENT`                             | `finished`         | Nothing. It names the repo head the last commit was built on, and no reader is given it            |
+
+`rev` only goes up. When a change finishes, it is the repo's revision, or the latest one the index knew of that card, page
+or the account's last delete if that is later: a repo that was put back answers with an earlier one.
+
+**A commit that got no answer can still land.** Each commit to the public repo names the head it was built on
+(`swapCommit`), so it can land for as long as that is still the head, and never after. `repo-head.ts` `noted` keeps that
+head before the commit is sent, and sends nothing if it cannot be kept. A choice of anyone but everyone, a deleted card,
+page or picture, and the end of a change (`settling` to `finished`) all wait for `endLateWrites`: if the repo is still at
+the kept head, its page is committed again as it is, or without a page the profile, which moves the head. An ordinary
+save costs no such commit, because its own commit moved the head. When the head cannot be moved, the member hears that it
+is not done and to try again, and nobody else is shown the card meanwhile.
+
+**Three rules together** decide what one pass of the page job may do. It first asks how new the public repo is
+(`put-back.ts` `lookAtRepo`). A repo behind what is known here only narrows: nothing opens and nothing is copied. Its
+head is not moved, because committing the old page again would make it the newest one. What the job still deletes there
+does that too, so what is in doubt is put on record before any commit is sent. Once the repo is not behind,
+the pass ends the personal space's fence before it reads the page to copy it (`refuseLate`), and moves the public head
+before it calls a deletion or a change over (`endLateWrites`). So the two stores are each closed to batches from an
+earlier turn before anything read there is relied on. One test needs all of it: "batches of an earlier turn to the repo
+and the space" in `page-job.integration.test.ts`.
+
+- A member with neither a page nor a profile in the repo has nothing to commit, so there it stays not done while the head
+  is the kept one. Neither is made again for them, since they or another app deleted it. What waits for it answers
+  `page_gone`, not that their server is away: trying again does not help, and choosing in Settings › Privacy who sees the
+  page makes one, after which unset finishes the rest by itself.
+- A commit sent by an API from before this note has none, so it is not waited for.
+
+#### A repo put back to an earlier state
+
+A member's PDS can be restored from a backup. What they closed or deleted since is then public in their repo again, and the
+next save, whoever's, gives the repo a later revision than any known here. So a later revision proves nothing.
+
+Others are shown only what is **proven to be wanted**: the member opened it in Unset, or Tap saw it being written after the
+last thing known against it. Everything else stays as closed as it was, and the member is asked once, at the card or in
+Settings › Privacy (`conflict` with `putBack`). `narrowing.ts` `isCurrent` is that rule, and the visitor's read, the page job
+and our own saves all ask it:
+
+| What something here says                         | A public version counts                                                                      |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| It is read from a repo behind what is known here | never; this comes first                                                                      |
+| Nothing about it                                 | always, so an index made anew hides nothing that nobody closed                               |
+| It was closed or deleted here, at revision R     | when Tap saw it written after R                                                              |
+| The member opened version V of it here, at R     | when it is V and has been there since R or before without a break, or as in the line above   |
+| The repo was seen behind revision R (`BEHIND`)   | when it has been there since R or before without a break, or when Tap saw it written after R |
+
+(One test for each line: `proven-version.test.ts`.)
+
+- **"Without a break"** is `appview.record.since_rev`: from which revision on the index has had this very version. It stays
+  while the version does, and a deletion or another version ends it, so what the member opened does not count for the
+  same version that comes back later. `rev` cannot say this, since a comparison moves it on. A version the index has not
+  got yet counts as long as the index has not come further than R; after that it would have it.
+- **"Saw it written"** is `seen_live`: Tap's own word, its `live` flag, never a guess from the time. It is false for a repo Tap reads as
+  a whole, for what a comparison corrects, and for a record its PDS only confirms. An event sent again keeps what it said at first
+  (`libs/tap/event.ts` names the source).
+- **R moves only by what the member does here.** A repo that is put back again while something in it is in doubt keeps its first
+  R. Only the level its page is held to follows a page that is proven.
+- A repo is marked as behind before anything is sent to it (`put-back.ts`: `lookAtRepo` for the page job, `beforeCommit` for every
+  commit). The mark ends when the repo is at the very revision R, so that a PDS that was only slow costs no question, or
+  once every card in it was looked at and none is in doubt.
+- With both a choice here and a mark, the later of the two limits the page. Until the choice is known to be the later one,
+  the stricter level does: another app may have closed the page after the member opened it here.
+- What could not be looked at, or what the index has not got yet, is not called done: the page job tries again, as for
+  anything else that is left. A card that a comparison confirms or puts right has the page looked at once more, also when
+  a look is under way.
+- What is asked is written in one step. A process that stops in the middle leaves nothing another one would carry out.
+
+What this does not do:
+
+- **Whoever reads the member's PDS directly sees what is there.** Another app, or anyone who asks the server, can read the
+  old public copies from the moment it was put back until the member closes or deletes them again. Unset hides them only in
+  Unset. It does not delete them by itself, because it cannot tell whether the member wants them.
+- What only another app closed or deleted cannot be told once the repo has moved past the revision known here before
+  anything here looked at it, if the index has no record of it any more.
+- A new version by another app of something closed here is hidden until Tap reports it, normally some seconds. If Tap
+  only finds it with the whole repo, after a gap or in an index made anew, the member is asked once. So they are about a
+  card they had closed and opened again in Unset, when the index is made anew.
+- On a database from before this rule nothing says which records were seen being written. A page or card that was closed
+  here once and is public again is held as it was closed, and its member is asked once, by the page job right after.
+- If another app writes a restored page or card again, that is a new public version like any other.
+
+#### More about unfinished changes
 
 For example, a member hides a card and the PDS stops answering before the public copy is deleted. The member gets
 `unfinished: "moving"` and sees the card as private. A visitor's next page has no such card, though the public repo
@@ -238,8 +335,11 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
 - Taking someone off the close friends list is not such a change. The list is on the member's PDS and nowhere else, so
   it fails while that PDS is away. The person can read nothing kept there meanwhile, and stays on the list until the
   member removes them again.
-- A finished change keeps the public repo's revision (`rev`), not a CID. The index stores the revision of each record,
-  so an old event delivered again stays hidden whichever version it carries, and content published later shows.
+- A finished change keeps the public repo's revision (`rev`), and the CID of the version opened since. An old event
+  delivered again stays hidden whichever version it carries, and content seen being published later shows.
+- A page or card the index has not got, or doubts, is read from the member's server. While that server is behind the latest
+  revision known here, a card is left out. A page is held to the level it was closed to, or is 503 when none is on record,
+  since an older state may have had it open.
 - A change is finished only when the repo answers that it has no record under that card's own key. A record that breaks
   the lexicon, or that the page no longer names, still counts: it moves with its page, or the change becomes a
   `conflict`. One that cannot be read leaves the change `settling` for the next turn.
@@ -275,11 +375,15 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   gets no list but `scope_missing`, and the editor asks for a new sign-in. A save names the cards it changes, so one
   made from an older list leaves every other card as it is.
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
+- Everyone but the owner gets the places their cards take on their own (`public-page.ts` `placedAlone`, by the function web
+  draws with), not the stored ones, whose gaps tell of cards kept from them. One limit stays: the public cards' stored
+  places are in the page record of the public repo, and those of an audience's copies in its space, where anyone who may
+  read that record finds the gaps.
 - A request already on its way when the member closes a page or card does not show what was closed. Before anyone else is
   answered with cards or a picture, one statement asks Postgres whether a change began since the page was read, whether the
   owner's account is gone or inactive, and whether the reader's became inactive (`modules/profile/visible-cards.ts`
   `narrowedSince`). That statement is the moment that decides: a change committed after it applies to the next request. If so, the page is read once more; a second change, or no
-  answer, is 503. A finished row stays for this too. When a row goes because the page or card is open to everyone again,
+  answer, is 503. A finished row stays for this too. When the page or card is open to everyone again,
   the member's `REOPENED` row gets a new version, so a close and a reopening in between are seen as well.
 - The account's standing and its profile, page and look are one query to the index (`libs/postgres/appview-index.ts`
   `open`). Unfinished changes are read before it, so a record that is open again never comes without its change. The
@@ -555,8 +659,10 @@ labels that count are the account's and those of a public copy under the same ke
 
 An avatar's file is read from its own server, so the known-abuse screen below sees it before anyone does
 (`modules/image/found-pictures.ts`), members' and communities' alike. The image worker converts it for its hashes. A PNG or
-JPEG is shown as the WebP the worker made, kept in the API's memory, 32 MiB in all (`libs/image-worker/kept.ts`); a WebP
-is shown as it is, without its metadata. One the worker cannot read, an animated one included, is not shown. The
+JPEG is shown as the WebP the worker made, kept in the API's memory, 32 MiB in all (`libs/image-worker/kept.ts`). A WebP
+is checked and shown as the other app encoded it, without its metadata and its colour profile: only what is uploaded
+here is always converted. Converting a found one takes the worker about 0.4 seconds, one at a time, and that memory
+holds some 70 of them, so a page of twelve would wait about five seconds after each restart. One the worker cannot read, an animated one included, is not shown. The
 worker hashes a WebP once: when it was cleared its hashes are kept in Postgres ([below](#the-known-abuse-screen)), from
 the upload for one uploaded here, so few reads need the worker. Avatars that do are converted one at a time: at most 16 are under way in an
 API process, each account has one of them, and one waits at most 5 seconds. The turn goes to the account that used the
@@ -1196,7 +1302,7 @@ and it ends by itself.
 | `app.plugin_switch`                                                                                                                                                                                                                                                            | Not exported (which packages may run; the plugin author's DID and the operator's name)                                                          | Kept, also when the author's own account goes: the record of approvals          | Kept: the newest row decides, the older ones say who approved what                                                                                                                                                                                                                                                                                                        | Set by P05    |
 | `app.plugin_restore`                                                                                                                                                                                                                                                           | Not exported (when the database was restored; nothing of a member)                                                                              | Kept: it names nobody                                                           | Kept: after a restore a plugin with no approval on record is off                                                                                                                                                                                                                                                                                                          | Set by P05    |
 | `app.profile_level`                                                                                                                                                                                                                                                            | Not exported (follows the page record)                                                                                                          | Deleted with the rows; closed again at the next sign-in                         | Until deletion                                                                                                                                                                                                                                                                                                                                                            | Set by P05    |
-| `app.page_narrowing`                                                                                                                                                                                                                                                           | Not exported (work queue; the PDS holds the level and the card)                                                                                 | Deleted                                                                         | Unfinished: until done. Finished: the repo revision, until opened again                                                                                                                                                                                                                                                                                                   |
+| `app.page_narrowing`                                                                                                                                                                                                                                                           | Not exported (work queue; the PDS holds the level and the card)                                                                                 | Deleted                                                                         | Unfinished: until done. Finished: the repo revision, until the account is deleted. One row keeps the repo head the last commit was built on                                                                                                                                                                                                                               |
 | `app.page_unpublished`                                                                                                                                                                                                                                                         | Not exported (work queue)                                                                                                                       | Deleted                                                                         | Until the publication is done, minutes as a rule; while a picture that cannot be moved is there                                                                                                                                                                                                                                                                           | Set by P05    |
 | `app.graph_due`, `appview.page_change`                                                                                                                                                                                                                                         | Not exported (work queues)                                                                                                                      | Deleted                                                                         | Cleared with the work, an inbox `place` included (names nobody; a digest for a follower whose server is away); a page nobody can read stays until it can                                                                                                                                                                                                                  | Set by P05    |
 | `app.access_ended`                                                                                                                                                                                                                                                             | What the member asked for, not what others ended with them, nor a list being checked                                                            | Deleted, but what others took from them stays: both DIDs and the action         | Until the records of whoever asked say the same, or that person deletes their account                                                                                                                                                                                                                                                                                     | Set by P05    |

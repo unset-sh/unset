@@ -19,6 +19,12 @@ type Write = { readonly $type: string; readonly collection: string; readonly rke
 class Shelf {
   readonly records = new Map<string, unknown>();
   head = 0;
+  /** The highest head there was: what follows a repo that was put back is later than that, as a TID is. */
+  most = 0;
+  next() {
+    this.most = Math.max(this.head, this.most) + 1;
+    this.head = this.most;
+  }
   get rev() {
     // A TID has no 0, 1, 8 or 9.
     const digits = String(this.head).padStart(9, "0");
@@ -81,7 +87,7 @@ function memoryPds() {
       if ($type.endsWith("#delete")) there.delete(path);
       else there.add(path);
     }
-    on.head += 1;
+    on.next();
     const results: Json[] = [];
     for (const { $type, collection, rkey, value } of writes) {
       const path = `${collection}/${rkey}`;
@@ -134,7 +140,7 @@ function memoryPds() {
           const stored = on.records.has(path) ? await recordCid(on.records.get(path)) : null;
           if (body.swapRecord !== undefined && body.swapRecord !== stored) return refused("InvalidSwap");
           on.records.set(path, body.record);
-          on.head += 1;
+          on.next();
           return Response.json({ uri: `${repo}/${path}`, cid: await recordCid(body.record) });
         }
         case "com.atproto.repo.applyWrites":
@@ -175,12 +181,26 @@ function memoryPds() {
       return Promise.resolve({ did: did as Did, bearer: `Bearer ${did}` });
     },
     stop: () => server.stop(true),
+    /** Remembers the public repo of `did` as it is; the answer puts it back to that. */
+    keep: (did: Did) => {
+      const on = shelf(`at://${did}`);
+      const [records, head] = [new Map(on.records), on.head];
+      return () => {
+        on.records.clear();
+        for (const [path, value] of records) on.records.set(path, value);
+        on.head = head;
+      };
+    },
   };
 }
 
+const notReal = (_did: Did): (() => void) => {
+  throw new Error("a real PDS is not put back here");
+};
+
 async function realPds(url: string) {
   const { newAccount } = await import("./accounts.check.ts");
-  return { url, newMember: async (): Promise<PdsMember> => newAccount(), stop: () => undefined };
+  return { url, newMember: async (): Promise<PdsMember> => newAccount(), stop: () => undefined, keep: notReal };
 }
 
 /** What happens to one request: it waits before it arrives, or its answer does after. */
@@ -197,7 +217,7 @@ export async function startTestPds() {
   const pds = real === undefined ? memoryPds() : await realPds(real);
   let hold: Hold | undefined;
   let down = false;
-  const refusals = new Map<string, () => Response>();
+  const refusals = new Map<string, { readonly of: string; readonly answer: () => Response }>();
   const calls: string[] = [];
   const batches: { readonly type: string; readonly status: number }[] = [];
   const gate = Bun.serve({
@@ -223,7 +243,7 @@ export async function startTestPds() {
         });
       calls.push(method);
       const refusal = refusals.get(method);
-      if (refusal !== undefined) return refusal();
+      if (refusal !== undefined && url.search.includes(refusal.of)) return refusal.answer();
       const isBatch = method.endsWith(".applyWrites");
       const type = /sh\.unset\.space\.\w+/.exec(isBatch ? (body ?? "") : "")?.[0] ?? "repo";
       const here = hold?.what === (isBatch ? type : method) ? hold : undefined;
@@ -245,6 +265,7 @@ export async function startTestPds() {
   return {
     url: `http://127.0.0.1:${gate.port}`,
     newMember: pds.newMember,
+    keep: pds.keep,
     /** Every batch that reached the PDS, and how it was answered. */
     batches,
     setDown: (now: boolean) => {
@@ -252,10 +273,11 @@ export async function startTestPds() {
     },
     /** Every method that was called, in order. */
     calls,
-    /** Refuses each call of `method` with this error before it reaches the PDS, until `allow`. */
-    refuse: (method: string, error: string, status = 400) => void refusals.set(method, () => refused(error, status)),
+    /** Refuses each call of `method` whose query has `of` with this error before it reaches the PDS, until `allow`. */
+    refuse: (method: string, error: string, status = 400, of = "") =>
+      void refusals.set(method, { of, answer: () => refused(error, status) }),
     /** Answers each call of `method` with what `made` gives, in place of the PDS, until `allow`. */
-    answer: (method: string, made: () => Response) => void refusals.set(method, made),
+    answer: (method: string, made: () => Response) => void refusals.set(method, { of: "", answer: made }),
     allow: (method: string) => void refusals.delete(method),
     /**
      * Holds the next batch to a space, or the next call of a method, that `what` names: before it reaches the PDS, or

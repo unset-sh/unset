@@ -30,8 +30,21 @@ const FORMATS = [
 export function stripMetadata(picture: Uint8Array): Stripped {
   const format = FORMATS.find((candidate) => candidate.is(picture));
   if (format === undefined) return { ok: false, reason: "unsupported" };
+  return outcome(format.type, () => format.strip(picture));
+}
+
+/**
+ * A WebP somebody else made, to be shown as it is and never converted: as `stripMetadata`, and without its colour
+ * profile, which can carry any bytes and is read by the browser. A picture in sRGB, as most are, looks the same.
+ */
+export function stripFoundWebp(picture: Uint8Array): Stripped {
+  if (!isWebp(picture)) return { ok: false, reason: "unsupported" };
+  return outcome("image/webp", () => stripWebp(picture, false));
+}
+
+function outcome(type: PictureType, strip: () => Uint8Array<ArrayBuffer>): Stripped {
   try {
-    return { ok: true, bytes: format.strip(picture), type: format.type };
+    return { ok: true, bytes: strip(), type };
   } catch (cause) {
     if (cause instanceof Malformed) return { ok: false, reason: "unreadable" };
     if (cause instanceof Animated) return { ok: false, reason: "animated" };

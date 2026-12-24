@@ -845,6 +845,47 @@ describe("a page with something missing", () => {
     expect(sent).toBeLessThan(all);
   });
 
+  test("a reader whose account's deletion begins while the page is read gets nothing of it", async () => {
+    const owner = OWNERS.followers;
+    const viewer = did("leaving");
+    tokens.set(viewer, await members.signIn(viewer));
+    const follows = {
+      ...testDeps().graph,
+      safety: async () => ({ ok: true as const, value: { blocked: false, muted: false } }),
+      side: async () => ({ ok: true as const, value: "accepted" as const }),
+    };
+    const uri = `at://${owner}/${CARD_COLLECTION}/one`;
+    const records = new Map<string, object>([
+      [
+        `${PAGE_COLLECTION}/${MAIN_PAGE}`,
+        { $type: PAGE_COLLECTION, visibility: "followers", cards: [{ uri, visibility: "followers" }] },
+      ],
+      [
+        `${CARD_COLLECTION}/one`,
+        { $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text: "one" } },
+      ],
+    ]);
+    let leaves = false;
+    const { reading } = await hostWithList(viewer, records, async () => {
+      if (!leaves) return;
+      await sql.run(`INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${viewer}', now(), 'deletion')
+        ON CONFLICT DO NOTHING`);
+    });
+    const listed = [{ uri, rkey: "one", visibility: "followers" }] as unknown as CardRef[];
+    const read = () =>
+      seen(owner, viewer, {}, "", {
+        narrowings: createPageNarrowings(pool),
+        graph: follows,
+        audiencePages: createAudiencePages(() => createSpaceReader(reading)),
+        privatePages: {
+          read: async (_owner, keep) => ({ ok: true, cards: [], listed: listed.filter((ref) => keep(ref) || true) }),
+        },
+      });
+    expect(await read()).toEqual(["one"]);
+    leaves = true;
+    expect(await read()).toBe(NOTHING);
+  });
+
   test("a caller whose session ended with their account, or ran out, sees what a visitor sees", async () => {
     const expired = did("expired");
     tokens.set(expired, await members.signIn(expired));

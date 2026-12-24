@@ -111,6 +111,8 @@ const Owned = {
   unfinished: t.Optional(t.UnionEnum(["moving", "conflict"])),
   /** The unfinished change is a deletion: still tried (`moving`), or refused (`conflict`). The level is the one before. */
   deleting: t.Optional(t.Literal(true)),
+  /** With `conflict`: the member's server was put back to an earlier state, which has a version that was closed or deleted. */
+  putBack: t.Optional(t.Literal(true)),
 };
 const OwnedCard = t.Union([
   ...cardSchema(Owned, { keepEmpty: true }).anyOf,
@@ -220,7 +222,7 @@ export const SavedDocumentsBody = closed({
    */
   undeleted: t.Optional(t.Array(closed({ rkey: Rkey, index: Index, again: t.Boolean() }))),
   ...PicturesLeft,
-  stopped: t.Optional(t.Union([t.Literal("pds_unreachable"), t.Literal("session_ended"), t.Literal("scope_missing")])),
+  stopped: t.Optional(t.UnionEnum(["pds_unreachable", "session_ended", "scope_missing", "page_gone"])),
 });
 
 /**

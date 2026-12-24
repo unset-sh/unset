@@ -11,6 +11,7 @@ import type { CardRepo } from "../shared/documents/card-repo.ts";
 import type { Narrowings } from "../shared/documents/narrowing.ts";
 import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
+import { noted } from "../shared/documents/repo-head.ts";
 import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
 import { createStyles, STYLE_COLLECTION, STYLE_KEY } from "../shared/documents/style.ts";
 import { PAGE_COLLECTION, type Visibility } from "../shared/documents/visibility.ts";
@@ -87,7 +88,6 @@ async function member(start: Place, bytes: Uint8Array = WEBP, readers = false) {
     return answer;
   };
   const pdsCall = callsThrough(did, fetchHandler);
-  const stores = { public: createCardRepo(pdsCall), private: createSpaceCardRepo(pdsCall) };
   /** The process that died writes nothing to Postgres either. */
   const narrowings: Narrowings = {
     ...recorded,
@@ -95,7 +95,11 @@ async function member(start: Place, bytes: Uint8Array = WEBP, readers = false) {
     begin: async (...args) => (alive(), recorded.begin(...args)),
     update: async (...args) => (alive(), recorded.update(...args)),
     clear: async (...args) => (alive(), recorded.clear(...args)),
+    sending: async (...args) => (alive(), recorded.sending(...args)),
+    sentOn: async (...args) => (alive(), recorded.sentOn(...args)),
   };
+  // As wiring/page-cards.ts makes it.
+  const stores = { public: noted(createCardRepo(pdsCall), narrowings), private: createSpaceCardRepo(pdsCall) };
   const noAvatar = () => Promise.reject(new Error("no avatar here"));
   const files = readers
     ? pictureFiles({
@@ -501,6 +505,32 @@ describe("a look saved on a page", () => {
     expect(aside).toBe(2);
     expect(await m.page()).toMatchObject({ style: { typography: "mono" } });
     expect(await m.now()).toMatchObject({ public: FIRST, listed: [1, 0] });
+  });
+});
+
+describe("an opening that got no answer, and may still land", () => {
+  /** A private card whose opening did not reach the repo yet, and the head it was built on. */
+  const opening = async () => {
+    const m = await member("private");
+    const head = await m.head();
+    m.meet({
+      before: (method) =>
+        method === "com.atproto.repo.applyWrites" ? Promise.reject(new Error("no answer")) : Promise.resolve(),
+    });
+    expect(await m.move(null).catch(() => ({ ok: false }))).toMatchObject({ ok: false });
+    m.restart();
+    // It would land still.
+    expect(await m.head()).toBe(head);
+    return { m, head };
+  };
+
+  test.each(["friends", "only-me"] as const)("is refused once the member chose %s", async (level) => {
+    const { m, head } = await opening();
+    expect(await m.move(level)).toMatchObject({ ok: true });
+    expect(await m.head()).not.toBe(head);
+    expect(await m.publishLate(head)).toEqual({ ok: false, failure: "conflict" });
+    expect(await m.work()).toBe("done");
+    expect(await m.now()).toMatchObject({ public: undefined, private: FIRST, listed: [0, 1] });
   });
 });
 

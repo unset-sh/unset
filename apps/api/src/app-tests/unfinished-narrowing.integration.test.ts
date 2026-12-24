@@ -20,6 +20,7 @@ import { loosePictures, moveLoosePictures } from "../modules/page/loose-pictures
 import { finishPage } from "../modules/page/finish-narrowings.ts";
 import { type LastLooks, LATE_COPIES, type Narrowings } from "../shared/documents/narrowing.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
+import { noted } from "../shared/documents/repo-head.ts";
 import { CARD_COLLECTION, type PublicRecordRead } from "../shared/documents/public-page.ts";
 import { namedImages } from "../shared/documents/card-pictures.ts";
 import { parseDocument } from "../shared/records/document.ts";
@@ -245,7 +246,11 @@ function memoryStore(gate: Faults, name: string) {
   const place = name === "open" ? "a write to the repo" : "a write to a space";
   let head = 0;
   /** As a TID does, a later one sorts after an earlier one. */
-  const rev = () => `3n3p${String(head).padStart(9, "0")}`;
+  /** A TID, which counts in letters of its own (https://atproto.com/specs/tid). */
+  const rev = () =>
+    `3n3p${String(head)
+      .padStart(9, "0")
+      .replace(/\d/g, (digit) => "234567abcd".charAt(Number(digit)))}`;
   let keys = 0;
   let down = false;
   let missedPages = 0;
@@ -284,7 +289,7 @@ function memoryStore(gate: Faults, name: string) {
       const change = afterPage;
       afterPage = undefined;
       change?.();
-      return { ok: true, value };
+      return { ok: true, value, ...(value === null ? {} : { cid: await recordCid(value) }) };
     },
     loadCard: async (_did, rkey) => {
       const path = `${CARD_COLLECTION}/${rkey}`;
@@ -714,7 +719,20 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       },
     };
   };
-  const cardStores = { public: guarded(open.repo), private: guarded(closed.spaceRepo) };
+  const cardStores = {
+    // As wiring/page-cards.ts makes it; the changes on record are wired below.
+    public: noted(guarded(open.repo), {
+      of: (...did) => narrowings.of(...did),
+      begin: (...asked) => narrowings.begin(...asked),
+      update: (...to) => narrowings.update(...to),
+      clear: (...ended) => narrowings.clear(...ended),
+      sending: (...sent) => narrowings.sending(...sent),
+      sentOn: (...did) => narrowings.sentOn(...did),
+      known: (...did) => narrowings.known(...did),
+      behind: (...at) => narrowings.behind(...at),
+    }),
+    private: guarded(closed.spaceRepo),
+  };
   const audiences = {
     followers: guarded(spaces.followers.repo),
     friends: guarded(spaces.friends.repo),
@@ -735,17 +753,17 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     displayName: "Owner",
   });
 
-  /** The index as the public repo stands, or as `records` say. */
+  /** The index as the public repo stands, or as `records` say, each seen as it was written. */
   const index = async (records: Events = open.events()) => {
     const rows = await Promise.all(
       [...records].map(async ([path, { value, rev }]) => {
         const [collection, rkey] = path.split("/");
         const cid = await recordCid(value);
-        return `('${owner}', '${collection}', '${rkey}', '${cid}', '${rev}', '${JSON.stringify(value)}')`;
+        return `('${owner}', '${collection}', '${rkey}', '${cid}', '${rev}', '${JSON.stringify(value)}', '${rev}', true)`;
       }),
     );
     await sql(`DELETE FROM appview.record WHERE did = '${owner}';
-      INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES ${rows.join(", ")}`);
+      INSERT INTO appview.record (did, collection, rkey, cid, rev, value, since_rev, seen_live) VALUES ${rows.join(", ")}`);
   };
   await sql(`INSERT INTO appview.account (did, handle, active, status, updated_at)
     VALUES ('${owner}', 'owner${members}.test', true, 'active', now())`);
@@ -776,7 +794,6 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     store: cardStores.public,
     facts: {
       readingNow: async () => NOW as ReadAt,
-      newestRevision: async () => null,
       narrowProfileVisibility: async () => true,
       recordProfileVisibility: lease.only((member: Did, level: ProfileVisibility, _readAt: ReadAt) =>
         ours(() => levels.facts.recordProfileVisibility(member, level)),
@@ -859,6 +876,10 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
         if (gate.away()) throw new TypeError("connection refused");
         const [collection, rkey] = [url.searchParams.get("collection") ?? "", url.searchParams.get("rkey") ?? ""];
         if (open.outgrown(`${collection}/${rkey}`)) return new Response(new Uint8Array(ATPROTO_RESPONSE_MAX_BYTES + 1));
+        if (url.pathname.endsWith("getLatestCommit")) {
+          const at = await open.repo.latestCommit(owner);
+          return Response.json({ ...at, cid: await recordCid({}) });
+        }
         const found = await open.read(collection, rkey);
         return found.ok
           ? Response.json({
@@ -2854,6 +2875,8 @@ test("the page job opens no card whose member's account stops being active while
   w.open.setDown(false);
   const path = `${PAGE_COLLECTION}/self`;
   w.open.put(path, { ...w.open.records.get(path), visibility: "public" });
+  // Tap saw another app write it, after the page was closed here.
+  await w.index();
   w.during("the picture's file", async () => w.setActive(false));
   await w.finish();
   expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(false);
@@ -3977,6 +4000,28 @@ describe("a deletion of a card that never was", () => {
     expect(JSON.stringify(await w.own())).not.toContain('"unfinished"');
   });
 
+  test("stays hidden when the server is at an earlier state than the index", async () => {
+    const w = await world(CARDS);
+    const cid = (await cidOf(w)) as string;
+    const later = new Map([...w.open.events()].map(([path, each]) => [path, { ...each, rev: "3n3pzzzzzzzzz" }]));
+    w.open.records.delete(`${CARD_COLLECTION}/${SECRET}`);
+    const page = w.open.records.get(`${PAGE_COLLECTION}/self`) as { cards: unknown[] };
+    w.open.put(`${PAGE_COLLECTION}/self`, { ...page, cards: page.cards.slice(1) });
+    await w.deliver(later);
+    await remove(w, [SECRET], cid);
+    for (let pass = 0; pass < 3; pass += 1) await w.finish();
+    expect(await w.everyone()).toEqual(onlyOther);
+    // An earlier state ends nothing, and its head is not moved.
+    expect((await rows(w)).map(([, , state]) => state)).toEqual(["settling"]);
+    // As if the server had come past that revision, which no write here reaches.
+    await w.index();
+    await sql(`UPDATE app.page_narrowing SET rev = (SELECT max(rev) FROM appview.record WHERE did = '${w.owner}')
+      WHERE did = '${w.owner}' AND rev = '3n3pzzzzzzzzz'`);
+    await settle(w);
+    expect(await w.everyone()).toEqual(onlyOther);
+    expect((await rows(w)).map(([, , state]) => state)).toEqual(["finished"]);
+  });
+
   test("is held while the server is away, and finished by the page job after it", async () => {
     const w = await world(CARDS);
     w.gate.setAway(true);
@@ -4810,6 +4855,130 @@ describe("when a process loses the page's lease and another takes it", () => {
     await settle(w);
     expect(await w.everyone()).toEqual(each.most);
     expect(await texts(w)).toContain(SECRET);
+  });
+
+  /** An opening whose commit to the repo is on its way, after the member gave it up. */
+  const lateOpening = async (w: World) => {
+    const stop = w.gate.stopAt("a write to the repo", 1);
+    const opening = openCard(w).catch(() => undefined);
+    await stop.reached;
+    await w.cutLock();
+    return async () => (stop.resume(), await opening);
+  };
+
+  test.each([
+    { name: "that was closed here before", begin: closedBy(closeCard) },
+    {
+      name: "another app put in the space",
+      begin: () =>
+        world([
+          { rkey: SECRET, text: SECRET, level: "only-me" },
+          { rkey: OTHER, text: OTHER },
+        ]),
+    },
+  ])("an opening still on its way never lands once a card $name was given to friends", async ({ begin }) => {
+    const w = await begin();
+    const land = await lateOpening(w);
+    expect((await setCard(w, "friends")).status).toBe(200);
+    await settle(w);
+    await land();
+    await w.index();
+    expect(await w.everyone()).toEqual(toFriends);
+    await settle(w);
+    expect(await w.everyone()).toEqual(toFriends);
+    expect(await unfinished(w)).toEqual([]);
+  });
+
+  test("while the repo cannot be written, a card with an opening on its way is not given to friends, and stays hidden", async () => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET, level: "only-me" },
+      { rkey: OTHER, text: OTHER },
+    ]);
+    const land = await lateOpening(w);
+    w.open.setDown(true);
+    expect((await setCard(w, "friends")).status).toBe(503);
+    w.open.setDown(false);
+    await land();
+    await w.index();
+    expect(await w.everyone()).toEqual(onlyOther);
+    expect((await setCard(w, "friends")).status).toBe(200);
+    await settle(w);
+    expect(await w.everyone()).toEqual(toFriends);
+  });
+
+  test("an opening still on its way never brings back a card deleted since", async () => {
+    const w = await closedBy(closeCard)();
+    const documents = [{ rkey: SECRET, cid: (await secretOf(w))?.cid, delete: true }];
+    const land = await lateOpening(w);
+    expect((await w.ask("/me/page/documents", "PATCH", { documents })).body.deleted).toHaveLength(1);
+    await settle(w);
+    await land();
+    await w.index();
+    expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(false);
+    expect(await w.everyone()).toEqual(onlyOther);
+  });
+
+  test("a card with an opening on its way is not said to be deleted while the repo cannot be written", async () => {
+    const w = await closedBy(closeCard)();
+    const documents = [{ rkey: SECRET, cid: (await secretOf(w))?.cid, delete: true }];
+    const land = await lateOpening(w);
+    w.open.setDown(true);
+    const { body } = await w.ask("/me/page/documents", "PATCH", { documents });
+    expect(body).toMatchObject({ deleted: [], undeleted: [{ rkey: SECRET, again: true }], stopped: "pds_unreachable" });
+    await w.finish();
+    w.open.setDown(false);
+    await land();
+    await w.index();
+    expect(await w.everyone()).toEqual(onlyOther);
+    await settle(w);
+    expect(await w.everyone()).toEqual(onlyOther);
+    expect(await texts(w)).toEqual([OTHER]);
+  });
+
+  test("an opening still on its way never brings back a picture deleted since", async () => {
+    const w = await closedBy(closeCard)();
+    const land = await lateOpening(w);
+    const gone = await w.ask(`/me/pictures/${BLOB.ref.$link}?records=pic`, "DELETE");
+    // Told so, and the page job has not looked yet.
+    expect(gone.status).toBe(204);
+    await land();
+    await w.index();
+    expect(await w.open.pictures()).toEqual([]);
+    expect(await w.pictures("visitor")).toBe(false);
+  });
+
+  test("a new card whose save got no answer never lands once the page job has looked", async () => {
+    const w = await world([{ rkey: OTHER, text: OTHER }]);
+    const stop = w.gate.stopAt("a write to the repo", 1);
+    const document = { rkey: "", cid: "", key: "3n3pfgfshrz2d", text: SECRET, audience: "public" };
+    const saving = w.ask("/me/page/documents", "PATCH", { documents: [document] }).catch(() => undefined);
+    await stop.reached;
+    await w.cutLock();
+    await settle(w);
+    stop.resume();
+    await saving;
+    await w.index();
+    expect(await w.everyone()).toEqual(onlyOther);
+  });
+
+  test("what was public before the last closing stays hidden once the card is open again", async () => {
+    const w = await world([
+      { rkey: SECRET, text: "old words" },
+      { rkey: OTHER, text: OTHER },
+    ]);
+    const old = w.open.events();
+    expect((await closeCard(w)).status).toBe(200);
+    for (let pass = 0; pass < 3; pass += 1) await w.finish();
+    const cid = (await secretOf(w))?.cid;
+    const documents = [{ rkey: SECRET, cid, audience: "public", text: "new words" }];
+    expect((await w.ask("/me/page/documents", "PATCH", { documents })).body.saved).toHaveLength(1);
+    expect((await openCard(w)).status).toBe(200);
+    // The index heard of nothing since.
+    await w.index(old);
+    expect(await w.seen("visitor")).toEqual([OTHER]);
+    await w.index();
+    expect(await w.seen("visitor")).toEqual(["new words", OTHER]);
+    expect(await unfinished(w)).toEqual([]);
   });
 
   /** An open stopped with its delete of the private copy sent, and the lock gone to a close. */
@@ -5677,6 +5846,39 @@ describe("when the member's page is not there", () => {
       expect(w.open.records.has(path)).toBe(false);
       expect(w.closed.records.has(path)).toBe(true);
     });
+  });
+
+  test("without a page or a profile what an unanswered save holds up says so, and choosing who sees the page ends it", async () => {
+    const NEAR = "near";
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER },
+      { rkey: NEAR, text: "for friends", level: "friends" },
+    ]);
+    const cids = new Map((await w.own()).cards.map((card) => [card.rkey, card.cid]));
+    w.open.setDown(true);
+    await save(w, [{ rkey: OTHER, cid: cids.get(OTHER), audience: "public", text: "never landed" }]);
+    w.open.setDown(false);
+    // Another app deletes both, and the head is where the save was sent to.
+    for (const path of [PAGE, `${PROFILE_COLLECTION}/self`]) w.open.records.delete(path);
+    await w.index();
+    const removed = await save(w, [{ rkey: OTHER, cid: cids.get(OTHER), delete: true }]);
+    expect(removed.body).toMatchObject({ deleted: [], stopped: "page_gone" });
+    const closed = await w.ask(`/me/page/cards/${NEAR}/visibility`, "PUT", {
+      cid: cids.get(NEAR),
+      visibility: "only-me",
+    });
+    expect([closed.status, closed.body.code]).toEqual([409, "page_gone"]);
+    await settle(w);
+    // No page or profile is made for it, and nobody else sees a card meanwhile.
+    for (const path of [PAGE, `${PROFILE_COLLECTION}/self`]) expect(w.open.records.has(path)).toBe(false);
+    expect((await w.everyone()).visitor).toEqual([]);
+    expect((await w.recorded()).some(([, , state]) => state === "moving")).toBe(true);
+    expect((await setPage(w, "public")).status).toBe(200);
+    await settle(w);
+    expect((await w.recorded()).filter(([, , state]) => state === "moving" || state === "settling")).toEqual([]);
+    expect(w.open.records.has(`${CARD_COLLECTION}/${OTHER}`)).toBe(false);
+    expect((await w.everyone()).visitor).toEqual([]);
   });
 
   test("the page job makes no page for a change to one that has gone, and leaves it to the member", async () => {

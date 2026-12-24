@@ -186,13 +186,16 @@ export function plugin({
     if (known === undefined) return { ok: false, reason: "unavailable" };
     const going = known.filter(holds).map(pictureFile);
     if (cid !== undefined && going.includes(cid)) return { ok: false, reason: "not_found" };
+    let named = cid;
     if (cid === undefined && going.length > 0) {
-      // Read as anyone else is shown it: with no avatar while that picture is being deleted.
+      // Read as anyone else is shown it: with no avatar while that picture is being deleted, and else the one named
+      // there. The server's own profile can name the deleted one before the index has heard of it.
       const page = await publicProfiles.read(owner);
       if (!page.ok) return { ok: false, reason: "unavailable" };
       if (page.profile.avatar === undefined) return { ok: false, reason: "not_found" };
+      named = page.profile.avatar;
     }
-    const file = await libraryImages.readAvatar(owner, cid);
+    const file = await libraryImages.readAvatar(owner, named);
     if (!file.ok) return file;
     // The changes first: deleting the account removes them, and its standing, read after, says why.
     const now = await deletions();

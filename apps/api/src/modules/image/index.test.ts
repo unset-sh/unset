@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { pictureRow } from "../../shared/documents/narrowing.ts";
 import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
@@ -544,6 +545,45 @@ describe("a library image", () => {
       [DID, undefined],
     ]);
     expect((await read(app, `/users/alice.example.com/avatar`)).status).toBe(422);
+  });
+
+  test("while_an_avatar_is_being_deleted_only_the_file_the_profile_names_is_read", async () => {
+    const [DELETED, NAMED] = ["bafkreideleted", "bafkreinamed"];
+    /** Whether anyone gets the avatar while the server still has `onServer` and the profile names NAMED. */
+    const avatar = async (onServer: string) => {
+      const app = internalApi(
+        testDeps({
+          narrowings: {
+            ...testDeps().narrowings,
+            of: async () => [
+              {
+                card: pictureRow(DELETED),
+                level: "only-me",
+                ownLevel: null,
+                withPage: false,
+                version: "1",
+                state: "conflict",
+                sourceCid: null,
+                rev: null,
+                deletes: true,
+              },
+            ],
+          },
+          publicProfiles: {
+            read: async () =>
+              ({ ok: true, profile: { did: DID, avatar: NAMED }, cards: [], visibility: "public" }) as never,
+          },
+          libraryImages: {
+            readAvatar: async (_did, cid) =>
+              cid === undefined || cid === onServer ? { ok: true, bytes: FILE } : { ok: false, reason: "not_found" },
+          },
+        }),
+      );
+      return (await read(app, `/users/${DID}/avatar`)).status;
+    };
+    // The index has not heard yet that the profile named the deleted one since.
+    expect(await avatar(DELETED)).toBe(404);
+    expect(await avatar(NAMED)).toBe(200);
   });
 
   test("an_account_unset_does_not_know_is_not_found_and_nothing_is_fetched", async () => {

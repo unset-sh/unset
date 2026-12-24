@@ -21,7 +21,6 @@ export const levelFacts = (levels: ReturnType<typeof createProfileLevels>): Auth
     await levels.record(did, visibility, readAt);
     if ((await levels.held(did))?.visibility !== visibility) throw new Error("profile level: a newer one is held");
   },
-  newestRevision: (did) => levels.newestRevision(did),
   narrowProfileVisibility: (did, visibility) => levels.narrow(did, visibility),
   forgetMember: (did) => levels.forgetMember(did),
 });
