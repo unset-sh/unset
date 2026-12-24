@@ -19,9 +19,13 @@ const begin = async () => {
 };
 /** The queued pages, and how many tries each has had. */
 const queued = () => sql("SELECT did || ':' || attempts FROM appview.page_change ORDER BY did");
-/** Seconds until the page's next try. */
+/** Seconds until the page's next try, to the nearest ten: some time passes between the try and this look. */
 const wait = async () =>
-  Number(await sql(`SELECT round(extract(epoch FROM due_at - now())) FROM appview.page_change WHERE did = '${DID}'`));
+  Number(
+    await sql(
+      `SELECT 10 * round(extract(epoch FROM due_at - now()) / 10) FROM appview.page_change WHERE did = '${DID}'`,
+    ),
+  );
 const makeDue = () => sql("UPDATE appview.page_change SET due_at = now()");
 
 beforeAll(async () => {
