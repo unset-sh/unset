@@ -18,7 +18,7 @@
   import * as NativeRadioGroup from "@unset-sh/ui/components/native-radio-group/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { LABELS } from "#lib/image-library/sensitive.ts";
-  import { PICTURES_PUBLIC } from "#lib/page-editor/pictures-public.ts";
+  import { picturesLeft } from "#lib/page-editor/pictures-public.ts";
   import { pageNotYet } from "#lib/page-editor/still-moving.ts";
   import { SEARCH_TEXT_LIMITS } from "#lib/profile/search-choices.ts";
   import type { Attachment } from "svelte/attachments";
@@ -134,7 +134,7 @@
               {:else}
                 Saved.
               {/if}
-              {#if form.picturesPublic}{PICTURES_PUBLIC}{/if}
+              {picturesLeft(form)}
             </p>{/if}
         </form>
       {:else if form && "error" in form && form.error}

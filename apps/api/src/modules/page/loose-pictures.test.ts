@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { LARGEST_PICTURE_BYTES } from "@unset-sh/server-kit";
 import type { CardRepo, ListedRecord } from "../../shared/documents/card-repo.ts";
 import type { DocumentWrite } from "../../shared/documents/page-commit.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import { hasLoosePictures, moveLoosePictures } from "./loose-pictures.ts";
+import { loosePictures, moveLoosePictures } from "./loose-pictures.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
@@ -70,17 +71,19 @@ function store({ images = [], cards = [] }: Held) {
   return { repo: repo as CardRepo, commits, records, put, meets };
 }
 
-type Bytes = Uint8Array | undefined;
+type Bytes = Uint8Array | "unfit" | undefined;
 const all: Bytes = new Uint8Array(4);
 async function move(
   open: Held,
   closed: Held,
   {
     read = () => all,
+    known = [],
     now = () => 0,
     meet,
   }: {
     readonly read?: (store: "public" | "private", rkey: string) => Bytes;
+    readonly known?: readonly string[];
     /** Left out, no time passes. */
     readonly now?: () => number;
     readonly meet?: (stores: Record<"repo" | "space", ReturnType<typeof store>>) => void;
@@ -92,12 +95,13 @@ async function move(
   const ended = await moveLoosePictures(
     { stores: { public: repo.repo, private: space.repo }, files, narrowings: { of: async () => [] } },
     DID,
+    known,
     now,
   );
   return { ended, repo: repo.commits, space: space.commits, kept: space.records };
 }
 const gone = (rkey: string): DocumentWrite => ({ op: "delete", collection: IMAGE, rkey });
-const DONE = { ended: "done", unproven: 0 } as const;
+const DONE = { ended: "done", unproven: 0, stays: 0, unfit: [], unread: [] } as const;
 const many = (count: number) => Array.from({ length: count }, (_, at) => `p${String(at).padStart(3, "0")}`);
 
 describe("moveLoosePictures", () => {
@@ -185,13 +189,21 @@ describe("moveLoosePictures", () => {
       const open = { images: [picture("a")], cards: [unknown(content)] };
       const { ended, repo } = await move(open, {});
       const stores = { public: store(open).repo };
-      return { ended, repo, told: await hasLoosePictures({ stores, narrowings: { of: async () => [] } }, DID) };
+      return { ended, repo, told: await loosePictures({ stores, narrowings: { of: async () => [] } }, DID) };
     };
-    const STAYS = { ended: { ended: "later" as const, unproven: 1 }, repo: [], told: true };
+    const STAYS = {
+      ended: { ended: "later" as const, unproven: 1, stays: 0, unfit: [], unread: [] },
+      repo: [],
+      told: { moves: true },
+    };
 
     test("shows the version of a picture it names, wherever it stands", async () => {
       const use = { image: { uri: uri("a"), cid: CID } };
-      expect(await beside({ hero: { deep: [use] } })).toEqual({ ended: DONE, repo: [], told: false });
+      expect(await beside({ hero: { deep: [use] } })).toEqual({
+        ended: DONE,
+        repo: [],
+        told: { moves: false },
+      });
     });
 
     test.each([
@@ -210,15 +222,59 @@ describe("moveLoosePictures", () => {
         expect(await beside({ text: `See at://${other}/${IMAGE}/a` })).toEqual({
           ended: DONE,
           repo: [[gone("a")]],
-          told: true,
+          told: { moves: true },
         });
     });
   });
 
-  test("leaves a record that is no picture anybody can keep, and says so", async () => {
-    const broken = { rkey: "a", cid: CID, value: { $type: IMAGE, image: blob } };
-    expect(await move({ images: [broken] }, {})).toMatchObject({ ended: { ended: "later", unproven: 1 }, repo: [] });
-    expect(await move({ images: [broken], cards: [card("open", "a")] }, {})).toMatchObject({ ended: DONE, repo: [] });
+  test("leaves one whose file turns out unfit, in either store's list, moves the others, and knows it from then on", async () => {
+    const images = [picture("a", OTHER_FILE), picture("b")];
+    const told = (unfit: readonly string[], unread: readonly string[] = []) =>
+      loosePictures({ stores: { public: store({ images }).repo }, narrowings: { of: async () => [] } }, DID, {
+        unfit,
+        unread,
+      });
+    const read = (at: string, rkey: string) => (rkey !== "a" ? all : at === "public" ? "unfit" : undefined);
+    const ended = { ended: "later", unproven: 0, stays: 1, unfit: [OTHER_FILE], unread: [] };
+    expect(await move({ images }, {}, { read })).toMatchObject({ ended, repo: [[gone("b")]] });
+    // The space has a record of it, whose file no more is one.
+    expect(await move({ images }, { images }, { read })).toMatchObject({ ended, repo: [[gone("b")]] });
+    expect(await told([])).toEqual({ moves: true });
+    expect(await told([OTHER_FILE])).toEqual({ moves: true, stays: "listed" });
+    expect(await told([OTHER_FILE, FILE])).toEqual({ moves: false, stays: "listed" });
+    // Not read by the last try, it is still what was last seen of it, and is tried again.
+    expect(await told([OTHER_FILE, FILE], [FILE])).toEqual({ moves: false, stays: "listed", retried: true });
+    expect(await told([OTHER_FILE], ["bafygone"])).toEqual({ moves: true, stays: "listed" });
+  });
+
+  test("reads one that was unfit again at each try, and keeps it once its server gives the right file", async () => {
+    const images = [picture("a")];
+    expect(await move({ images }, {}, { known: [FILE] })).toMatchObject({ ended: DONE, repo: [[gone("a")]] });
+    // Not read this time, it stays among them; one that is no longer here does not.
+    const away = await move({ images }, {}, { known: [FILE, OTHER_FILE], read: () => undefined });
+    expect(away.ended).toEqual({ ended: "later", unproven: 1, stays: 0, unfit: [FILE], unread: [FILE] });
+  });
+
+  test("leaves a picture unset cannot keep, moves the others, and tells the two apart", async () => {
+    const { value } = picture("a") as { value: Record<string, unknown> };
+    const large = { ...value, image: { ...blob, size: LARGEST_PICTURE_BYTES + 1 } };
+    for (const kept of [large, { $type: IMAGE, image: blob }]) {
+      const stays = { rkey: "a", cid: CID, value: kept };
+      const told = (images: readonly ListedRecord[], cards: readonly ListedRecord[] = [], unfit: string[] = []) =>
+        loosePictures({ stores: { public: store({ images, cards }).repo }, narrowings: { of: async () => [] } }, DID, {
+          unfit,
+          unread: [],
+        });
+      const ended = { ended: "later", unproven: 0, stays: 1 };
+      expect(await move({ images: [stays] }, {})).toMatchObject({ ended, repo: [], space: [] });
+      expect(await move({ images: [stays, picture("b")] }, {})).toMatchObject({ ended, repo: [[gone("b")]] });
+      expect(await told([stays])).toEqual({ moves: false, stays: "unlisted" });
+      expect(await told([stays, picture("b")])).toEqual({ moves: true, stays: "unlisted" });
+      expect(await told([stays, picture("b")], [], [FILE])).toEqual({ moves: false, stays: "both" });
+      const shown = [card("open", "a")];
+      expect(await move({ images: [stays], cards: shown }, {})).toMatchObject({ ended: DONE, repo: [] });
+      expect(await told([stays], shown)).toEqual({ moves: false });
+    }
   });
 
   test("deletes nothing while a public card cannot be read", async () => {

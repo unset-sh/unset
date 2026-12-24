@@ -65,6 +65,21 @@ test("a page closed while a picture of it is still public says so", () => {
   );
 });
 
+test("a page closed while a picture of another app stays public says that it stays", () => {
+  const { container } = draw({
+    saved: "only-me",
+    unmoved: 0,
+    finishing: false,
+    late: false,
+    undecided: 0,
+    picturesPublic: false,
+    picturesStay: "listed",
+  });
+  expect(container.querySelector("#result")).toHaveTextContent(
+    /^Saved\. Some pictures that another app added to your account stay public\./,
+  );
+});
+
 const MOVING =
   "unset is still moving your cards, and others may see them until then. If a card needs a choice from you, the editor asks you.";
 

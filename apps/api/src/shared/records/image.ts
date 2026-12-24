@@ -2,6 +2,7 @@
 // The lexicon cannot say that a window fits the image and keeps its aspect; acceptedCrop (shared with web through
 // @unset-sh/lexicons/crop) does, and readers show the full frame for a failing window.
 import { blobCid, bytesMatchCid, fromJson, sh } from "@unset-sh/lexicons";
+import { LARGEST_PICTURE_BYTES } from "@unset-sh/server-kit";
 
 const defs = sh.unset.embed.defs;
 const image = sh.unset.embed.image;
@@ -63,9 +64,6 @@ export function newImageRecord(
   return parseImageRecord(record).ok ? record : undefined;
 }
 
-/** The lexicon's largest file (sh.unset.embed.image `image.maxSize`). */
-export const MAX_FILE_BYTES = 1_500_000;
-
 /** A WebP file starts `RIFF`, four length bytes, `WEBP` (RFC 9649 section 2.4). */
 export const isWebp = (bytes: Uint8Array) =>
   bytes.length >= 12 &&
@@ -73,7 +71,7 @@ export const isWebp = (bytes: Uint8Array) =>
   new TextDecoder().decode(bytes.subarray(8, 12)) === "WEBP";
 
 export async function isRecordFile(record: sh.unset.embed.image.Main, bytes: Uint8Array): Promise<boolean> {
-  if (bytes.length > MAX_FILE_BYTES || !isWebp(bytes)) return false;
+  if (bytes.length > LARGEST_PICTURE_BYTES || !isWebp(bytes)) return false;
   return bytesMatchCid(blobCid(record.image), bytes);
 }
 

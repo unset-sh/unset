@@ -6,10 +6,11 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { JoseKey } from "@atproto/jwk-jose";
-import { Secret } from "@unset-sh/server-kit";
+import { BodyTooLargeError, Secret } from "@unset-sh/server-kit";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../../shared/log/index.ts";
 import { NetGuardError } from "../../egress/index.ts";
+import { KEY_COPY_READ } from "../../egress/library-fetch.ts";
 import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
 import { createOAuthClient, type SavedSession, type SavedState } from "./oauth-client.ts";
 import { restoreOutcome } from "../pds/pds-errors.ts";
@@ -536,6 +537,32 @@ describe("restore", () => {
     expect(flow.tokenBodies.at(-1)?.get("refresh_token")).toBe("rt");
     expect(flow.sessions.get(DID)?.dpopJwk).toEqual(flow.saved.dpopJwk);
     expect(Date.parse(flow.sessions.get(DID)?.tokenSet.expires_at ?? "")).toBeGreaterThan(Date.now());
+  });
+
+  test("a_restored_session_reads_a_member_s_file_up_to_the_largest_picture_and_anything_else_up_to_1_MiB", async () => {
+    const world: World = {};
+    const flow = await setup(world);
+    await flow.signIn(await flow.started());
+    const session = await flow.client.restore(DID);
+    const read = async (path: string, bytes: number, { status = 200, headers = {} } = {}) => {
+      world.server = () => new Response(new Uint8Array(bytes), { status });
+      return session.fetchHandler(`/xrpc/com.atproto.${path}`, { method: "GET", headers }).then(
+        async (answer) => (await answer.arrayBuffer()).byteLength,
+        // The library wraps what its fetch threw.
+        (error: Error) => error.cause,
+      );
+    };
+    const tooLarge = expect.any(BodyTooLargeError) as unknown;
+    const [MiB, most] = [1024 * 1024, 1_500_000 + 16 * 1024];
+    const FILE = "space.getBlob?space=s&repo=r&cid=c";
+    expect(await read(FILE, most)).toBe(most);
+    expect(await read(FILE, most + 1)).toEqual(tooLarge);
+    // What stands in place of the file is JSON the client reads.
+    expect(await read(FILE, MiB + 1, { status: 400 })).toEqual(tooLarge);
+    // The key copy's read is as it was.
+    expect(await read(FILE, MiB + 1, { headers: { [KEY_COPY_READ]: "1" } })).toEqual(tooLarge);
+    for (const other of ["space.getRecord", "space.listRecords", "repo.getRecord", "space.getBlob/more"])
+      expect(await read(other, MiB + 1)).toEqual(tooLarge);
   });
 
   test("restore_reads_a_session_stored_by_jwk_jose_0_2_4", async () => {

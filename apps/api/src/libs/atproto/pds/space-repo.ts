@@ -360,39 +360,40 @@ export function createPrivatePages(pdsCall: PdsCall) {
  * version `cid`, then its file (com.atproto.space.getBlob), answered only when it is the WebP the record names, with
  * Exif and XMP stripped as public-image.ts does. `not_found` only when the PDS says so: one it, or the member's ended
  * sign-in, keeps from being read now is `unavailable`. The caller decides first whether the viewer may see it, and checks it
- * for anyone but the owner (wiring/images.ts).
+ * for anyone but the owner (wiring/images.ts). `readWithin`: in
+ * `ms` at most.
  */
 export function createPrivateImages(pdsCall: PdsCall) {
-  return {
-    read: async (
-      did: Did,
-      rkey: string,
-      cid: string,
-    ): Promise<
-      | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels: { width: number; height: number } }
-      | { readonly ok: false; readonly reason: "not_found" | "unavailable" }
-    > => {
-      const result = await pdsCall(
-        context(),
-        did,
-        async (_agent, client) => {
-          const space = await findSpace(client, did);
-          if (space === undefined) return null;
-          const record = await recordIn(client, space, { collection: IMAGE_COLLECTION, rkey });
-          if (record === null || record.cid !== cid) return null;
-          const parsed = parseImageRecord(record.value);
-          if (!parsed.ok) return null;
-          const bytes = await readFile(client, space, blobCid(parsed.record.image));
-          if (bytes === null || !(await isRecordFile(parsed.record, bytes))) return null;
-          const stripped = stripMetadata(bytes);
-          return stripped.ok ? { bytes: stripped.bytes, pixels: parsed.record.aspectRatio } : null;
-        },
-        { idempotent: true },
-      );
-      if (result.kind !== "ok") return { ok: false, reason: "unavailable" };
-      return result.value === null ? { ok: false, reason: "not_found" } : { ok: true, ...result.value };
-    },
+  const readWithin = async (
+    ms: number | undefined,
+    did: Did,
+    rkey: string,
+    cid: string,
+  ): Promise<
+    | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels: { width: number; height: number } }
+    | { readonly ok: false; readonly reason: "not_found" | "unavailable" }
+  > => {
+    const result = await pdsCall(
+      context(ms),
+      did,
+      async (_agent, client) => {
+        const space = await findSpace(client, did);
+        if (space === undefined) return null;
+        const record = await recordIn(client, space, { collection: IMAGE_COLLECTION, rkey });
+        if (record === null || record.cid !== cid) return null;
+        const parsed = parseImageRecord(record.value);
+        if (!parsed.ok) return null;
+        const bytes = await readFile(client, space, blobCid(parsed.record.image));
+        if (bytes === null || !(await isRecordFile(parsed.record, bytes))) return null;
+        const stripped = stripMetadata(bytes);
+        return stripped.ok ? { bytes: stripped.bytes, pixels: parsed.record.aspectRatio } : null;
+      },
+      { idempotent: true },
+    );
+    if (result.kind !== "ok") return { ok: false, reason: "unavailable" };
+    return result.value === null ? { ok: false, reason: "not_found" } : { ok: true, ...result.value };
   };
+  return { readWithin, read: (did: Did, rkey: string, cid: string) => readWithin(undefined, did, rkey, cid) };
 }
 
 /** Finds the member's personal space or makes it, before anything is written to it. */
