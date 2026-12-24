@@ -1,7 +1,7 @@
 // A member's PDS is put back to an earlier state, with what they had closed or deleted, and goes on from there. What
 // others are shown then, over the real index and changes in Postgres; the PDS is in memory. Fails, never skips, without
 // PGHOST and PGUSER.
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { recordCid } from "@unset-sh/lexicons";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
@@ -22,7 +22,7 @@ import { personOf } from "../modules/search/people.ts";
 import { type CardMoves, setCardVisibility } from "../modules/page/card-visibility.ts";
 import { tryPage } from "../modules/page/page-job.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
-import { holdPicture } from "../modules/page/picture-deletion.ts";
+import { holdPicture, tryPicture } from "../modules/page/picture-deletion.ts";
 import { BEHIND, pictureRow } from "../shared/documents/narrowing.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { PAGE_COLLECTION, type Visibility } from "../shared/documents/visibility.ts";
@@ -42,6 +42,7 @@ const ASKS = {
   "the cards": (url: string) => url.includes("repo.listRecords") && url.includes(CARD_COLLECTION),
   "one card": (url: string) => url.includes("repo.getRecord") && url.includes(KEY),
   "the head": (url: string) => url.includes("sync.getLatestCommit"),
+  "a commit": (url: string) => url.includes("repo.applyWrites"),
 };
 
 let postgres: TestPostgres;
@@ -249,6 +250,7 @@ async function member() {
   return {
     did,
     cards,
+    moves,
     raw,
     fails,
     rev,
@@ -1050,6 +1052,90 @@ test.each(["the repo as it is", "a repo that was put back"])(
     expect(await alice.avatars()).toEqual([FILE, FILE, FILE, FILE]);
   },
 );
+
+/** What moves the head of a repo that has no page by committing its profile as it is; `ends`: once that was done. */
+const PROFILE_AS_IS = {
+  "closing the page": {
+    asks: async (alice: Member) => {
+      alice.fails.add("a commit");
+      const set = await alice.inTurn(() => alice.cards.pages.set(alice.did, "only-me", () => Promise.resolve(true)));
+      expect(set.ok).toBe(false);
+      await alice.elsewhere({ op: "delete", collection: PAGE_COLLECTION, rkey: "self" });
+    },
+    tries: (alice: Member) => alice.pass(),
+    ends: async (alice: Member) => (await alice.row(""))?.state === "conflict",
+  },
+  "closing a card": {
+    asks: async (alice: Member) => {
+      expect(await alice.chooses("friends")).toMatchObject({ ok: true });
+      await alice.elsewhere({ op: "delete", collection: PAGE_COLLECTION, rkey: "self" });
+    },
+    tries: (alice: Member) => alice.chooses("only-me"),
+    ends: async (alice: Member) => (await alice.chooses("only-me")).ok,
+  },
+  "deleting a picture": {
+    asks: async (alice: Member) => {
+      await alice.elsewhere({ op: "delete", collection: PAGE_COLLECTION, rkey: "self" });
+      const { did, moves, cards } = alice;
+      const { dropAvatar } = cards;
+      alice.fails.add("a commit");
+      const tried = await alice.inTurn(async () => {
+        const { row } = await holdPicture(cards.narrowings, did, KEPT_FILE, [KEPT]);
+        return tryPicture({ ...moves, dropAvatar }, did, row, "member");
+      });
+      expect(tried).toEqual({ again: true, reason: "pds_unreachable" });
+    },
+    tries: (alice: Member) => alice.pass(),
+    ends: async (alice: Member) => (await alice.row(pictureRow(KEPT_FILE)))?.state === "finished",
+  },
+} as const;
+
+describe.each(Object.keys(PROFILE_AS_IS) as (keyof typeof PROFILE_AS_IS)[])("%s of a member without one", (how) => {
+  const { asks, tries, ends } = PROFILE_AS_IS[how];
+  const storedProfile = async (alice: Member) => {
+    const listed = await alice.raw.listRecords(alice.did, PROFILE_COLLECTION);
+    if (!listed.ok) throw new Error(listed.failure);
+    return listed.records[0]?.value;
+  };
+
+  test("leaves out a deleted avatar that was put back", async () => {
+    const { alice, back } = await withoutAvatar();
+    back();
+    await goesOn(alice);
+    await alice.compared();
+    await postgres.sql(database, `DELETE FROM appview.left_repo WHERE did = '${alice.did}'`);
+    await asks(alice);
+    expect(JSON.stringify(await storedProfile(alice))).toContain(FILE);
+    await tries(alice);
+    await alice.reported(PROFILE_COLLECTION, "self");
+    expect(await storedProfile(alice)).toEqual({ $type: PROFILE_COLLECTION, createdAt: NOW, displayName: "Alice" });
+    expect(await ends(alice)).toBe(true);
+  });
+
+  test("waits, and writes nothing, until it can be told whether the avatar was deleted", async () => {
+    const { alice, back } = await withoutAvatar();
+    back();
+    await goesOn(alice);
+    await asks(alice);
+    const before = await alice.rev();
+    await tries(alice);
+    expect([await alice.rev(), await ends(alice)]).toEqual([before, false]);
+    await alice.reported(PROFILE_COLLECTION, "self", false);
+    await tries(alice);
+    expect(JSON.stringify(await storedProfile(alice))).not.toContain(FILE);
+    expect(await ends(alice)).toBe(true);
+  });
+
+  test("keeps the avatar the member chose again", async () => {
+    const { alice, edits } = await withoutAvatar();
+    await goesOn(alice);
+    expect(await edits({ avatar: FILE })).toMatchObject({ ok: true });
+    await asks(alice);
+    await tries(alice);
+    expect(JSON.stringify(await storedProfile(alice))).toContain(FILE);
+    expect(await ends(alice)).toBe(true);
+  });
+});
 
 test("a save right after the avatar was chosen again waits until the index has it", async () => {
   const { alice } = await withoutAvatar();

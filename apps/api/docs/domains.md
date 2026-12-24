@@ -285,6 +285,9 @@ and our own saves all ask it:
   bring it back. Choosing the same picture again commits the profile although nothing in it changed, since a server
   makes no commit of a record it is given unchanged. A save that comes before the index has heard of that choice is
   answered `pds_unreachable`.
+- Closing a page or a card, or deleting a picture, commits the profile as it is when the member has no page
+  (`repo-head.ts`). That would count as seen being written, so such a commit leaves out an avatar that was deleted
+  (`leavingOutGoneAvatar`). While nobody can tell whether it was, nothing is written and the change waits.
 - What is asked is written in one step. A process that stops in the middle leaves nothing another one would carry out.
 
 What this does not do:
@@ -303,7 +306,9 @@ What this does not do:
   member sees that too, and choosing it once more shows it.
 - A card in a space that names an earlier version of a deleted picture's record, from before another app changed that
   record, is not known to mean it.
-- If another app writes a restored page, card or profile again, that is a new public version like any other.
+- If another app writes a restored page, card or profile again, that is a new public version like any other, with the
+  avatar and the pictures it names.
+- The member's own page still shows them a deleted picture in a card that was put back. Nobody else is shown it.
 
 #### More about unfinished changes
 
