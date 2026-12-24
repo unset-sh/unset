@@ -65,6 +65,8 @@ under a policy built from that list that also gives the editing role (`admin`) i
   who asks to join is told to try again while the host does not say how the community lets people in, so its questions
   are never skipped. The host says it only to those who may read the meta space, so nobody asks through unset to join a
   community that keeps its meta space to members. The request form at `/communities/<handle>/join` shows the rules and asks the questions; the
+  request names the community and the questions that page showed: if the handle leads to another community by then, or the
+  form asks other questions, nothing is sent and the answers stay on the page. The
   answers go in `requestJoin`'s `message`, each question on its line with the answer below, which the host keeps
   private to the asker and those who admit, and admins see it beside each request. AG's own `org.atgrp.rule` sits in
   the members space, which people asking to join cannot read, so it is not used for this.

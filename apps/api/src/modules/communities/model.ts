@@ -235,10 +235,16 @@ export const JoinFormBody = closed({
   questions: t.Array(t.String({ maxLength: 1200 }), { maxItems: 20 }),
 });
 
-/** Answers to the join form's questions, in order, sent with a request to join. */
-export const JoinBody = t.Optional(closed({ answers: t.Array(t.String({ maxLength: 2500 }), { maxItems: 5 }) }));
+/** The join form's questions as the caller was shown them, and an answer to each in order, sent with a request to join. */
+export const JoinBody = t.Optional(
+  closed({
+    questions: t.Array(t.String({ maxLength: 1200 }), { maxItems: 5 }),
+    answers: t.Array(t.String({ maxLength: 2500 }), { maxItems: 5 }),
+  }),
+);
 
 export const JoinRefused = {
   ...StandingRefused,
   400: Problem(400, ["invalid_request", "answers_needed", "content_refused"]),
+  409: Problem(409, ["join_closed", "last_admin", "questions_changed"]),
 } as const;

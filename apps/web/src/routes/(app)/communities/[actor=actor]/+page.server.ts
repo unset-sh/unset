@@ -8,6 +8,7 @@ import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import type { Accounts } from "#lib/server/backend/accounts.ts";
 import { services } from "#lib/server/compose.ts";
 import { only } from "#lib/server/only.ts";
+import { openedCommunity } from "#lib/server/opened-community.ts";
 import { savePage, type SaveCodes } from "#lib/server/page-save.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
@@ -105,36 +106,24 @@ const tabOf = (url: URL, shown: readonly CommunityTab[]): Tab => {
 };
 
 /** Joins the community, leaves it, or withdraws the ask; the page then shows where the member stands. */
-async function change({ params, locals, cookies }: Parameters<Actions[string]>[0], to: "join" | "leave" | "withdraw") {
+async function change(
+  { params, locals, cookies, url }: Parameters<Actions[string]>[0],
+  to: "join" | "leave" | "withdraw",
+) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
+  const opened = await openedCommunity({ params, locals, url });
+  if (!opened.ok) return fail(ERROR_CODES[opened.code].status, { error: messageOf(opened.code) });
   const accounts = services().accounts;
   const done =
     to === "join"
-      ? await accounts.communityStanding(member.token, params.actor, "join", locals.deadline)
-      : await accounts.leaveCommunity(member.token, params.actor, locals.deadline);
+      ? await accounts.communityStanding(member.token, opened.did, "join", locals.deadline)
+      : await accounts.leaveCommunity(member.token, opened.did, locals.deadline);
   if (!done.ok) {
     const code = refusalCode(done, cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code) });
   }
   return { changed: to };
-}
-
-/**
- * The community the page was opened for, which its form's address names, while its handle still leads there: a handle
- * can move to another community meanwhile.
- */
-async function openedCommunity({
-  params,
-  locals,
-  url,
-}: Pick<Parameters<Actions[string]>[0], "params" | "locals" | "url">) {
-  const now = await services().accounts.community(params.actor, locals.deadline);
-  if (!now.ok) return now;
-  const { did } = now.community;
-  return did === url.searchParams.get("community")
-    ? ({ ok: true, did } as const)
-    : ({ ok: false, code: "community.moved" } as const);
 }
 
 /** Lets in, or turns down, someone who asked to join; the API refuses anyone whose roles do not admit people. */

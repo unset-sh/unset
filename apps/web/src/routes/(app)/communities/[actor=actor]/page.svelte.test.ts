@@ -339,7 +339,9 @@ test("the invite link is the page's own address, whatever the visit carried, and
   );
   expect(container.querySelector('[value$="/join"], [action$="/join"], [href$="/join"]')).toBeNull();
   expect(
-    container.querySelector('form[action="/communities/riders.c.unset.test?tab=members&/leave"]'),
+    container.querySelector(
+      `form[action="/communities/riders.c.unset.test?tab=members&community=${GROUP.did}&/leave"]`,
+    ),
   ).toBeInTheDocument();
 });
 

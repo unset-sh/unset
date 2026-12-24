@@ -127,6 +127,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "community.not_an_editor": "Only this community's admins can change its pages.",
   "community.settings_forbidden": "Only this community's admins can change its settings.",
   "community.answers_needed": "Answer each question, in up to 250 characters, then send your request.",
+  "community.questions_changed":
+    "This community changed its questions, so your request was not sent. Answer them as they are now, then send it.",
   "community.join_form_invalid":
     "Keep to 10 rules and 5 questions: a rule's title up to 64 characters and its text up to 500, a question up to 120.",
   "community.request_gone": "That request is no longer waiting, or only this community's admins can answer it.",

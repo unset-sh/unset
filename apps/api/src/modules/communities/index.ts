@@ -24,7 +24,14 @@ import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
 import { NoBody } from "../../shared/http/schema.ts";
 import { activityEntries, activityPage } from "./activity.ts";
 import { checkFounding } from "./founding.ts";
-import { checkAnswers, JOIN_FORM_COLLECTION, JOIN_FORM_KEY, joinFormRecord, joinMessage } from "./join-form.ts";
+import {
+  checkAnswers,
+  JOIN_FORM_COLLECTION,
+  JOIN_FORM_KEY,
+  joinFormRecord,
+  joinMessage,
+  sameQuestions,
+} from "./join-form.ts";
 import type { TrustPort } from "../account/trust/contracts.ts";
 import type { CommunityNotices } from "./notices.ts";
 import type { TabName } from "./tabs.ts";
@@ -678,13 +685,15 @@ export function plugin({
           ...memberRefusals,
           200: StandingBody,
           400: JoinRefused[400],
+          409: JoinRefused[409],
         },
         detail: {
           summary: "Join a community",
           description:
             "Asks to join the community `actor` names (org.atgrp.requestJoin as the caller). An open community lets " +
             "them in at once; one that approves members leaves their request waiting, with `answers` to its join " +
-            "form's questions in order (`answers_needed` until each has one of up to 250 characters). `join_closed` " +
+            "form's questions in order (`answers_needed` until each has one of up to 250 characters). `questions` are " +
+            "those the caller was shown: `questions_changed` when the form asks others by now. `join_closed` " +
             "for one that takes members only by invitation, `host_unreachable` also while the host does not say which it is. " +
             "Asking again changes nothing. Answers where they stand afterwards.",
           tags: ["communities"],
@@ -707,6 +716,8 @@ export function plugin({
         if (before.value.joinPolicy === "approval" && joinForms !== undefined) {
           const form = await joinForms.read(group.did);
           if (!form.ok) return refuseMember(status, form.failure);
+          if (body?.questions !== undefined && !sameQuestions(form.value.questions, body.questions))
+            return status(409, problem(409, "questions_changed"));
           const answers = checkAnswers(form.value.questions, body?.answers);
           if (!answers.ok) return status(400, problem(400, "answers_needed"));
           given = answers.answers;

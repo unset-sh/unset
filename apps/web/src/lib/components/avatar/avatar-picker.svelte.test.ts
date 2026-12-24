@@ -49,7 +49,7 @@ async function pick(): Promise<HTMLElement> {
 
 test.each([
   ["the member's", undefined],
-  ["a community's", { handle: "riders.c.unset.test", name: "Riders" }],
+  ["a community's", { did: "did:plc:cccccccccccccccccccccccc", handle: "riders.c.unset.test", name: "Riders" }],
 ])(
   "%s picture is saved over the version it was chosen on, and over a newer one only once that was shown",
   async (_, community) => {
