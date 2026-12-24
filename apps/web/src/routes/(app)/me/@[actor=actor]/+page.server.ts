@@ -25,10 +25,11 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
   const member = memberOf(locals);
   const asPublic = url.searchParams.get("view") === "public";
   // None of these needs another's answer; only the owner check and the redirect need the profile.
+  // A preview shows what others read, so it never asks for the owner's own cards.
   const [read, page, own, look, { sensitivePictures }] = await Promise.all([
     services().accounts.profile(member.token, locals.deadline),
     services().accounts.visibility(member.token, locals.deadline),
-    services().accounts.ownCards(member.token, locals.deadline),
+    asPublic ? null : services().accounts.ownCards(member.token, locals.deadline),
     services().accounts.style(member.token, locals.deadline),
     viewerChoicesOf(member, locals.deadline),
   ]);
@@ -52,7 +53,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
   if (url.pathname !== path) redirect(303, `${path}${url.search}`);
   // Null when it could not be read: the editor says so, and never takes the page for a public one.
   const pageLevel = page.ok ? page.visibility : null;
-  if (asPublic) {
+  if (own === null) {
     // "Preview as": the API works out what that audience reads, by the rule it publishes with; a signed-out visitor
     // (the default) is the public read itself, never the owner's own.
     const wanted = url.searchParams.get("as");
