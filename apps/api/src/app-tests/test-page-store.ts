@@ -1,5 +1,5 @@
-// A member's repo or space in memory, for tests of a page's saves and of its copies: it can refuse a write, or do it and
-// lose the answer.
+// A member's repo or space in memory, for tests of a page's saves and of its copies: it can refuse a write, do it and
+// lose the answer, or fail to give the page.
 import type { CardRepo } from "../shared/documents/card-repo.ts";
 import type { DocumentWrite } from "../shared/documents/page-commit.ts";
 
@@ -18,13 +18,17 @@ export function pageStore(
   /** Each write of a card gives it another version. */
   const versions = new Map<string, number>();
   const cidOf = (rkey: string) => (versions.has(rkey) ? `c${versions.get(rkey)}` : "c");
-  const controls = { failWrites: false, loseAnswers: false, rev: "rev", onHead: () => {} };
+  const controls = { failWrites: false, loseAnswers: false, unreadPages: 0, rev: "rev", onHead: () => {} };
   const repo: CardRepo = {
     latestCommit: () => {
       controls.onHead();
       return Promise.resolve({ ok: true, cid: controls.rev });
     },
-    loadPage: () => Promise.resolve({ ok: true, value: currentPage }),
+    loadPage: () => {
+      if (controls.unreadPages === 0) return Promise.resolve({ ok: true, value: currentPage });
+      controls.unreadPages -= 1;
+      return Promise.resolve({ ok: false, failure: "pds_unreachable" });
+    },
     loadCard: (_did, rkey) =>
       Promise.resolve(
         cards.has(rkey) ? { ok: true, value: cards.get(rkey), cid: cidOf(rkey) } : { ok: false, failure: "not_found" },
