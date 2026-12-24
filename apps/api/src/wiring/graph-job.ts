@@ -142,7 +142,7 @@ export function wireGraphJob(
       failed: warnOnFailure(log, "graph.requeue_failed", async (each, place) => {
         if (await graphDue.failed(each, place)) await hosts.told(each.did);
       }),
-      answered: warnOnFailure(log, "graph.requeue_failed", hosts.answered),
+      answered: (each) => hosts.answered(each).catch(warnOf(log, "graph.requeue_failed")),
       authorized: async (did) => {
         if ((await eligibility(did)) !== "signed_in") return false;
         // Known before the grant is used, so that one for a server they have left ends instead of writing there

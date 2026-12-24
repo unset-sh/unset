@@ -31,7 +31,7 @@ export type GraphVisitPorts<Visit> = {
   readonly authorized: (did: Did) => Promise<boolean>;
   /** Writes nothing more once `signal` aborts. */
   readonly reconcile: (did: Did, place: string | undefined, signal: AbortSignal) => Promise<Found>;
-  /** The member's host did what was asked of it, after visits that failed. */
+  /** The member's host did what was asked of it, after visits that failed. Never rejects: this visit did not fail. */
   readonly answered?: (did: Did) => Promise<void>;
   readonly report: (ok: boolean, tries: number) => void;
 };
@@ -53,9 +53,7 @@ export const visitMember =
     const look = async (): Promise<Found> => {
       if (!(await ports.authorized(did))) return { ok: true, value: "" };
       const found = await ports.reconcile(did, visit.place, signal);
-      // The port logs its own failure; the others then wait as long as they would have.
-      // ast-grep-ignore: no-silent-catch
-      if (found.ok && tries > 1) await ports.answered?.(did).catch(() => undefined);
+      if (found.ok && tries > 1) await ports.answered?.(did);
       return found;
     };
     const { ok, value, place, againMs } = await look().catch((): Found => ({ ok: false, ...kept }));
