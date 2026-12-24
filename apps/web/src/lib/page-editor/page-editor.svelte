@@ -62,6 +62,7 @@
   );
   const dialogs = new EditorDialogs(board);
   const drag = new BoardDrag(board);
+  const left = $derived(board.picturesLeft(data));
   /** From the notice, whose button goes with it: the next card takes the focus. */
   async function deleteAgain(draft: Draft) {
     const next = board.remove(draft);
@@ -127,10 +128,13 @@
       <UnfinishedNotice
         drafts={board.documents}
         versions={data.versions ?? []}
-        picturesPublic={data.picturesPublic === true}
+        picturesPublic={left.picturesPublic === true}
+        picturesStay={left.picturesStay}
+        picturesRetried={left.picturesRetried === true}
         owner={target.owner}
         {member}
         announce={board.announce}
+        onleft={board.keepPicturesLeft}
         ondelete={deleteAgain}
       />
     {/if}

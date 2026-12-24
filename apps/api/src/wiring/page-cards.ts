@@ -20,7 +20,7 @@ import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { createLevelTurns, type LevelTimes } from "../modules/page/level-turns.ts";
 import { publishPage, withdrawAudience } from "../modules/page/audience-copies.ts";
 import { recordedCopies } from "../modules/page/copies.ts";
-import { hasLoosePictures, moveLoosePictures } from "../modules/page/loose-pictures.ts";
+import { loosePictures, moveLoosePictures } from "../modules/page/loose-pictures.ts";
 import { createProfileVisibility } from "../modules/profile/operations.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import type { PictureDeletion } from "../modules/page/picture-deletion.ts";
@@ -164,12 +164,14 @@ export function wirePageCards(
       if (!published) log.warn("page.audience_unpublished");
       return published && pageLease.held();
     },
-    moveLoose: async (did) => {
-      const { ended, unproven } = await moveLoosePictures({ stores: pageCards, files, narrowings }, did);
+    moveLoose: async (did, known) => {
+      const moved = await moveLoosePictures({ stores: pageCards, files, narrowings }, did, known);
+      const { ended, unproven, stays, unfit, unread } = moved;
       if (unproven > 0) log.warn("page.pictures_public", { reason: ended, count: unproven });
-      return pageLease.held() ? ended : "later";
+      if (stays > 0) log.warn("page.pictures_public", { reason: "stays", count: stays });
+      return { ended: pageLease.held() ? ended : "later", unfit, unread };
     },
-    hasLoose: (did) => hasLoosePictures({ stores: pageCards, narrowings }, did),
+    loose: (did, last) => loosePictures({ stores: pageCards, narrowings }, did, last),
   });
   const moves: CardMoves = {
     stores: pageCards,

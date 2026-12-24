@@ -97,6 +97,8 @@ const FILES: Readonly<Record<string, string>> = {
   "libs/auth/confirmations.ts": "the operations of `confirmations`",
   "libs/auth/chat-unlock.ts": "reads a passkey and moves its counter; adds and removes none",
   "libs/auth/deletion-requests.ts": "reads the address a warning goes to",
+  "libs/auth/passkeys.ts":
+    "reads whether the passkey that just confirmed is still there; changes them by the endpoints",
   "libs/auth/member-user.ts": "reads them for the member's export",
   "modules/account/export.ts": "the export's words",
   "modules/account/index.ts": "the export's words",

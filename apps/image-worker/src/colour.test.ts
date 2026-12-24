@@ -1,8 +1,8 @@
 // Upright pictures and true colours through `POST /convert`, compared as decoded pixels: WebP is lossy, so within a
 // tolerance.
 import { describe, expect, test } from "bun:test";
+import { LARGEST_PICTURE_BYTES } from "@unset-sh/server-kit";
 import sharp, { type Sharp } from "sharp";
-import { MAX_WEBP_BYTES } from "./convert.ts";
 import { createWorker } from "./worker.ts";
 
 const [WIDTH, HEIGHT] = [96, 64];
@@ -101,9 +101,9 @@ describe("colours and orientation", () => {
     }
     const raw = { width: side, height: side, channels: 3 } as const;
     const first = await sharp(data, { raw }).webp({ quality: 85 }).toBuffer();
-    expect(first.byteLength).toBeGreaterThan(MAX_WEBP_BYTES);
+    expect(first.byteLength).toBeGreaterThan(LARGEST_PICTURE_BYTES);
     const out = await converted(sharp(data, { raw }).png({ compressionLevel: 1 }));
-    expect(out.webp.byteLength).toBeLessThanOrEqual(MAX_WEBP_BYTES);
+    expect(out.webp.byteLength).toBeLessThanOrEqual(LARGEST_PICTURE_BYTES);
     let off = 0;
     for (let i = 0; i < data.length; i++) off += Math.abs((out.data[i] ?? 0) - (data[i] ?? 0));
     expect(off / data.length).toBeLessThan(20);

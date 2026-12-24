@@ -14,16 +14,19 @@
   import { levelName, PRIVACY_NAMES } from "./card-actions.ts";
   import { setPrivacy } from "./card-privacy.ts";
   import type { Draft } from "./drafts.ts";
-  import { PICTURES_PUBLIC } from "./pictures-public.ts";
+  import { type PicturesLeft, PICTURES_PUBLIC, type PicturesStay, picturesStayText } from "./pictures-public.ts";
   import { CARD_MOVING, notOnlyYet } from "./still-moving.ts";
 
   let {
     drafts,
     versions,
     picturesPublic = false,
+    picturesStay,
+    picturesRetried = false,
     owner,
     member,
     announce,
+    onleft,
     ondelete,
   }: {
     drafts: readonly Draft[];
@@ -31,10 +34,16 @@
     versions: readonly OwnedCard[];
     /** Pictures no public card shows can still be opened by anyone. */
     picturesPublic?: boolean;
+    /** Some of those are another app's that unset cannot make private, and where the member can delete them. */
+    picturesStay?: PicturesStay | undefined;
+    /** The last try could not read one of those. */
+    picturesRetried?: boolean;
     owner: string;
     /** Whom the editor was opened by. */
     member: string | null;
     announce: (message: string) => unknown;
+    /** Keeps what a card's change left public. */
+    onleft: (answer: PicturesLeft) => unknown;
     /** Deletes the card with the next save. */
     ondelete: (draft: Draft) => unknown;
   } = $props();
@@ -55,7 +64,7 @@
 
   async function keep(draft: Draft, cid: string) {
     busy = true;
-    const done = await setPrivacy(member, draft, levelOf(draft), cardName(draft.card.kind), announce, cid);
+    const done = await setPrivacy(member, draft, levelOf(draft), cardName(draft.card.kind), announce, onleft, cid);
     if (done) await refreshAll();
     busy = false;
   }
@@ -65,6 +74,12 @@
   <Alert.Root role="status">
     <Alert.Title>Some pictures are still public</Alert.Title>
     <Alert.Description>{PICTURES_PUBLIC}</Alert.Description>
+  </Alert.Root>
+{/if}
+{#if picturesStay !== undefined}
+  <Alert.Root role="status">
+    <Alert.Title>{picturesRetried ? "Some pictures are still public" : "Some pictures stay public"}</Alert.Title>
+    <Alert.Description>{picturesStayText(picturesStay, picturesRetried)}</Alert.Description>
   </Alert.Root>
 {/if}
 {#each moving as draft (draft.id)}

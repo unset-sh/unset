@@ -31,7 +31,12 @@ export function createPageUnpublished(pool: Pool): Unpublished & {
     },
     async owed(did) {
       const [row] = await db
-        .select({ version: pageUnpublished.version, waits: sql<boolean>`${pageUnpublished.since} = ${WAITING}` })
+        .select({
+          version: pageUnpublished.version,
+          waits: sql<boolean>`${pageUnpublished.since} = ${WAITING}`,
+          unfit: pageUnpublished.unfit,
+          unread: pageUnpublished.unread,
+        })
         .from(pageUnpublished)
         .where(eq(pageUnpublished.did, did));
       return row ?? null;
@@ -41,6 +46,12 @@ export function createPageUnpublished(pool: Pool): Unpublished & {
         .update(pageUnpublished)
         .set({ since: sql`${WAITING}` })
         .where(and(eq(pageUnpublished.did, did), eq(pageUnpublished.version, version)));
+    },
+    async found(did, { unfit, unread }) {
+      await db
+        .update(pageUnpublished)
+        .set({ unfit: [...unfit], unread: [...unread] })
+        .where(eq(pageUnpublished.did, did));
     },
     async clear(did, version) {
       await db.delete(pageUnpublished).where(and(eq(pageUnpublished.did, did), eq(pageUnpublished.version, version)));

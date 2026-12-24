@@ -14,6 +14,12 @@ export type PublicReadFailure = { readonly ok: false; readonly reason: "not_foun
 export type PublicRecord = { readonly ok: true; readonly value: unknown; readonly cid?: string } | PublicReadFailure;
 export type PublicBlob = { readonly ok: true; readonly bytes: Uint8Array } | PublicReadFailure;
 
+/** An answer cut off as too long, by the guard or by bounded-fetch.ts. */
+function tooLong(error: unknown): boolean {
+  const cause = error instanceof XrpcFetchError ? error.cause : undefined;
+  return cause instanceof BodyTooLargeError || (cause instanceof NetGuardError && cause.code === "egress.too_large");
+}
+
 /** What the guard or bounded-fetch.ts refused, so asking again changes nothing. */
 const refused = (cause: unknown): boolean =>
   cause instanceof BodyTooLargeError ||
@@ -73,12 +79,16 @@ export async function readLatestCommit(
   }
 }
 
-/** `com.atproto.sync.getBlob`: the file `cid` of `did`, unchecked, within the cap of `fetch`. */
+/**
+ * `com.atproto.sync.getBlob`: the file `cid` of `did`, unchecked, within the cap of `fetch`. A longer answer is not read
+ * to its end, so nobody knows whether it is the file: it is unavailable, and asked for again later.
+ */
 export async function readPublicBlob(fetch: Fetch, service: URL, did: string, cid: string): Promise<PublicBlob> {
   try {
     const { body } = await publicClient(fetch, service).getBlob(did as DidString, cid);
     return { ok: true, bytes: body };
   } catch (error: unknown) {
+    if (tooLong(error)) return { ok: false, reason: "unavailable" };
     return publicReadFailure(error, "BlobNotFound");
   }
 }
