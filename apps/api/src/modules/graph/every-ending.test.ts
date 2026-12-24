@@ -71,7 +71,11 @@ describe.each(["pds_unreachable", "failed"] as const)("a list that cannot be cha
 
   test.each(LISTS)("%s: a visit takes someone another app blocked off the others", async (type) => {
     const w = await close();
-    w.own.set(`${A} ${BLOCK} ${B}`, { $type: BLOCK, subject: B, createdAt: "2026-12-02T01:00:00Z" });
+    w.own.set(`${A} ${BLOCK} ${B}`, {
+      $type: BLOCK,
+      subject: B,
+      createdAt: "2026-12-02T01:00:00Z",
+    });
     const mend = breaks(w.ports.members, "remove", listOf(A, type), failure);
     expect(await w.graph.reconcile(A)).toMatchObject({ ok: false });
     expect([on(w, A, B), w.list(A, "barred").has(B)]).toEqual([[type], true]);
@@ -82,7 +86,11 @@ describe.each(["pds_unreachable", "failed"] as const)("a list that cannot be cha
 
   test("whom another app blocked is off every list when the mutes cannot be read", async () => {
     const w = await close();
-    w.own.set(`${A} ${BLOCK} ${B}`, { $type: BLOCK, subject: B, createdAt: "2026-12-02T01:00:00Z" });
+    w.own.set(`${A} ${BLOCK} ${B}`, {
+      $type: BLOCK,
+      subject: B,
+      createdAt: "2026-12-02T01:00:00Z",
+    });
     breaks(w.ports.own, "list", (_did: Did, collection: string) => collection === MUTE, failure);
     expect(await w.graph.reconcile(A)).toMatchObject({ ok: false });
     expect([on(w, A, B), w.list(A, "barred").has(B)]).toEqual([[], true]);
@@ -91,7 +99,12 @@ describe.each(["pds_unreachable", "failed"] as const)("a list that cannot be cha
   test("an ending another person left is taken in when the mutes cannot be read", async () => {
     const w = await close();
     const { requestId } = record(w, B, FRIEND, A) as { requestId: string };
-    const about = { subject: A, kind: "friend-ended", createdAt: "2026-12-02T01:00:00Z", requestId };
+    const about = {
+      subject: A,
+      kind: "friend-ended",
+      createdAt: "2026-12-02T01:00:00Z",
+      requestId,
+    };
     w.spaces.set(`${inboxOf(A)} ${B} ${NOTICE} theirs`, { $type: NOTICE, ...about });
     breaks(w.ports.own, "list", (_did: Did, collection: string) => collection === MUTE, failure);
     await w.graph.reconcile(A);
@@ -108,7 +121,11 @@ describe.each(["pds_unreachable", "failed"] as const)("a list that cannot be cha
 
   test("a visit takes someone another app blocked off the lists when the inbox cannot be reached", async () => {
     const w = await close();
-    w.own.set(`${A} ${BLOCK} ${B}`, { $type: BLOCK, subject: B, createdAt: "2026-12-02T01:00:00Z" });
+    w.own.set(`${A} ${BLOCK} ${B}`, {
+      $type: BLOCK,
+      subject: B,
+      createdAt: "2026-12-02T01:00:00Z",
+    });
     breaks(w.ports.members, "ensure", () => true, failure);
     expect(await w.graph.reconcile(A)).toMatchObject({ ok: false });
     expect([on(w, A, B), w.list(A, "barred").has(B)]).toEqual([[], true]);
@@ -308,7 +325,10 @@ describe("the notice of a request that is answered", () => {
     mend();
     await w.graph.reconcile(A);
     expect(w.told).not.toContain(LINE);
-    expect(record(w, A, ANSWER, `friend:${B}`)).toMatchObject({ answer: "approved", requestId: "crossed" });
+    expect(record(w, A, ANSWER, `friend:${B}`)).toMatchObject({
+      answer: "approved",
+      requestId: "crossed",
+    });
   });
 
   test.each([true, false])(
@@ -368,7 +388,11 @@ test("someone blocked while they follow is taken off with the next visit when th
   w.ports.members.add = async (did, type, dids) => {
     const added = await add(did, type, dids);
     // Another app blocks them just after the follow was let in.
-    w.own.set(`${A} ${BLOCK} ${B}`, { $type: BLOCK, subject: B, createdAt: "2026-12-02T01:00:00Z" });
+    w.own.set(`${A} ${BLOCK} ${B}`, {
+      $type: BLOCK,
+      subject: B,
+      createdAt: "2026-12-02T01:00:00Z",
+    });
     return added;
   };
   const mend = breaks(w.ports.members, "remove", listOf(A, "followers"));
@@ -466,6 +490,199 @@ describe("a friendship someone ended with another app, which said so in a notice
   });
 });
 
+describe("a friendship someone ended with another app by a notice alone, and is still on the list of", () => {
+  const FRIENDS = "sh.unset.space.friends";
+  const BOTH = [
+    [A, B],
+    [B, A],
+  ] as const;
+  const at = "2026-12-02T01:00:00Z";
+  const leaves = (w: World, me: Did, other: Did, about: Readonly<Record<string, unknown>>) =>
+    w.spaces.set(`${inboxOf(other)} ${me} ${NOTICE} theirs`, {
+      $type: NOTICE,
+      subject: other,
+      kind: "friend-ended",
+      createdAt: at,
+      ...about,
+    });
+  const idOf = (w: World, me: Did, other: Did) => (record(w, me, FRIEND, other) as { requestId?: string }).requestId;
+  const over = (w: World) => {
+    for (const [me, other] of BOTH) {
+      expect(w.list(me, FRIENDS).has(other)).toBe(false);
+      expect(record(w, me, FRIEND, other)).toMatchObject({ state: "ended" });
+    }
+  };
+  const still = (w: World) => {
+    for (const [me, other] of BOTH) {
+      expect(w.list(me, FRIENDS).has(other)).toBe(true);
+      expect(record(w, me, FRIEND, other)).toMatchObject({ state: "accepted" });
+    }
+  };
+
+  test.each(BOTH)("goes off both lists by the other's visit and their own (%#)", async (me, other) => {
+    const w = await close();
+    leaves(w, me, other, { requestId: idOf(w, me, other) });
+    await w.graph.reconcile(other);
+    // Over for both at once, and the visit that takes the other person off their list is asked for.
+    expect(await w.graph.side(me, other, "friend")).toEqual({ ok: true, value: "none" });
+    expect(w.pending).toContain(me);
+    await w.graph.reconcile(me);
+    over(w);
+    await visits(w);
+    expect(await unfinished(w)).toEqual([]);
+    // The other lists are not the friendship's.
+    expect(on(w, me, other)).toContain("followers");
+  });
+
+  test.each(BOTH)(
+    "goes off them where the notice names the other of two requests that crossed (%#)",
+    async (me, other) => {
+      const w = world();
+      await w.graph.ask(A, B, "friend");
+      await w.graph.ask(B, A, "friend");
+      await w.graph.answer(A, B, true);
+      await visits(w);
+      still(w);
+      const { requestId, peerRequestId } = record(w, other, FRIEND, me) as Record<string, string>;
+      leaves(w, me, other, { requestId: peerRequestId ?? requestId, peerRequestId: requestId });
+      await visits(w);
+      over(w);
+    },
+  );
+
+  test.each(BOTH)(
+    "goes off them where neither record has an id, unless they made theirs since (%#)",
+    async (me, other) => {
+      for (const since of [false, true]) {
+        const w = await close();
+        for (const [one, two] of BOTH) {
+          const { requestId: _id, ...bare } = record(w, one, FRIEND, two) as Record<string, unknown>;
+          w.own.set(`${one} ${FRIEND} ${two}`, bare);
+        }
+        const made = {
+          $type: FRIEND,
+          subject: other,
+          state: "accepted",
+          createdAt: "2026-12-02T02:00:00Z",
+        };
+        if (since) w.own.set(`${me} ${FRIEND} ${other}`, made);
+        leaves(w, me, other, {});
+        await visits(w);
+        if (since) expect(record(w, me, FRIEND, other)).toEqual(made);
+        else over(w);
+      }
+    },
+  );
+
+  test.each([
+    ["sign-in is gone", "session_ended"],
+    ["server is away", "pds_unreachable"],
+  ] as const)("is noted while their %s, and goes off the list after", async (_what, failure) => {
+    const w = await close();
+    leaves(w, B, A, { requestId: idOf(w, B, A) });
+    const back = [
+      breaks(w.ports.own, "get", (did: Did) => did === B, failure),
+      breaks(w.ports.own, "refuseLate", (did: Did) => did === B, failure),
+      breaks(w.ports.members, "remove", (did: Did) => did === B, failure),
+    ];
+    await visits(w);
+    expect([on(w, A, B), on(w, B, A)]).toEqual([
+      ["followers", "chosen"],
+      ["followers", "friends"],
+    ]);
+    expect(await unfinished(w)).toEqual(["end_friendship"]);
+    for (const mend of back) mend();
+    // It needs no second look at the notice.
+    w.spaces.delete(`${inboxOf(A)} ${B} ${NOTICE} theirs`);
+    await w.graph.reconcile(B);
+    await visits(w);
+    over(w);
+    expect(await unfinished(w)).toEqual([]);
+  });
+
+  test("is over for both after a stop at any step between the two sides", async () => {
+    for (let stop = 1; ; stop += 1) {
+      const w = await close();
+      leaves(w, B, A, { requestId: idOf(w, B, A) });
+      let step = 0;
+      const dies = <P extends object>(port: P) => {
+        for (const name of Object.keys(port) as (keyof P)[]) {
+          const real = port[name] as (...args: unknown[]) => unknown;
+          port[name] = ((...args: unknown[]) => {
+            step += 1;
+            if (step >= stop) throw new Error("the process stopped");
+            return real.apply(port, args);
+          }) as P[typeof name];
+        }
+      };
+      const kept = [w.ports.own, w.ports.members, w.ports.ended, w.ports.foreign].map((port) => [port, { ...port }]);
+      for (const [port] of kept) dies(port as object);
+      await w.graph.reconcile(A).catch(() => undefined);
+      await w.graph.reconcile(B).catch(() => undefined);
+      for (const [port, real] of kept) Object.assign(port as object, real);
+      const done = step < stop;
+      await visits(w);
+      over(w);
+      expect(await unfinished(w)).toEqual([]);
+      if (done) break;
+    }
+  });
+
+  test.each([
+    ["names another friendship", { requestId: "another" }],
+    ["names none", {}],
+    ["is for somebody else", { subject: C }],
+  ])("stays there when the notice %s", async (_what, about) => {
+    const w = await close();
+    const id = "subject" in about ? { requestId: idOf(w, B, A) } : {};
+    leaves(w, B, A, { ...id, ...about });
+    await visits(w);
+    still(w);
+    expect(await unfinished(w)).toEqual([]);
+  });
+
+  test("stays there when somebody else left the notice", async () => {
+    const w = await close();
+    w.spaces.set(`${inboxOf(A)} ${C} ${NOTICE} theirs`, {
+      $type: NOTICE,
+      subject: A,
+      kind: "friend-ended",
+      createdAt: at,
+      requestId: idOf(w, B, A),
+    });
+    await visits(w);
+    still(w);
+  });
+
+  test.each(BOTH)("stays there for the friendship made since, whatever the old notice says (%#)", async (me, other) => {
+    const w = await close();
+    leaves(w, me, other, { requestId: idOf(w, me, other) });
+    await visits(w);
+    over(w);
+    await w.graph.ask(me, other, "friend");
+    await w.graph.answer(other, me, true);
+    await visits(w);
+    still(w);
+    expect(await unfinished(w)).toEqual([]);
+  });
+
+  test("stays there where their record is of a newer friendship than the one the notice ends", async () => {
+    const w = await close();
+    leaves(w, B, A, { requestId: idOf(w, B, A) });
+    const newer = {
+      $type: FRIEND,
+      subject: A,
+      state: "accepted",
+      createdAt: at,
+      requestId: "newer",
+    };
+    w.own.set(`${B} ${FRIEND} ${A}`, newer);
+    await w.graph.reconcile(A);
+    await w.graph.reconcile(B);
+    expect([record(w, B, FRIEND, A), on(w, B, A)]).toEqual([newer, ["followers", "friends"]]);
+  });
+});
+
 describe("whose inbox holds a friendship notice stays with the member's own records, by the notice's key", () => {
   /** The keys of the notices `me` left for `other`, and of the deliveries that name `other`. */
   const keys = (w: World, me: Did, other: Did) => {
@@ -560,7 +777,12 @@ describe("friends missing from the list whose servers do not answer", () => {
     // Long enough for the visit to be waiting for them.
     await Bun.sleep(100);
     // Another app ends one just after it was looked at, and says so in a notice alone.
-    const about = { subject: A, kind: "friend-ended", createdAt: "2026-12-02T01:00:00Z", requestId };
+    const about = {
+      subject: A,
+      kind: "friend-ended",
+      createdAt: "2026-12-02T01:00:00Z",
+      requestId,
+    };
     w.spaces.set(`${inboxOf(A)} ${elsewhere} ${NOTICE} theirs`, { $type: NOTICE, ...about });
     const since = performance.now();
     expect(await w.graph.end(A, C, "friend")).toMatchObject({ ok: true });

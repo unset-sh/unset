@@ -115,6 +115,21 @@ async function pair(portable = false, send = keptLoopbackFetch) {
       });
       if (!answer.ok) throw new Error(await answer.text());
     },
+    /** What `reader`, with their own sign-in at `owner`'s server, gets of a record `owner` keeps for friends. */
+    friendsOnly: async (owner: Did, reader: Did) => {
+      const { gate, bearer } = placed[owner === ana ? 0 : 1];
+      const space = spaceOf(owner, "sh.unset.space.friends");
+      const at = { space, repo: owner, collection: "sh.unset.graph.mute", rkey: "for-friends" };
+      const record = { $type: at.collection, subject: owner, createdAt: new Date().toISOString() };
+      const kept = await keptLoopbackFetch(`${gate}/xrpc/com.atproto.space.putRecord`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: bearer },
+        body: JSON.stringify({ ...at, record, validate: false }),
+      });
+      if (!kept.ok) throw new Error(await kept.text());
+      const read = await ports.reader.read(reader, space, owner, at.collection, at.rkey);
+      return read.ok ? "read" : read.reason;
+    },
     left: async (from: Did, collection: string) => {
       const read = await ports.reader.list(other(from), spaceOf(other(from), INBOX), from, collection);
       if (!read.ok && read.reason !== "not_found") throw new Error(read.reason);
@@ -643,6 +658,26 @@ test("a no that another app writes later reaches both sides by the other person'
     expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
   }
 }, 600_000);
+
+test.each(["ana", "ben"] as const)(
+  "a notice alone that another app leaves for %s ends it at the data server of whoever left it too",
+  async (ender) => {
+    const p = await pair();
+    await befriend(p);
+    await visits(p);
+    const [me, other] = ender === "ana" ? [p.ana, p.ben] : [p.ben, p.ana];
+    expect(await p.friendsOnly(me, other)).toBe("read");
+    const held = await p.ports.own.get(me, FRIEND, other);
+    const { requestId } = (held.ok ? held.value?.value : undefined) as { requestId: string };
+    const notice = { $type: NOTICE, subject: other, kind: "friend-ended", createdAt: new Date().toISOString() };
+    const sent = await p.ports.foreign.put(me, spaceOf(other, INBOX), NOTICE, "elsewhere", { ...notice, requestId });
+    expect(sent).toMatchObject({ ok: true });
+    await visits(p);
+    await visits(p);
+    expect([await p.state(), await p.friendsOnly(me, other)]).toEqual([{ ana: NONE, ben: NONE }, "forbidden"]);
+  },
+  600_000,
+);
 
 test("friends by the records before them are carried over on their own visits, and stay friends", async () => {
   const p = await pair();

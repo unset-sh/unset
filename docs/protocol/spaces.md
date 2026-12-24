@@ -100,6 +100,9 @@ What stays open:
   be read by others, and a request or an answer may go into one that can. The recipient's own next write there or daily look closes it.
 - A credential the host gave out while a space was open works until it expires. What was read stays read, so what was in
   the space counts as public, and the notices say so.
+- A friend whom another app ended by a notice alone stays on the friends list of whoever ended it, and can read there through
+  other apps, until unset has read the notice with the friend's sign-in and then changed the list with the sign-in of whoever ended
+  it. [0034](../decisions/0034-friendships-other-apps-can-read.md#how-long-an-ended-friendship-can-still-give-access) has the times.
 - Someone another app put on a list. The daily visit takes anyone without an accepted friendship record off the friends'
   list. The lists of followers and of chosen people are themselves the record of who is on them, so a stranger there
   can't be told apart; the member sees them on those lists and can remove them.

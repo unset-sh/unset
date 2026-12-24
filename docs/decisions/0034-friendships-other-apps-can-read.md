@@ -98,6 +98,12 @@ is signed in as well, because the list is changed with their sign-in.
 refusal, and they stay on the friends list of whoever refused until they sign in again. The app that ends the friendship can
 prevent it: it takes the person off the friends list in the same step. unset puts nobody back whose response it cannot read.
 
+**The same holds for the earlier notice** (`sh.unset.graph.notice`, `friend-ended`), with these records on or off. Found by the
+other person's visit, it ends the friendship for both in unset, and the list of whoever wrote it follows on their own visit.
+Where their sign-in is gone or their data server is away, that stays noted and is done once they are back. A friendship made since
+is another one, and stays. One gap is left: a notice unset had already taken in before it did this (24 December 2026) is not looked
+at again. There, whoever ended it still sees the friend in unset, and ending it there takes them off.
+
 ### How long the records are kept, and who deletes them
 
 - **A request** goes when it is withdrawn, when the friendship ends by the asker, and when the asker asks anew. A
