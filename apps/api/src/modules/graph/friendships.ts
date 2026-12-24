@@ -1,4 +1,5 @@
 // Friendships: asking, answering and ending one, and the journal that finishes each step after a failure part way.
+import { isDeepStrictEqual } from "node:util";
 import type { Did } from "../../shared/identity/index.ts";
 import { within } from "../../utils/within.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
@@ -36,6 +37,7 @@ import {
   isSeen,
 } from "./ended.ts";
 import { askElsewhere, isOwnPart } from "./own-part.ts";
+import type { Away } from "./place.ts";
 import {
   ANSWER,
   BLOCK,
@@ -75,6 +77,10 @@ const peerOf = (record: unknown) => {
 
 const FRIENDS = "sh.unset.space.friends";
 /** How many friendships of the earlier records one visit carries over, and how many responses it leaves again. */
+/** How many friends missing from the list one visit asks about. */
+const MENDED_AT_ONCE = 10;
+/** How long the look under the member's lock waits. */
+const AGAIN_PATIENCE_MS = 1_000;
 const CARRIED_AT_ONCE = 10;
 const REPEATED_AT_ONCE = 3;
 /** A delivery in the member's journal. */
@@ -86,6 +92,11 @@ const turned = <T>(items: readonly T[]): readonly T[] => {
   const from = items.length === 0 ? 0 : Date.now() % items.length;
   return [...items.slice(from), ...items.slice(0, from)];
 };
+
+/** A friend by `record`, the member's own, who is not on their friends list. */
+export type Missing = { readonly other: Did; readonly record: unknown };
+/** Whether that friendship is `over`, by what both sides left. */
+export type Look = Missing & { readonly over: boolean };
 
 /** That `other` accepted `request`, by their own record; `watching` is from before it was read. */
 export type Acceptance = {
@@ -552,31 +563,70 @@ export function createFriendships({
   }
 
   /**
-   * Compares `me`'s friends list with their own records, which say who belongs on it, and mends either way: a write may
-   * have failed in between. Whoever the member blocked, with another app too, is a friend no more, so lifting that block
-   * brings nobody back. Nobody is put back whose friendship either of the two ended, with any app, nor anyone erased
-   * (`admit`).
+   * Compares `me`'s friends list with their own records, which say who belongs on it: a write may have failed in between.
+   * Whoever is there without a friendship goes. Whoever is `missing` is put back once it is known that neither ended it
+   * (`lookFor`, `putBack`), which takes other people's servers. Whoever the member blocked, with another app too, is a
+   * friend no more, so lifting that block brings nobody back.
    */
-  async function mendFriends(me: Did): Promise<Outcome<boolean>> {
+  async function mendFriends(me: Did): Promise<Outcome<{ moved: boolean; missing: readonly Missing[] }>> {
     const [records, listed] = [await own.list(me, FRIEND), await members.list(me, FRIENDS)];
     if (!records.ok) return fail(records.failure);
     if (!listed.ok) return fail(listed.failure);
-    const friends = new Set(
-      records.value.filter(({ value }) => field(value, "state") === "accepted").map(({ rkey }) => rkey),
+    const friends = new Map(
+      records.value
+        .filter(({ value }) => field(value, "state") === "accepted")
+        .map(({ rkey, value }) => [rkey, value] as const),
     );
     const strays = listed.value.filter((did) => !friends.has(did));
     if (strays.length > 0) {
       const removed = await takeOff(me, [FRIENDS], strays);
       if (!removed.ok) return fail(removed.failure);
     }
-    let moved = strays.length > 0;
-    for (const did of friends) {
-      if (listed.value.includes(did)) continue;
-      const mended = await putBack(me, did as Did);
-      if (!mended.ok) return mended;
-      moved ||= mended.value;
-    }
-    return { ok: true, value: moved };
+    const there = new Set(listed.value);
+    const missing = [...friends].flatMap(([did, record]) => (there.has(did) ? [] : [{ other: did as Did, record }]));
+    return { ok: true, value: { moved: strays.length > 0, missing } };
+  }
+
+  /** Whether either of the two ended the friendship `record`, with any app; undefined while that cannot be read. */
+  async function isOver(me: Did, other: Did, record: unknown, patience: number): Promise<boolean | undefined> {
+    const requests = requestsOf(record);
+    const looks = Promise.all([
+      handshake.isRefused(reader, me, other, requests),
+      handshake.isRefused(reader, other, me, requests),
+      handshake.isEndedByNotice(reader, me, other, record),
+      handshake.isEndedByNotice(reader, other, me, record),
+      isOverFor(other, me, record),
+    ]);
+    const found: readonly (boolean | undefined)[] = await within<readonly (boolean | undefined)[]>(looks, patience, [
+      undefined,
+    ]);
+    return found.includes(true) ? true : found.includes(undefined) ? undefined : false;
+  }
+
+  /**
+   * What other people's servers say of some of `missing`, asked at once and without the member's lock. One that does not
+   * answer is asked again on its own time (`away`), so each visit goes on with those after it. `more`: some are left.
+   */
+  async function lookFor(
+    me: Did,
+    missing: readonly Missing[],
+    away: Away,
+  ): Promise<{ readonly looks: readonly Look[]; readonly more: boolean }> {
+    const due = turned(missing.filter(({ other }) => !away.waits(other)));
+    const now = due.slice(0, MENDED_AT_ONCE);
+    const looks = await Promise.all(
+      now.map(async ({ other, record }): Promise<Look | undefined> => {
+        const over = await away.ask(other, async () => {
+          const said = await isOver(me, other, record, LOOK_PATIENCE_MS);
+          return said === undefined ? fail("pds_unreachable") : { ok: true, value: said };
+        });
+        return over.ok ? { other, record, over: over.value } : undefined;
+      }),
+    );
+    const known = looks.filter((look) => look !== undefined);
+    // Where none is known and none could be noted either, the next visit would only ask the same again.
+    const goesOn = known.length > 0 || now.some(({ other }) => away.waits(other));
+    return { looks: known, more: due.length > now.length && goesOn };
   }
 
   /** Whether `owner`'s own record says that the friendship `record` is over; undefined when that cannot be read. */
@@ -588,34 +638,41 @@ export function createFriendships({
     return field(theirs, "state") === "ended" && isEndOf(theirs, record);
   }
 
-  /** Puts a friend back on the list by `me`'s record as it is now. False when that no longer lets them in. */
-  async function putBack(me: Did, other: Did): Promise<Outcome<boolean>> {
-    const watching = await watch(me, other);
-    const held = await own.get(me, FRIEND, other);
-    if (!held.ok) return fail(held.failure);
-    const record = held.value?.value;
-    if (field(record, "state") !== "accepted" || friendEndedBy(await endings.between(me, other), me, other, record))
-      return { ok: true, value: false };
-    const blocked = await hasBlocked(me, other);
-    if (!blocked.ok) return fail(blocked.failure);
-    if (blocked.value) return { ok: true, value: false };
-    // Another app may have ended it and taken them off the list. While that cannot be read, they stay off.
-    const requests = requestsOf(record);
-    const looks = await Promise.all([
-      handshake.isRefused(reader, me, other, requests),
-      handshake.isRefused(reader, other, me, requests),
-      handshake.isEndedByNotice(reader, me, other, record),
-      handshake.isEndedByNotice(reader, other, me, record),
-      isOverFor(other, me, record),
-    ]);
-    if (looks.includes(true)) {
-      const over = await endFriend(me, other, record);
-      return over.ok ? { ok: true, value: true } : over;
+  /**
+   * Under the member's lock: ends the friendships that `looks` found over, and puts the other friends back on the list.
+   * The looks may be old by now, so all of it is read again before anyone is let in. That has little time: their servers
+   * answered a moment ago. Nor is anyone whose friendship either ends meanwhile, or who is erased (`admit`).
+   */
+  async function putBack(me: Did, looks: readonly Look[]): Promise<Outcome<boolean>> {
+    const again = await Promise.all(
+      looks.map(async (look) => {
+        const watching = await watch(me, look.other);
+        const over = look.over || (await isOver(me, look.other, look.record, AGAIN_PATIENCE_MS));
+        return { ...look, over, watching };
+      }),
+    );
+    let moved = false;
+    for (const { other, record, watching, over } of again) {
+      const held = await own.get(me, FRIEND, other);
+      if (!held.ok) return fail(held.failure);
+      // Another friendship by now, or none: the next visit looks at that one.
+      if (!isDeepStrictEqual(held.value?.value, record)) continue;
+      if (friendEndedBy(await endings.between(me, other), me, other, record)) continue;
+      const blocked = await hasBlocked(me, other);
+      if (!blocked.ok) return fail(blocked.failure);
+      if (blocked.value || over === undefined) continue;
+      if (over) {
+        const done = await endFriend(me, other, record);
+        if (!done.ok) return done;
+        moved = true;
+        continue;
+      }
+      const added = await admit(me, other, FRIENDS, watching);
+      // Refused: one of the two ended something meanwhile, or is erased. The next visit looks again.
+      if (!added.ok && added.failure !== "failed") return fail(added.failure);
+      moved ||= added.ok;
     }
-    if (looks.includes(undefined)) return { ok: true, value: false };
-    const added = await admit(me, other, FRIENDS, watching);
-    // Refused: one of the two ended something meanwhile, or is erased. The next visit looks again.
-    return added.ok || added.failure === "failed" ? { ok: true, value: added.ok } : fail(added.failure);
+    return { ok: true, value: moved };
   }
 
   /**
@@ -1296,6 +1353,8 @@ export function createFriendships({
     readAcceptance,
     applyAcceptance,
     mendFriends,
+    lookFor,
+    putBack,
     endBlocked,
     deliver,
     noticeOf,
