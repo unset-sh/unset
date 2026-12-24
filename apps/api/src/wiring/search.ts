@@ -27,16 +27,18 @@ const NAME_PATIENCE_MS = 2_000;
 
 export function wireSearch({ config, guard, publicGuard, appview, identity }: Stores) {
   const searxng = config.SEARXNG_URL === undefined ? undefined : new URL(config.SEARXNG_URL).origin;
+  const jsonFrom = (origin: string) =>
+    guardedFetch(guard, internalPolicy("searxng", [origin]), {
+      timeoutMs: 5_000,
+      maxBytes: 1024 * 1024,
+      accept: ["application/json"],
+    });
   const searchWeb: WebSearchPort =
     searxng === undefined
       ? () => Promise.resolve({ ok: false, reason: "unavailable" })
       : createWebSearch({
           origin: searxng,
-          fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
-            timeoutMs: 5_000,
-            maxBytes: 1024 * 1024,
-            accept: ["application/json"],
-          }),
+          fetch: jsonFrom(searxng),
         });
   const searchCapabilities: SearchCapabilitiesPort =
     searxng === undefined
@@ -44,11 +46,7 @@ export function wireSearch({ config, guard, publicGuard, appview, identity }: St
       : cacheCapabilities(
           createSearchCapabilities({
             origin: searxng,
-            fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
-              timeoutMs: 5000,
-              maxBytes: 1024 * 1024,
-              accept: ["application/json"],
-            }),
+            fetch: jsonFrom(searxng),
           }),
           60_000,
         );

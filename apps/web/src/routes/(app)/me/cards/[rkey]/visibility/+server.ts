@@ -3,12 +3,11 @@
 // two versions. An endpoint, as POST /me/images is, since
 // the card menus sit inside the editor's save <form>. Answers the card's new CID and level as JSON, or a catalog code
 // as plain text.
-import { AppError } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import type { CardLevel } from "#lib/server/accounts/index.ts";
 import type { RequestHandler } from "./$types";
 import { only } from "#lib/server/only.ts";
-import { plainRefusal as refused } from "#lib/server/route.ts";
+import { asRefusal, plainRefusal as refused } from "#lib/server/route.ts";
 
 const LEVELS: readonly string[] = ["public", "followers", "friends", "chosen", "only-me"] satisfies CardLevel[];
 const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
@@ -34,10 +33,7 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
       locals.deadline,
       form?.get("keep") === "yes",
     )
-    .catch((cause: unknown) => {
-      if (cause instanceof AppError) return { ok: false as const, code: cause.code };
-      throw cause;
-    });
+    .catch(asRefusal);
   return result.ok
     ? Response.json(
         only(

@@ -186,6 +186,24 @@ describe("backend pictures", () => {
     });
   });
 
+  test.each([
+    ["library_draft", "pictures.not_found", ["too_large", "payload_too_large"]],
+    ["upload", "picture.unsupported", ["not_found"]],
+  ] as const)("%s_reads_invalid_request_as_%s_and_knows_no_code_of_the_other", async (name, expected, others) => {
+    const ask = ({ accounts }: ReturnType<typeof over>) =>
+      name === "upload"
+        ? accounts.uploadImage(TOKEN, new Blob([FILE]), ORIGIN, deadline())
+        : accounts.libraryDraft(TOKEN, IMAGE, ORIGIN, deadline());
+    expect(await ask(over(400, problem(400, "invalid_request")))).toEqual({ ok: false, code: expected });
+    for (const code of others) await expect(ask(over(400, problem(400, code)))).rejects.toThrow("service.unavailable");
+  });
+
+  test("library_image_rejects_a_json_success", async () => {
+    await expect(over(200, { bytes: [] }).accounts.libraryImage(IMAGE, deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
+  });
+
   test("library_draft_passes_on_the_members_address_and_browser", async () => {
     const { accounts, seen } = over(201, DRAFT);
     await accounts.libraryDraft(TOKEN, IMAGE, ORIGIN, deadline());

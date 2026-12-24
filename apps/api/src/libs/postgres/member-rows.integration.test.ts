@@ -150,6 +150,28 @@ describe("member rows", () => {
     ).toBe(`chat_key_reset d.test\nfollow_request ${kept}\nsign_in -`);
   });
 
+  test.each([
+    "follow_request",
+    "friend_request",
+    "follow_accepted",
+    "friend_accepted",
+    "follow_ended",
+    "friend_ended",
+    "follower_removed",
+    "new_follower",
+  ])("another member's %s entry from before entries kept whom they are about goes by its topic", async (reason) => {
+    const [gone, other] = [await seed("l"), await seed("m")];
+    await admin(`
+      INSERT INTO app.notification (user_id, reason, topic) VALUES
+        ('${other.userId}', '${reason}', '${gone.did}'),
+        ('${other.userId}', '${reason}', 'l.test'),
+        ('${other.userId}', '${reason}', 'm.test')`);
+    await eraseRows(backend, gone);
+    expect(
+      await admin(`SELECT topic FROM app.notification WHERE user_id = '${other.userId}' AND topic IS NOT NULL`),
+    ).toBe("m.test");
+  });
+
   test("another member's entry about them goes too when they have changed their handle since", async () => {
     const [gone, other] = [await seed("g"), await seed("h")];
     const inbox = createNotificationStore(backend);

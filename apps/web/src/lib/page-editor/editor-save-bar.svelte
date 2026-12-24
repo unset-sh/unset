@@ -78,25 +78,7 @@
       </Alert.Description>
       <Alert.Action>
         <!-- A card deleted after the failure can still come back. -->
-        {#if status.canUndo}
-          <IconButton
-            type="button"
-            variant="outline"
-            size="icon-xs"
-            icon="tabler:arrow-back-up"
-            label="Undo"
-            onclick={undo}
-          />
-        {/if}
-        <IconButton
-          type="button"
-          variant="outline"
-          size="icon-xs"
-          icon="delete"
-          label="Discard changes"
-          onclick={confirmDiscard}
-        />
-        {@render saveButton(status.saveDisabled)}
+        {@render actions(true)}
       </Alert.Action>
     </Alert.Root>
   {:else if status.unsaved || status.canUndo}
@@ -115,27 +97,7 @@
         {/if}
       </Alert.Description>
       <Alert.Action>
-        {#if status.canUndo}
-          <IconButton
-            type="button"
-            variant="outline"
-            size="icon-xs"
-            icon="tabler:arrow-back-up"
-            label="Undo"
-            onclick={undo}
-          />
-        {/if}
-        {#if status.unsaved}
-          <IconButton
-            type="button"
-            variant="outline"
-            size="icon-xs"
-            icon="delete"
-            label="Discard changes"
-            onclick={confirmDiscard}
-          />
-          {@render saveButton(status.saveDisabled)}
-        {/if}
+        {@render actions(status.unsaved)}
       </Alert.Action>
     </Alert.Root>
   {:else if status.dirty}
@@ -161,9 +123,29 @@
   {/if}
 </div>
 
-{#snippet saveButton(disabled: boolean)}
-  <Button type="submit" size="xs" {disabled} aria-keyshortcuts="Control+S Meta+S"
-    >{status.saveIncomplete ? "Retry" : "Save"}
-    <Kbd aria-hidden="true" class="pointer-coarse:hidden">{saveKeys}</Kbd></Button
-  >
+{#snippet actions(toSave: boolean)}
+  {#if status.canUndo}
+    <IconButton
+      type="button"
+      variant="outline"
+      size="icon-xs"
+      icon="tabler:arrow-back-up"
+      label="Undo"
+      onclick={undo}
+    />
+  {/if}
+  {#if toSave}
+    <IconButton
+      type="button"
+      variant="outline"
+      size="icon-xs"
+      icon="delete"
+      label="Discard changes"
+      onclick={confirmDiscard}
+    />
+    <Button type="submit" size="xs" disabled={status.saveDisabled} aria-keyshortcuts="Control+S Meta+S"
+      >{status.saveIncomplete ? "Retry" : "Save"}
+      <Kbd aria-hidden="true" class="pointer-coarse:hidden">{saveKeys}</Kbd></Button
+    >
+  {/if}
 {/snippet}

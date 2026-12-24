@@ -8,21 +8,10 @@
 import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import type { MemberRows } from "../../modules/account/erasure.ts";
+import { GRAPH_REASONS } from "../../shared/notifications.ts";
 import { holdingAccounts } from "./access-ended.ts";
 import { recordErased } from "./erased-members.ts";
 import type { Pool } from "./pool.ts";
-
-/** The reasons about another member, whose topic shows their handle then, or their DID (wiring/graph.ts `tell`). */
-const GRAPH_REASONS = [
-  "follow_request",
-  "friend_request",
-  "follow_accepted",
-  "friend_accepted",
-  "follow_ended",
-  "friend_ended",
-  "follower_removed",
-  "new_follower",
-];
 
 export function createMemberRows(pool: Pool): MemberRows {
   const db = createDb(pool);
