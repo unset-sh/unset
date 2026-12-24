@@ -87,13 +87,15 @@ describe("createServiceReports", () => {
     });
   });
 
-  test("a refusal is refused, a server failure or no answer unavailable", async () => {
+  test("a refused report is refused; a failure, a limit or a refusal of unset itself is unavailable", async () => {
     const account = {
       subject: { kind: "account" as const, did: OWNER },
       reasonType: REASON_TYPES.other,
     };
-    expect(await ozone(400).file({ ...account, automated: false })).toBe("refused");
-    expect(await ozone(502).file({ ...account, automated: false })).toBe("unavailable");
+    for (const status of [400, 403, 413])
+      expect(await ozone(status).file({ ...account, automated: false })).toBe("refused");
+    for (const status of [401, 429, 500, 502])
+      expect(await ozone(status).file({ ...account, automated: false })).toBe("unavailable");
     const down = createServiceReports({
       origin: "http://ozone:3000",
       moderationDid: MOD,

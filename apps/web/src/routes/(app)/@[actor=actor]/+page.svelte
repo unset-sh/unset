@@ -83,6 +83,7 @@
           {blocked}
           muted={data.relations.muted}
           reportError={form && "error" in form && form.kind === "report" ? form.error : undefined}
+          reportRefused={form !== null && "refused" in form && form.refused === true}
         />
       {/if}
       {#if !data.signedIn || data.relationsUnread}

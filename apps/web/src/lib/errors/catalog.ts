@@ -116,6 +116,7 @@ export const ERROR_CODES = {
   // Reporting an account to unset's moderators.
   "report.sign_in_again": { status: 403, public: true },
   "report.unavailable": { status: 503, public: true },
+  "report.refused": { status: 422, public: true },
   // Founding a community.
   "community.handle_taken": { status: 409, public: true },
   "community.name_reserved": { status: 400, public: true },

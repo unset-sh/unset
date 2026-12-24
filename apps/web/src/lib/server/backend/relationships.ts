@@ -51,7 +51,7 @@ const REPORT = {
   forbidden: "profile.forbidden",
   invalid_request: "report.unavailable",
   self: "report.unavailable",
-  failed: "report.unavailable",
+  failed: "report.refused",
   pds_unreachable: "report.unavailable",
   authorization_unavailable: "report.unavailable",
   reports_unavailable: "report.unavailable",
@@ -59,7 +59,7 @@ const REPORT = {
 
 const VISITOR_REPORT = {
   invalid_request: "report.unavailable",
-  failed: "report.unavailable",
+  failed: "report.refused",
   reports_unavailable: "report.unavailable",
 } as const satisfies Record<VisitorReportCodes, ErrorCode>;
 
