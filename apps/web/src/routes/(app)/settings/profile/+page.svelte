@@ -37,7 +37,8 @@
   const focus: Attachment<HTMLElement> = (node) => node.focus();
 
   // Leaving with typed but unsaved words asks first, as the page editor does; saving is a plain POST, so it is let go.
-  let edited = $state(false);
+  // What a refused save gave back is as unsaved as words just typed.
+  let edited = $state(untrack(() => form?.values !== undefined));
   let saving = false;
   const unsaved = () => edited && !saving && !signOut.leaving;
 
@@ -45,7 +46,7 @@
   const opened = openedVersion<OpenedProfile>({
     read: () => data.profile,
     first: untrack(() => form?.current ?? form?.opened ?? null),
-    unsaved: () => edited || form?.values !== undefined,
+    unsaved: () => edited,
     same: sameWords,
   });
 

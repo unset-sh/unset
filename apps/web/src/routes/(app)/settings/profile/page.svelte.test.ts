@@ -1,10 +1,19 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { expect, test, vi } from "vitest";
 import type { ComponentProps } from "svelte";
+import { pendingSave, signOut } from "#lib/shell/unsaved.ts";
 import Page from "./+page.svelte";
 
-const { refreshAll } = vi.hoisted(() => ({ refreshAll: vi.fn<() => Promise<void>>() }));
-vi.mock("$app/navigation", () => ({ refreshAll, beforeNavigate: () => undefined, goto: () => undefined }));
+type Leaving = { willUnload: boolean; cancel: () => void };
+const { refreshAll, leaving } = vi.hoisted(() => ({
+  refreshAll: vi.fn<() => Promise<void>>(),
+  leaving: { ask: (_: Leaving): void => undefined },
+}));
+vi.mock("$app/navigation", () => ({
+  refreshAll,
+  beforeNavigate: (ask: typeof leaving.ask) => (leaving.ask = ask),
+  goto: () => undefined,
+}));
 vi.mock("$app/state", () => ({ page: { url: new URL("https://unset.test/settings/profile") } }));
 
 type Props = Parameters<typeof Page>[1];
@@ -46,6 +55,47 @@ test("after a refused save of a text of several lines, a new avatar alone still 
   const view = render(Page, { props: props(lines, refused) });
   await view.rerender(props({ ...lines, cid: "second", avatar: "picture" }, refused));
   expect(sent()).toMatchObject({ displayName: "Long", cidWas: "second" });
+});
+
+test("what a refused save gave back is unsaved at once: leaving asks, and signing out offers to save it", () => {
+  const asks = () => {
+    const cancel = vi.fn();
+    leaving.ask({ willUnload: true, cancel });
+    return cancel.mock.calls.length > 0;
+  };
+  const refused = {
+    error: "Unset can't be reached right now.",
+    field: null,
+    values: { displayName: "Mine", description: "" },
+    opened: { displayName: "Alice", cid: "opened" },
+  };
+  const page = render(Page, { props: props(opened, refused) });
+  expect(asks()).toBe(true);
+  expect(pendingSave()).not.toBeNull();
+  signOut.leaving = true;
+  try {
+    expect(asks()).toBe(false);
+  } finally {
+    signOut.leaving = false;
+  }
+  page.unmount();
+  for (const form of [null, { saved: true }]) {
+    const unchanged = render(Page, { props: props(opened, form) });
+    expect(asks()).toBe(false);
+    expect(pendingSave()).toBeNull();
+    unchanged.unmount();
+  }
+});
+
+test("a member who takes the newer profile after a refused save has nothing unsaved", async () => {
+  const newer = { ...opened, displayName: "Theirs", cid: "newer" };
+  const refused = { error: "Changed", field: null, values: { displayName: "Mine" }, current: newer };
+  render(Page, { props: props(newer, refused) });
+  expect(pendingSave()).not.toBeNull();
+  const use = document.querySelector<HTMLAnchorElement>('[role="alert"] a[href="/settings/profile"]') as HTMLElement;
+  use.addEventListener("click", (event) => event.preventDefault());
+  await fireEvent.click(use);
+  expect(pendingSave()).toBeNull();
 });
 
 test("an avatar chosen over an older profile says so, and the next try is made over the one shown", async () => {
