@@ -92,11 +92,12 @@ export const CardLevel = t.UnionEnum(VISIBILITIES);
 /**
  * Pictures that a change took off the caller's last public card can still be opened by anyone, in the caller's repo: the
  * change is saved, and the server makes them private when it can. `picturesStay`: it cannot make some of them private,
- * as another app stored them larger than it reads or in another form, so they stay until they are deleted.
+ * as another app stored them larger than it reads or in another form, so they stay until they are deleted: in the
+ * caller's pictures (`listed`), with that app (`unlisted`), or some each way (`both`).
  */
 export const PicturesLeft = {
   picturesPublic: t.Optional(t.Literal(true)),
-  picturesStay: t.Optional(t.Literal(true)),
+  picturesStay: t.Optional(t.UnionEnum(["listed", "unlisted", "both"])),
 };
 
 const Owned = {

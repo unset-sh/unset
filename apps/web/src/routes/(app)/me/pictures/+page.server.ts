@@ -22,7 +22,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
     did: member.did,
     pictures: pictures.ok
       ? pictures.pictures.map((each) =>
-          only(each, "file", "width", "height", "createdAt", "records", "uses", "deleting"),
+          only(each, "file", "width", "height", "createdAt", "records", "uses", "deleting", "stays"),
         )
       : null,
     // The avatar is the profile record's own file, not a library picture; its tile opens the avatar editor.

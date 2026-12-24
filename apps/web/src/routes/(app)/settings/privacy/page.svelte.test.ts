@@ -73,7 +73,7 @@ test("a page closed while a picture of another app stays public says that it sta
     late: false,
     undecided: 0,
     picturesPublic: false,
-    picturesStay: true,
+    picturesStay: "listed",
   });
   expect(container.querySelector("#result")).toHaveTextContent(
     /^Saved\. Some pictures that another app added to your account stay public\./,

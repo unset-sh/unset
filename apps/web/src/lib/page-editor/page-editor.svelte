@@ -128,7 +128,7 @@
         drafts={board.documents}
         versions={data.versions ?? []}
         picturesPublic={data.picturesPublic === true}
-        picturesStay={data.picturesStay === true}
+        picturesStay={data.picturesStay}
         owner={target.owner}
         {member}
         announce={board.announce}

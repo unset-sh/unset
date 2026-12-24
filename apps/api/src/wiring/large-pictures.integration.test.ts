@@ -253,6 +253,9 @@ async function world(bytes: Uint8Array<ArrayBuffer>, size = bytes.length) {
       const { picturesPublic, picturesStay } = await own("GET", "/me/page/documents");
       return { picturesPublic, picturesStay };
     },
+    /** The member's pictures, as far as each says that it stays public. */
+    listed: async () =>
+      ((await own("GET", "/me/pictures")) as { data: { stays?: true }[] }).data.map(({ stays }) => ({ stays })),
     /** What `viewer` gets for the picture on the member's page: its file, named, or the status. */
     picture: async (viewer: Did | null) => {
       const answer = await ask(viewer, "GET", `/users/${did}/images/${PICTURE}/${version}`);
@@ -302,23 +305,24 @@ test("a large picture on a card for friends is shown to a friend and to nobody e
 const NO_PICTURE = new TextEncoder().encode("GIF89a, or anything else");
 
 test.each([
-  ["larger than unset reads", webp(LARGEST_PICTURE_BYTES + 100_000), undefined],
-  ["larger than unset reads, and called small in its record,", webp(LARGEST_PICTURE_BYTES + 100_000), 1_000],
-  ["that is none, though its record says so,", NO_PICTURE, undefined],
+  ["larger than unset reads", webp(LARGEST_PICTURE_BYTES + 100_000), undefined, "unlisted"],
+  ["larger than unset reads, and called small in its record,", webp(LARGEST_PICTURE_BYTES + 100_000), 1_000, "listed"],
+  ["that is none, though its record says so,", NO_PICTURE, undefined, "listed"],
 ] as const)(
-  "a picture %s stays when its card is closed or deleted, and the member is told so",
-  async (_what, bytes, size) => {
-    const told = { picturesPublic: undefined, picturesStay: true };
+  "a picture %s stays when its card is closed or deleted, and the member is told so and where to delete it",
+  async (_what, bytes, size, where) => {
+    const told = { picturesPublic: undefined, picturesStay: where };
     const closed = await world(bytes, size);
     expect(await closed.told()).toEqual(NOTHING);
     const answer = await closed.show("only-me");
-    expect(answer).toMatchObject({ visibility: "only-me", picturesStay: true });
+    expect(answer).toMatchObject({ visibility: "only-me", picturesStay: where });
     expect(answer).not.toHaveProperty("unfinished");
     expect(answer).not.toHaveProperty("picturesPublic");
     expect(await closed.told()).toEqual(told);
     await closed.work();
     expect(await closed.told()).toEqual(told);
     expect(await closed.fileIsPublic()).toBe(true);
+    expect(await closed.listed()).toEqual(where === "listed" ? [{ stays: true }] : []);
     // Opened again, the card shows as much as before, and nothing is left without one.
     expect(await closed.show(null)).not.toHaveProperty("unfinished");
     expect(await closed.told()).toEqual(NOTHING);

@@ -4,7 +4,7 @@ import { refreshAll } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { isErrorCode, messageOf } from "#lib/errors/index.ts";
 import { type CardPrivacy, PRIVACY_NAMES } from "#lib/page-editor/card-actions.ts";
-import { picturesLeft } from "./pictures-public.ts";
+import { picturesLeft, type PicturesStay } from "./pictures-public.ts";
 import { CARD_MOVING, notOnlyYet } from "./still-moving.ts";
 import type { Draft } from "./drafts.ts";
 
@@ -37,7 +37,7 @@ export async function setPrivacy(
         unfinished?: "moving";
         late?: true;
         picturesPublic?: true;
-        picturesStay?: true;
+        picturesStay?: PicturesStay;
       } | null)
     : null;
   if (card !== null) {

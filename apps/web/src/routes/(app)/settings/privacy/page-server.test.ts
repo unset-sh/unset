@@ -57,12 +57,12 @@ describe("a tab opened before another save", () => {
     setVisibility.mockResolvedValue({ ok: true, visibility: "only-me", picturesPublic: true });
     expect(await actions.visibility?.(event({ visibility: "only-me" }))).toMatchObject({
       picturesPublic: true,
-      picturesStay: false,
+      picturesStay: undefined,
     });
-    setVisibility.mockResolvedValue({ ok: true, visibility: "only-me", picturesStay: true });
+    setVisibility.mockResolvedValue({ ok: true, visibility: "only-me", picturesStay: "listed" });
     expect(await actions.visibility?.(event({ visibility: "only-me" }))).toMatchObject({
       picturesPublic: false,
-      picturesStay: true,
+      picturesStay: "listed",
     });
   });
 

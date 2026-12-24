@@ -87,6 +87,8 @@ export type PageDeps = {
     readonly expect: (did: Did) => Promise<boolean>;
     /** Which pictures a change took off the last public card can still be public (copies.ts). */
     readonly picturesLeft: (did: Did) => Promise<PicturesLeft>;
+    /** The files of pictures that no try can make private (copies.ts). */
+    readonly unfit: (did: Did) => Promise<readonly string[]>;
     /**
      * The owner's page lease, which every write to the page needs; held across withdrawal, source mutation and
      * publication. Throws when the page stays busy (shared/busy.ts), which the server answers with 503 `busy`. It
@@ -190,7 +192,8 @@ export function plugin({
             "says so with `firstPage`. `pageGone`: the page is missing though the caller had one or chose who sees it, and nothing can be " +
             "saved to it until they choose who sees it. `picturesPublic`: pictures that no public card shows any more can " +
             "still be opened by anyone, until the server has made them private. `picturesStay`: some that another app stored " +
-            "larger than 1,500,000 bytes or in another form can too, and the server cannot make those private. Every change " +
+            "larger than 1,500,000 bytes or in another form can too, and the server cannot make those private: the caller " +
+            "can delete them in their pictures (`listed`), with that app (`unlisted`), or some each way (`both`). Every change " +
             "to the cards or who sees them says both. `scope_missing` (403): the sign-in has no permission for " +
             "the caller's private cards, so they cannot be listed; sign in again.",
           tags: ["page"],
@@ -669,15 +672,16 @@ export function plugin({
           description:
             "The caller's pictures, newest first, read from their PDS: one per file (`file`, its blob CID), with its " +
             "`sh.unset.embed.image` records in their repo (`public`) and personal space (`private`), and the cards " +
-            "in either store whose content uses one. A record that breaks the lexicon is left out. A grant without " +
+            "in either store whose content uses one. A record that breaks the lexicon is left out. `stays`: the server cannot make its file private. A grant without " +
             "the space permission lists the repo only.",
           tags: ["page"],
         },
       },
       async ({ session }) => {
-        const [result, recorded] = await Promise.all([
+        const [result, recorded, unfit] = await Promise.all([
           listPictures({ public: cards, private: privateCards }, session.did),
           narrowings.of(session.did),
+          audiences.unfit(session.did),
         ]);
         if (!result.ok) return picturesUnread(result.failure);
         return {
@@ -687,6 +691,7 @@ export function plugin({
               ...picture,
               records: [...picture.records],
               uses: [...picture.uses],
+              ...(unfit.includes(picture.file) ? { stays: true as const } : {}),
               ...(row === undefined
                 ? {}
                 : { deleting: row.state === "conflict" ? ("asks" as const) : ("again" as const) }),

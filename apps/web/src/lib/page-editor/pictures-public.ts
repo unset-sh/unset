@@ -2,12 +2,27 @@
 export const PICTURES_PUBLIC =
   "Some of your pictures can still be opened outside unset, though unset finds no public card that shows them. unset makes them private as soon as it can.";
 
+/** Where the member can delete the pictures that stay: in Your pictures, only with the app that added them, or some each. */
+export type PicturesStay = "listed" | "unlisted" | "both";
+
+const TO_DELETE = {
+  listed: "You can delete them in Your pictures.",
+  unlisted: "To take them away, delete them with that app.",
+  both: "You can delete some of them in Your pictures, and the others with that app.",
+} as const satisfies Record<PicturesStay, string>;
+
 /** What the member is told of those that unset cannot make private: another app stored them, and no later try changes that. */
-export const PICTURES_STAY =
-  "Some pictures that another app added to your account stay public. They are larger than unset can move, or in a form it can't read, so anyone can still open them outside unset, though unset finds no public card that shows them. To take one away, delete it in Your pictures if it is listed there, or with that app.";
+export const picturesStayText = (where: PicturesStay): string =>
+  `Some pictures that another app added to your account stay public. They are larger than unset can move, or in a form it can't read, so anyone can still open them outside unset, though unset finds no public card that shows them. ${TO_DELETE[where]}`;
 
 /** Both, as an answer about the member's cards has them; empty when every picture without a public card is private. */
-export const picturesLeft = (answer: { readonly picturesPublic?: boolean; readonly picturesStay?: boolean }): string =>
-  [answer.picturesPublic === true ? PICTURES_PUBLIC : "", answer.picturesStay === true ? PICTURES_STAY : ""]
+export const picturesLeft = (answer: {
+  readonly picturesPublic?: boolean;
+  readonly picturesStay?: PicturesStay | undefined;
+}): string =>
+  [
+    answer.picturesPublic === true ? PICTURES_PUBLIC : "",
+    answer.picturesStay === undefined ? "" : picturesStayText(answer.picturesStay),
+  ]
     .filter((said) => said !== "")
     .join(" ");

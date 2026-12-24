@@ -33,6 +33,9 @@ export type LooseMoved = {
   readonly unfit: readonly string[];
 };
 
+/** Where the member can delete the pictures that stay: in their pictures, only with the app that added them, or some each. */
+export type PicturesStay = "listed" | "unlisted" | "both";
+
 /** How long one try goes on beginning with pictures after its first: the member may be waiting for the save it follows. */
 const BEGIN_MS = 5_000;
 /** @atproto/pds 0.6.0 takes 200 writes in one `applyWrites`. */
@@ -128,20 +131,22 @@ async function looseIn(narrowings: Narrowed, did: Did, open: Pick<Stored, "image
 
 /**
  * Whether the repo has pictures no public card is known to show: `moves` for those a try takes out of it, `stays` for
- * those none can, `unfit` among them as the last try found them. Undefined when that cannot be told now.
+ * those none can, `unfit` among them as the last try found them, and whether the member's pictures list them: a record
+ * that itself says it is none unset can keep is left out there. Undefined when that cannot be told now.
  */
 export async function loosePictures(
   { stores, narrowings }: { readonly stores: Pick<Stores, "public">; readonly narrowings: Narrowed },
   did: Did,
   unfit: readonly string[] = [],
-): Promise<{ readonly moves: boolean; readonly stays: boolean } | undefined> {
+): Promise<{ readonly moves: boolean; readonly stays?: PicturesStay } | undefined> {
   const open = await readStore(stores.public, did);
   const loose = open.ok ? await looseIn(narrowings, did, open) : undefined;
   if (loose === undefined) return undefined;
   const moving = loose.found.filter(({ file }) => !unfit.includes(file));
+  const [listed, unlisted] = [loose.found.length > moving.length, loose.stays > 0];
   return {
     moves: moving.length + loose.unsure.length > 0,
-    stays: loose.stays + loose.found.length > moving.length,
+    ...(listed || unlisted ? { stays: listed && unlisted ? "both" : listed ? "listed" : "unlisted" } : {}),
   };
 }
 

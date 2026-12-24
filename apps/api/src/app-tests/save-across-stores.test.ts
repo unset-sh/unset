@@ -60,7 +60,7 @@ function world() {
     },
     withdraw: (did) => withdrawAudience(did, audiences),
     moveLoose: async () => ({ ended: "done", unfit: [] }),
-    loose: async () => ({ moves: false, stays: false }),
+    loose: async () => ({ moves: false }),
     publish: (did) =>
       publishPage(did, {
         pages: { cardsLevel: async () => "public" },

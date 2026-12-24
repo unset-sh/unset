@@ -44,7 +44,7 @@ const show = (
   cards: readonly OwnedCard[],
   versions: readonly OwnedCard[],
   picturesPublic = false,
-  picturesStay = false,
+  picturesStay?: "listed" | "unlisted" | "both",
 ) =>
   render(UnfinishedNotice, {
     props: {
@@ -195,13 +195,19 @@ test("a card made private while a picture of it is still public never says that 
 });
 
 const PICTURES_STAY =
-  "Some pictures that another app added to your account stay public. They are larger than unset can move, or in a form it can't read, so anyone can still open them outside unset, though unset finds no public card that shows them. To take one away, delete it in Your pictures if it is listed there, or with that app.";
+  "Some pictures that another app added to your account stay public. They are larger than unset can move, or in a form it can't read, so anyone can still open them outside unset, though unset finds no public card that shows them.";
 
-test("pictures of another app that unset cannot make private are said to stay, and why, with no promise", () => {
-  show([], [], false, true);
-  expect(screen.getByRole("status")).toHaveTextContent(`Some pictures stay public ${PICTURES_STAY}`);
-  document.body.replaceChildren();
-  show([], [], true, true);
+test.each([
+  ["listed", "You can delete them in Your pictures."],
+  ["unlisted", "To take them away, delete them with that app."],
+  ["both", "You can delete some of them in Your pictures, and the others with that app."],
+] as const)("pictures unset cannot make private are said to stay, why, and where to delete them: %s", (where, how) => {
+  show([], [], false, where);
+  expect(screen.getByRole("status")).toHaveTextContent(`Some pictures stay public ${PICTURES_STAY} ${how}`);
+});
+
+test("pictures that stay are told apart from those still being made private", () => {
+  show([], [], true, "listed");
   expect(screen.getAllByRole("status").map((each) => each.textContent)).toEqual([
     expect.stringContaining(PICTURES_LEFT),
     expect.stringContaining(PICTURES_STAY),
@@ -209,8 +215,12 @@ test("pictures of another app that unset cannot make private are said to stay, a
 });
 
 test("a card made private whose picture stays public says so at once", async () => {
-  answer = () => Response.json({ cid: "bafykept", visibility: "only-me", picturesStay: true });
+  answer = () => Response.json({ cid: "bafykept", visibility: "only-me", picturesStay: "unlisted" });
   show([{ ...MINE, visibility: "only-me" }], [THEIRS]);
   await fireEvent.click(screen.getByRole("button", { name: "Keep this one" }));
-  await waitFor(() => expect(said).toEqual([`Text card: set to only me. Saved. ${PICTURES_STAY}`]));
+  await waitFor(() =>
+    expect(said).toEqual([
+      `Text card: set to only me. Saved. ${PICTURES_STAY} To take them away, delete them with that app.`,
+    ]),
+  );
 });

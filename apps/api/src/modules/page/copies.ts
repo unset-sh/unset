@@ -4,13 +4,13 @@
 // job publishes the page again (modules/page/finish-narrowings.ts), without the member.
 import { isDeepStrictEqual } from "node:util";
 import type { Did } from "../../shared/identity/index.ts";
-import type { LooseMoved, loosePictures } from "./loose-pictures.ts";
+import type { LooseMoved, loosePictures, PicturesStay } from "./loose-pictures.ts";
 
 /**
  * What the member is told of pictures no public card shows that anyone can still open. `picturesPublic`: unset makes them
- * private when it can. `picturesStay`: unset cannot keep them, so they stay.
+ * private when it can. `picturesStay`: unset cannot keep them, so they stay; where the member can delete them.
  */
-export type PicturesLeft = { readonly picturesPublic?: true; readonly picturesStay?: true };
+export type PicturesLeft = { readonly picturesPublic?: true; readonly picturesStay?: PicturesStay };
 
 export type Unpublished = {
   /** Records that `did`'s copies may differ from their page from now on. Answers the record's version. */
@@ -87,9 +87,11 @@ export function recordedCopies({
     picturesLeft: async (did: Did): Promise<PicturesLeft> => {
       const standing = await unpublished.owed(did);
       if (standing === null) return {};
-      const { moves, stays } = (await loose(did, standing.unfit)) ?? { moves: true, stays: false };
-      return { ...(moves ? { picturesPublic: true } : {}), ...(stays ? { picturesStay: true } : {}) };
+      const { moves, stays } = (await loose(did, standing.unfit)) ?? { moves: true };
+      return { ...(moves ? { picturesPublic: true } : {}), ...(stays === undefined ? {} : { picturesStay: stays }) };
     },
+    /** The files of the pictures that stay, as far as the member's pictures list them. */
+    unfit: async (did: Did): Promise<readonly string[]> => (await unpublished.owed(did))?.unfit ?? [],
     /** Whether something is owed that can be tried now. */
     owed: async (did: Did): Promise<boolean> => (await unpublished.owed(did))?.waits === false,
   };

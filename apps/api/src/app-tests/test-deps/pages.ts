@@ -77,6 +77,7 @@ export const pageDefaults = {
     withdraw: () => Promise.resolve(true),
     expect: () => Promise.resolve(true),
     picturesLeft: () => Promise.resolve({}),
+    unfit: () => Promise.resolve([]),
     held: () => true,
     run: async (_did, operation) => operation(),
     choose: async (_did, _visibility, change) => ({ kind: "done", value: await change() }),

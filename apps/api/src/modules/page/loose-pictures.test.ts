@@ -194,7 +194,7 @@ describe("moveLoosePictures", () => {
     const STAYS = {
       ended: { ended: "later" as const, unproven: 1, stays: 0, unfit: [] },
       repo: [],
-      told: { moves: true, stays: false },
+      told: { moves: true },
     };
 
     test("shows the version of a picture it names, wherever it stands", async () => {
@@ -202,7 +202,7 @@ describe("moveLoosePictures", () => {
       expect(await beside({ hero: { deep: [use] } })).toEqual({
         ended: DONE,
         repo: [],
-        told: { moves: false, stays: false },
+        told: { moves: false },
       });
     });
 
@@ -222,7 +222,7 @@ describe("moveLoosePictures", () => {
         expect(await beside({ text: `See at://${other}/${IMAGE}/a` })).toEqual({
           ended: DONE,
           repo: [[gone("a")]],
-          told: { moves: true, stays: false },
+          told: { moves: true },
         });
     });
   });
@@ -236,9 +236,9 @@ describe("moveLoosePictures", () => {
     expect(await move({ images }, {}, { read })).toMatchObject({ ended, repo: [[gone("b")]] });
     // The space has a record of it, whose file no more is one.
     expect(await move({ images }, { images }, { read })).toMatchObject({ ended, repo: [[gone("b")]] });
-    expect(await told([])).toEqual({ moves: true, stays: false });
-    expect(await told([OTHER_FILE])).toEqual({ moves: true, stays: true });
-    expect(await told([OTHER_FILE, FILE])).toEqual({ moves: false, stays: true });
+    expect(await told([])).toEqual({ moves: true });
+    expect(await told([OTHER_FILE])).toEqual({ moves: true, stays: "listed" });
+    expect(await told([OTHER_FILE, FILE])).toEqual({ moves: false, stays: "listed" });
   });
 
   test("reads one that was unfit again at each try, and keeps it once its server gives the right file", async () => {
@@ -254,16 +254,21 @@ describe("moveLoosePictures", () => {
     const large = { ...value, image: { ...blob, size: LARGEST_PICTURE_BYTES + 1 } };
     for (const kept of [large, { $type: IMAGE, image: blob }]) {
       const stays = { rkey: "a", cid: CID, value: kept };
-      const told = (images: readonly ListedRecord[], cards: readonly ListedRecord[] = []) =>
-        loosePictures({ stores: { public: store({ images, cards }).repo }, narrowings: { of: async () => [] } }, DID);
+      const told = (images: readonly ListedRecord[], cards: readonly ListedRecord[] = [], unfit: string[] = []) =>
+        loosePictures(
+          { stores: { public: store({ images, cards }).repo }, narrowings: { of: async () => [] } },
+          DID,
+          unfit,
+        );
       const ended = { ended: "later", unproven: 0, stays: 1 };
       expect(await move({ images: [stays] }, {})).toMatchObject({ ended, repo: [], space: [] });
       expect(await move({ images: [stays, picture("b")] }, {})).toMatchObject({ ended, repo: [[gone("b")]] });
-      expect(await told([stays])).toEqual({ moves: false, stays: true });
-      expect(await told([stays, picture("b")])).toEqual({ moves: true, stays: true });
+      expect(await told([stays])).toEqual({ moves: false, stays: "unlisted" });
+      expect(await told([stays, picture("b")])).toEqual({ moves: true, stays: "unlisted" });
+      expect(await told([stays, picture("b")], [], [FILE])).toEqual({ moves: false, stays: "both" });
       const shown = [card("open", "a")];
       expect(await move({ images: [stays], cards: shown }, {})).toMatchObject({ ended: DONE, repo: [] });
-      expect(await told([stays], shown)).toEqual({ moves: false, stays: false });
+      expect(await told([stays], shown)).toEqual({ moves: false });
     }
   });
 

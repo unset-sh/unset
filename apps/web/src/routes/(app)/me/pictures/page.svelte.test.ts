@@ -107,3 +107,13 @@ test("the avatar is public anyway, so nothing is said of its picture", () => {
   render(Page, { props: { data: { ...data, avatar: FILE, pictures }, form: null } as unknown as Props });
   expect(screen.queryByText(/its file is still public in your account/)).toBeNull();
 });
+
+test("a picture unset cannot make private is said to stay public, with no promise", () => {
+  state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
+  const pictures = [{ ...PICTURE, uses: [], stays: true }];
+  render(Page, { props: { data: { ...data, pictures }, form: null } as unknown as Props });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    /^\s*Stays public Another app added this picture\..*delete it\.\s*$/,
+  );
+  expect(screen.queryByText(/as soon as it can/)).toBeNull();
+});

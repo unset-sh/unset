@@ -46,6 +46,7 @@ function world({
         withdraw: async () => true,
         expect: async () => true,
         picturesLeft: async () => ({}),
+        unfit: async () => [],
         run: async (_did, operation) => operation(),
         choose: async (_did, _visibility, change) => ({ kind: "done", value: await change() }),
         held: () => true,

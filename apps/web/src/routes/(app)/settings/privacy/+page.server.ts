@@ -224,7 +224,7 @@ export const actions = {
       undecided: saved.undecided ?? 0,
       late: saved.late === true,
       picturesPublic: saved.picturesPublic === true,
-      picturesStay: saved.picturesStay === true,
+      picturesStay: saved.picturesStay,
     };
   },
 

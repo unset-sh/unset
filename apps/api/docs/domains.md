@@ -415,7 +415,8 @@ A picture another app wrote may be larger than 1,500,000 bytes, no WebP, or anot
 cannot keep a copy of those, so it never deletes the public one: the card closes, and the picture stays. Some records say
 so themselves; of the others the file tells it when it is read, whatever the record says, and `app.page_unpublished.unfit`
 keeps those files' CIDs. The same answers say that apart (`picturesStay`, logged with the reason `stays`), and the member
-is told that it stays, why, and how to delete it. Each later try reads such a file again, so one its server gives rightly
+is told that it stays, why, and where to delete it: in Your pictures when they list it (`listed`), as they do unless
+the record itself breaks the lexicon, else with that app (`unlisted`), or some each way (`both`). Each later try reads such a file again, so one its server gives rightly
 by then still leaves, and the notice ends once the picture is gone. A file that could not be read at all is none of these:
 its card keeps `moving` and is tried again.
 
