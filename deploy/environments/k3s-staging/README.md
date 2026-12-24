@@ -586,9 +586,10 @@ no longer in `local/releases/`, build it first with `./images.sh <earlier commit
 version can use the newer database. `deploy.sh` keeps
 the last migration that an earlier API cannot run on (`unset.sh/schema`) in the ConfigMap `ids`, as `SCHEMA.<database>`, and
 refuses a commit without it before anything stops. The first is `20261223175205`: it takes the foreign key from `auth.session`
-that an API from before it relies on to sign browsers out. The number is kept just before the migration, so it stays when that
+that an API from before it relies on to sign browsers out. From `20261224013405` on, a deletion that has begun says what it takes to
+go on; an API from before it lets any fresh sign-in finish one. The number is kept just before the migration, so it stays when that
 fails. To go back then, look first whether the database has it:
-`SELECT name FROM drizzle.__drizzle_migrations WHERE name LIKE '20261223175205%'`. Only if there is no row, take the key out of
+`SELECT name FROM drizzle.__drizzle_migrations WHERE name LIKE '<the number the refusal names>%'`. Only if there is no row, take the key out of
 `ids` and deploy the earlier commit. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
 the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
 restore has not.
