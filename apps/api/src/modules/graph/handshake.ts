@@ -4,7 +4,7 @@
 import { recordCid } from "@unset-sh/lexicons";
 import { within } from "../../utils/within.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import { isEndOf } from "./ended.ts";
+import { isEndOf, type Name, ofAttempt } from "./ended.ts";
 import type { GraphPorts, Read, SpaceReading } from "./types.ts";
 import {
   type Allowance,
@@ -322,4 +322,42 @@ export const refTo = (refs: readonly Ref[], asker: Did, id: unknown) =>
   refs.find((ref) => askedBy(ref, asker) && keyOf(ref) === id);
 /** Whether `me` made the request `ref` themselves. */
 export const askedBy = (ref: Ref, me: Did) => ref.uri.includes(`/self/${me}/`);
+
+/**
+ * Whose request the key `id` is in `value`, a friend record of `me`'s or a yes of theirs under way: both where the two
+ * asked under one key, and none where it does not say. The requests other apps read say it themselves. Without them, a
+ * request that waits is the member's, a yes says what it answers, and an accepted record keeps the other person's key
+ * beside its own when the member said yes (`deliver`), and none when they were told of one (`applyFriend`).
+ */
+function askersOf(value: unknown, me: Did, id: string): readonly ("mine" | "theirs")[] {
+  const refs = requestsOf(value).filter((ref) => keyOf(ref) === id);
+  if (refs.length > 0) return refs.map((ref) => (askedBy(ref, me) ? "mine" : "theirs"));
+  const responseTo = field(value, "responseTo");
+  if (typeof responseTo === "string") return [responseTo === id ? "theirs" : "mine"];
+  if (field(value, "requestId") !== id) return [];
+  const state = field(value, "state");
+  if (state === "pending") return ["mine"];
+  const peer = field(value, "peerRequestId");
+  if (state !== "accepted" || (peer !== undefined && peer !== id)) return [];
+  return [peer === undefined ? "mine" : "theirs"];
+}
+
+/** What a page calls the friendship `record` of `me`'s, or the request that waits; the oldest records have no name. */
+export function nameIt(record: unknown, me: Did): Name | undefined {
+  const id = field(record, "requestId");
+  if (typeof id !== "string") return undefined;
+  const [by] = askersOf(record, me, id);
+  return by === undefined ? { id } : { id, by };
+}
+
+/**
+ * Whether `name` is of `value`, a friend record of `me`'s or a yes of theirs under way. One that says whose request it is
+ * is of none that is another's, or that does not say: what is over is an exception, as there is nothing left to end.
+ */
+export function isNamed(value: unknown, name: Name, me: Did): boolean {
+  if (!ofAttempt(value, name.id)) return false;
+  if (name.by === undefined) return true;
+  const askers = askersOf(value, me, name.id);
+  return askers.includes(name.by) || (askers.length === 0 && field(value, "state") === "ended");
+}
 export const refOf = (request: unknown): Ref | undefined => requestsOf({ requests: [field(request, "ref")] })[0];

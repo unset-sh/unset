@@ -140,6 +140,9 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   };
 };
 
+/** The longest name the API has for a friendship: an ID of 128 characters, and whose request it is. */
+const MAX_FRIENDSHIP = 135;
+
 /** Asks this member to accept a follow or a friendship, or withdraws or ends it; the page shows the new state. */
 async function relate({ request, locals, cookies, params }: Parameters<Actions[string]>[0], kind: "follow" | "friend") {
   const member = locals.member;
@@ -150,7 +153,10 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
   const ask = form.get("ask") === "1";
   // Which friendship the page showed: an old page ends no newer one. The oldest records have no name to send.
   const friendship = form.get("friendship") ?? undefined;
-  if (friendship !== undefined && (typeof friendship !== "string" || friendship === "" || friendship.length > 128))
+  if (
+    friendship !== undefined &&
+    (typeof friendship !== "string" || friendship === "" || friendship.length > MAX_FRIENDSHIP)
+  )
     return fail(400, { error: messageOf("http.bad_request") });
   if (kind === "friend" && ask) {
     const counted = await services().limiter.consume("friendAsk", { did: `${member.did} ${did}` });

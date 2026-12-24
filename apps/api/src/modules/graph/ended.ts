@@ -7,6 +7,21 @@ import type { Audience } from "../../shared/records/audience.ts";
 import type { Closing, Ended, Seen, StaleGrant } from "./contracts.ts";
 import { field, idOf, stateOf } from "./types.ts";
 
+/**
+ * Which friendship a page shows: the key of a request, and whose request it is. A key alone does not tell two apart, as
+ * whoever was asked can ask back under the same one. Without `by` it is not known, or the page is an older one.
+ */
+export type Name = { readonly id: string; readonly by?: "mine" | "theirs" };
+/** A name as a page has it and sends it back. */
+export const nameText = ({ id, by }: Name): string => (by === undefined ? id : `${by}:${id}`);
+export function nameIn(text: string): Name {
+  const by = (["mine", "theirs"] as const).find((each) => text.startsWith(`${each}:`));
+  return by === undefined ? { id: text } : { id: text.slice(by.length + 1), by };
+}
+/** The same friendship as the other person names it. */
+export const fromTheirSide = ({ id, by }: Name): Name =>
+  by === undefined ? { id } : { id, by: by === "mine" ? "theirs" : "mine" };
+
 /** A date is 32 characters at most, with microseconds and an offset; what is longer is no date, and has to fit in a row. */
 const dateOf = (record: unknown): string => String(field(record, "createdAt")).slice(0, 32);
 export function seenOf(record: unknown): Seen {
@@ -15,7 +30,10 @@ export function seenOf(record: unknown): Seen {
   return { at: dateOf(record), ...(id === undefined ? {} : { id }) };
 }
 /** The friendship an ending is about where nothing but its name was known, as the record could not be read or was gone. */
-export const nameOnly = (seen: Seen | undefined): string | undefined => (seen?.at === "" ? seen.id : undefined);
+export const nameOnly = (seen: Seen | undefined): Name | undefined =>
+  seen?.at === "" && seen.id !== undefined
+    ? { id: seen.id, ...(seen.by === undefined ? {} : { by: seen.by }) }
+    : undefined;
 /** Whether `record` is the one `seen` names: a friendship by its request, which stays while the rest is brought up to date. */
 export const isSeen = (record: unknown, seen: Seen): boolean =>
   seen !== null &&

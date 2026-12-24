@@ -51,7 +51,7 @@ test("the friendship the page showed goes along when it is ended, and a changed 
   });
   expect(relate).toHaveBeenCalledWith("t", expect.any(String), "friend", false, expect.anything(), "3lzy2ji4nxx2k");
   relate.mockClear();
-  for (const friendship of ["", "x".repeat(129)])
+  for (const friendship of ["", "x".repeat(136)])
     expect(await actions.friend?.(event({ friendship }))).toMatchObject({ status: 400 });
   expect(relate).not.toHaveBeenCalled();
 });
