@@ -24,16 +24,13 @@ vi.mock("$app/paths", () => ({
     route.replace("/(app)", "").replace("[actor=actor]", params.actor),
 }));
 
-const event = () =>
+const event = (fields: Record<string, string> = { on: "0" }) =>
   ({
     locals: { member: { token: "t" }, deadline: AbortSignal.timeout(5000) },
     cookies: {},
     request: new Request("https://unset.test/@a", {
       method: "POST",
-      body: new URLSearchParams({
-        did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
-        on: "0",
-      }),
+      body: new URLSearchParams({ did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", ...fields }),
     }),
   }) as Parameters<NonNullable<typeof actions.mute>>[0];
 
@@ -47,10 +44,7 @@ test("an unavailable backend fails the mute with a message and its kind", async 
 
 test("asking the same person to be friends too often says how long to wait", async () => {
   consume.mockResolvedValue({ ok: false, retryAfterS: 40_000 });
-  const asking = event();
-  const body = new URLSearchParams({ did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", ask: "1" });
-  asking.request = new Request("https://unset.test/@a", { method: "POST", body });
-  expect(await actions.friend?.(asking)).toMatchObject({
+  expect(await actions.friend?.(event({ ask: "1" }))).toMatchObject({
     status: 429,
     data: { kind: "friend", error: "You asked them recently. You can ask again in 12 hours." },
   });
