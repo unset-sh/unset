@@ -4,8 +4,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { did as ann, otherDid as bob, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { CompleteResult } from "../libs/auth/atproto-plugin.ts";
+import { browserKey } from "../libs/atproto/oauth/grant.ts";
 import { createAuthDatabase, createSessionSweep } from "../libs/auth/index.ts";
 import { createSignInAttempts } from "../libs/auth/sign-in-attempts.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -475,6 +477,25 @@ describe("two first visits, the second page's answer late, so the browser has ha
     await minutesLater(40);
     expect(await api.whoIs(anns, FIRST)).toBeNull();
     expect(await signedIn()).toEqual([]);
+  });
+
+  test("a first use that waited for its turn until the hour was over comes too late", async () => {
+    const api = await replica();
+    const anns = await signInAs(api, ann, FIRST);
+    const holder = await postgres.connectAs(database, "backend", 1);
+    closing.push(() => holder.close());
+    const waiting = `FROM pg_stat_activity WHERE datname = '${database}' AND wait_event = 'advisory'`;
+    let use: Promise<string | null> | undefined;
+    await holder.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(${LockNamespace.signInAttempts}::int4, hashtext(${browserKey(FIRST)}))`;
+      use = api.whoIs(anns, FIRST);
+      for (const end = Date.now() + 5_000; (await sql(`SELECT count(*) ${waiting}`)) !== "1"; await Bun.sleep(5))
+        if (Date.now() > end) throw new Error("it does not wait");
+      // Its hour ends just after its transaction began, so before it has its turn.
+      await sql(`UPDATE auth."session" SET "createdAt" =
+        (SELECT xact_start ${waiting}) - interval '1 hour' + interval '1 millisecond'`);
+    });
+    expect(await use).toBeNull();
   });
 
   test("a session no browser has used yet is not kept longer by requests that are refused", async () => {
