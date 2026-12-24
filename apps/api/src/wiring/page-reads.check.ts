@@ -59,9 +59,15 @@ const RUNS = 15;
 
 const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 const rkeyOf = (at: number) => `3jzfcijpj2z${"234567abcdefghij"[at]}a`;
-const cardOf = (text: string, images: Json[] = []) => ({
+type Use = { readonly image: { readonly uri: string; readonly cid: unknown }; readonly alt: string };
+/** A text card whose words show each of its pictures: one it only lists is served to nobody but the owner. */
+const cardOf = (text: string, images: Use[] = []) => ({
   $type: CARD_COLLECTION,
-  content: { $type: "sh.unset.md.defs#document", text, ...(images.length === 0 ? {} : { images }) },
+  content: {
+    $type: "sh.unset.md.defs#document",
+    text: [text, ...images.map(({ image }) => `![](${image.uri})`)].join(" "),
+    ...(images.length === 0 ? {} : { images }),
+  },
 });
 
 let postgres: TestPostgres;
