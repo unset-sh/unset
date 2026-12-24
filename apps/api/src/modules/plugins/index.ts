@@ -366,7 +366,7 @@ export function plugin({
         const found = await spaceValues.kept(session.did).catch(() => null);
         if (found === null) return status(503, problem(503, "plugin_data_unavailable"));
         return {
-          data: found.kept.map(({ key, plugin, installed, deleting }) => ({ key, ...plugin, installed, deleting })),
+          data: found.kept.map(({ key, plugin, deleting }) => ({ key, ...plugin, deleting })),
           more: found.more,
         };
       },

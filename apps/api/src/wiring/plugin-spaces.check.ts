@@ -52,8 +52,7 @@ async function interruptedErasure(did: Did) {
 
 function valuesOf(ports = spaces) {
   const { marked, deletions } = memoryDeletions();
-  const installations = { list: () => Promise.resolve(new Map()) };
-  return { marked, ...createSpaceValues({ spaces: ports, deletions, installations, countWrite: always }) };
+  return { marked, ...createSpaceValues({ spaces: ports, deletions, countWrite: always }) };
 }
 
 const recordsOf = (did: Did, key: string, collection: string) =>
@@ -134,7 +133,7 @@ test("what an erasure that stopped half way left is exported, given to no plugin
   expect(await recordsOf(did, keyOf(NOTES), sh.unset.fence.$type)).toMatchObject({ kind: "ok", value: [] });
 
   // The export (kept) has it, and says that deleting it is unfinished.
-  const left = { key: keyOf(NOTES), plugin: NOTES, deleting: true, installed: false, values: { "k.k": { n: 1 } } };
+  const left = { key: keyOf(NOTES), plugin: NOTES, deleting: true, values: { "k.k": { n: 1 } } };
   expect((await values.kept(did)).kept).toEqual([left]);
   // The member adds the plugin again: it is asked to finish the deletion first, and nothing of it reaches the plugin.
   expect(await values.state(did, NOTES)).toBe("deleting");
@@ -239,7 +238,7 @@ test.each(Object.entries(OTHER_WAYS))(
     expect(await spaces.read(did, keyOf(NOTES))).toBeNull();
     expect(await values.state(did, NOTES)).toBe("deleting");
 
-    const left = { key: keyOf(NOTES), plugin: NOTES, deleting: true, installed: false, values: {} };
+    const left = { key: keyOf(NOTES), plugin: NOTES, deleting: true, values: {} };
     expect((await values.kept(did)).kept).toEqual([left]);
     expect(await values.delete(asUser(did), keyOf(NOTES))).toBe("deleted");
     expect(values.marked.size).toBe(0);

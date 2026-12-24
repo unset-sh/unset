@@ -40,7 +40,6 @@ async function writeUnderWay() {
   const values = createSpaceValues({
     spaces,
     deletions: memoryDeletions().deletions,
-    installations: store,
     countWrite: () => Promise.resolve(true),
   });
   const allowed = async (did: Did) => {

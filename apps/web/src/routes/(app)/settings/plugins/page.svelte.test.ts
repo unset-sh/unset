@@ -186,8 +186,8 @@ test("one whose removal did not finish is asked the same when it is added again,
 
 test("what plugins stored is listed whether or not the plugin is there, and can be deleted", () => {
   const stored = [
-    { key: "gone:did:web:unset.sh", name: "gone", author: "did:web:unset.sh", installed: false, deleting: true },
-    { key: "Odd", installed: false, deleting: false },
+    { key: "gone:did:web:unset.sh", name: "gone", author: "did:web:unset.sh", deleting: true },
+    { key: "Odd", deleting: false },
   ];
   const { unmount } = render(Page, {
     props: { data: { stored, valuesStay: true, plugins: [], withdrawn: [] } as never, params: {}, form: null },

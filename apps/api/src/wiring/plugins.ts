@@ -98,7 +98,6 @@ export function wirePlugins(
     ? createSpaceValues({
         spaces: createPluginSpaces(pdsCall),
         deletions: createPluginDeletions(pool),
-        installations: pluginInstallations,
         // One count for all of a member's plugins, as the limit is the account's, and one for the options they choose.
         countWrite: async (member, writer) =>
           (await valueLimits?.[writer](member, writer === "plugins" ? "all" : "options")) ?? false,

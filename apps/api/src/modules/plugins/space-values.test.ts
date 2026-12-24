@@ -3,16 +3,16 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { asUser } from "../../shared/identity/test-user.ts";
-import { type HeldInstallation, MAX_DATA_BYTES } from "./broker.ts";
+import { MAX_DATA_BYTES } from "./broker.ts";
 import { createSpaceValues, MAX_KEPT_SPACES, pluginOf, spaceKeyOf, type Writer } from "./space-values.ts";
-import { heldAs, memoryDeletions, memorySpaces } from "./test-ports.ts";
+import { memoryDeletions, memorySpaces } from "./test-ports.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const NOTES = { author: "did:web:example.com", name: "notes" };
 const NOTES_KEY = "notes:did:web:example.com";
 const always = () => Promise.resolve(true);
 
-function setup(installed: readonly (typeof NOTES)[] = []) {
+function setup() {
   const memory = memorySpaces();
   const { deletions, marked } = memoryDeletions();
   const counted: Writer[] = [];
@@ -20,17 +20,6 @@ function setup(installed: readonly (typeof NOTES)[] = []) {
   const values = createSpaceValues({
     spaces: memory.spaces,
     deletions,
-    installations: {
-      list: () =>
-        Promise.resolve(
-          new Map(
-            installed.map(({ name, author }) => [
-              name,
-              heldAs({ enabled: true, operations: [], author }) as HeldInstallation,
-            ]),
-          ),
-        ),
-    },
     countWrite: (_member, writer) => {
       counted.push(writer);
       limit[writer] -= 1;
@@ -143,22 +132,21 @@ describe("a write", () => {
 
 describe("what is kept", () => {
   test("is listed for removed plugins and for a space no plugin of ours has, which is given to none", async () => {
-    const { store, spaces, kept } = setup([NOTES]);
+    const { store, spaces, kept } = setup();
     await store.write(ME, NOTES, "k", { n: 1 }, always);
     await store.write(ME, { ...NOTES, name: "gone" }, "k", { n: 2 }, always);
     const { fence } = await spaces.open(ME, "Odd key");
     await spaces.change(ME, "Odd key", fence, [{ op: "put", rkey: "x", value: { n: 1 }, held: false }]);
     await spaces.open(ME, "empty:did:web:example.com");
     expect((await kept(ME)).kept).toEqual([
-      { key: NOTES_KEY, plugin: NOTES, deleting: false, installed: true, values: { "k.k": { n: 1 } } },
+      { key: NOTES_KEY, plugin: NOTES, deleting: false, values: { "k.k": { n: 1 } } },
       {
         key: "gone:did:web:example.com",
         plugin: { ...NOTES, name: "gone" },
         deleting: false,
-        installed: false,
         values: { "k.k": { n: 2 } },
       },
-      { key: "Odd key", plugin: null, deleting: false, installed: false, values: { x: { n: 1 } } },
+      { key: "Odd key", plugin: null, deleting: false, values: { x: { n: 1 } } },
     ]);
   });
 
@@ -286,7 +274,7 @@ describe("a deletion", () => {
         const { held, kept, stateOf, marked, store, spaces, under, delete: remove } = await emptied(how);
         expect(await stateOf(ME, NOTES)).toBe("deleting");
         expect(await kept(ME)).toEqual({
-          kept: [{ key: NOTES_KEY, plugin: NOTES, deleting: true, installed: false, values: {} }],
+          kept: [{ key: NOTES_KEY, plugin: NOTES, deleting: true, values: {} }],
           more: false,
         });
         expect(await remove(asUser(ME), NOTES_KEY)).toBe("deleted");

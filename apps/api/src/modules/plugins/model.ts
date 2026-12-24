@@ -118,7 +118,6 @@ export const StoredList = closed({
       key: t.String(),
       name: t.Optional(t.String()),
       author: t.Optional(t.String()),
-      installed: t.Boolean(),
       /** A deletion of it began and has not finished: deleting it again finishes. */
       deleting: t.Boolean(),
     }),

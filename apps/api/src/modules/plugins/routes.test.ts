@@ -45,7 +45,6 @@ function spaceValues() {
   const values = createSpaceValues({
     ...memory,
     ...memoryDeletions(),
-    installations: { list: async () => new Map() },
     countWrite: async () => {
       await count.before();
       return true;
