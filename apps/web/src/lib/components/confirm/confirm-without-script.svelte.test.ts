@@ -40,3 +40,17 @@ test("the last answer is shown: sent, refused, then confirmed", () => {
   expect(screen.getByRole("status")).toHaveTextContent("Confirmed for the next five minutes. Then delete.");
   expect(confirmed.container.querySelector('[action="?/codeCheck"]')).toBeNull();
 });
+
+test("a code entered to delete the account says so to the API, and no other does", () => {
+  const purposes = (container: HTMLElement) =>
+    [...container.querySelectorAll<HTMLFormElement>('form[action^="?/codeCheck"]')].map((form) =>
+      new FormData(form).get("purpose"),
+    );
+  const deleting = render(ConfirmWithoutScript, {
+    props: { methods: all, answer: {}, then, purpose: "account_deletion" },
+  });
+  expect(new Set(purposes(deleting.container))).toEqual(new Set(["account_deletion"]));
+  deleting.unmount();
+  const { container } = render(ConfirmWithoutScript, { props: { methods: all, answer: {}, then } });
+  expect(new Set(purposes(container))).toEqual(new Set([null]));
+});

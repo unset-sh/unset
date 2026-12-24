@@ -28,13 +28,17 @@ function world(more: Partial<LevelTurnDeps> = {}) {
         await Bun.sleep(slow.ofMs);
         return row === undefined ? [] : [row];
       },
+      sentOn: () => Promise.resolve(undefined),
+      known: () => Promise.resolve({ repo: null, level: null, indexed: new Map() }),
     },
     write: async (change) => {
       await Bun.sleep(slow.writeMs);
       return change({
         begin,
         update: async (_did, held, to) => (row = { ...held, ...to } as Narrowing),
-        clear: async () => void (row = undefined),
+        clear: async () => ((row = undefined), null),
+        sending: () => Promise.resolve(),
+        behind: () => Promise.resolve(),
       });
     },
     record: (did, level, _over, inTime) =>

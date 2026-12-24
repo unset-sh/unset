@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "./identity/index.ts";
-import { createTrust, DAILY_LIMITS, type NetworkHistory, type TrustPorts, type TrustRow } from "./trust.ts";
+import {
+  createSettled,
+  createTrust,
+  DAILY_LIMITS,
+  type NetworkHistory,
+  type TrustPorts,
+  type TrustRow,
+  type TrustState,
+} from "./trust.ts";
 
 const NEW = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const FRIEND = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -436,5 +444,32 @@ describe("new accounts earn trust", () => {
     });
     expect((await flaky.review(NEW)).standing.limited).toBe(true);
     expect((await trust.review(NEW)).standing.limited).toBe(true);
+  });
+});
+
+describe("whether an account is settled", () => {
+  const AT = new Date("2026-12-01T00:00:00Z");
+  const days = (n: number) => new Date(AT.getTime() - n * 86_400_000);
+  const ask = (joined: Date | null, state?: TrustState) =>
+    createSettled({
+      joinedAt: async () => joined,
+      get: async () => (state === undefined ? null : { state, liftsAt: AT, checkedAt: null }),
+      now: () => AT,
+    })("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did);
+
+  test("one that never joined unset is not, though its page is under no limits", async () => {
+    expect(await ask(null)).toBe(false);
+  });
+
+  test("one is seven days after it joined, unless a report or a moderator holds it", async () => {
+    expect(await ask(days(6), "limited")).toBe(false);
+    // The limits lifted early, which a few accounts can do for one another.
+    expect(await ask(days(6), "lifted")).toBe(false);
+    expect(await ask(days(8), "lifted")).toBe(true);
+    // Its row still says limited until something asks, and it may have none yet.
+    expect(await ask(days(8), "limited")).toBe(true);
+    expect(await ask(days(8))).toBe(true);
+    expect(await ask(days(8), "held")).toBe(false);
+    expect(await ask(days(8), "restricted")).toBe(false);
   });
 });

@@ -152,7 +152,9 @@ async function api({
       guard: undefined as unknown as NetGuard,
       identity,
       pdsCall: () => Promise.reject(new Error("not used")),
+      grantServer: () => Promise.reject(new Error("not used")),
       valkey: undefined,
+      settledMember: async () => true,
     },
     held,
   );

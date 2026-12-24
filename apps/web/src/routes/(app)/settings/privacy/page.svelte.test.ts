@@ -65,6 +65,21 @@ test("a page closed while a picture of it is still public says so", () => {
   );
 });
 
+test("a page closed while a picture of another app stays public says that it stays", () => {
+  const { container } = draw({
+    saved: "only-me",
+    unmoved: 0,
+    finishing: false,
+    late: false,
+    undecided: 0,
+    picturesPublic: false,
+    picturesStay: "listed",
+  });
+  expect(container.querySelector("#result")).toHaveTextContent(
+    /^Saved\. Some pictures that another app added to your account stay public\./,
+  );
+});
+
 const MOVING =
   "unset is still moving your cards, and others may see them until then. If a card needs a choice from you, the editor asks you.";
 
@@ -136,4 +151,15 @@ test("each part that failed to load says so with Try again, never an empty list"
   const again = screen.getAllByRole("link", { name: /Try again/ });
   expect(again.filter((link) => link.getAttribute("href") === "/settings/privacy").length).toBeGreaterThanOrEqual(5);
   expect(screen.queryByText("Nobody yet.")).not.toBeInTheDocument();
+});
+
+test.each([
+  [true, "Your server seems to have gone back to an earlier state. Some things you had closed may be there again."],
+  [false, "It was opened to more people outside unset, or a change here didn't finish."],
+])("a page that waits for the member's choice says why, put back: %s", (putBack, why) => {
+  const opened = { ...data, visibility: "only-me", reopened: true, putBack };
+  render(Page, { props: { data: opened, form: null } as unknown as Props });
+  expect(screen.getByRole("status")).toHaveTextContent(
+    `Save who can see your page again ${why} Until you save your choice, unset keeps to the one shown here.`,
+  );
 });

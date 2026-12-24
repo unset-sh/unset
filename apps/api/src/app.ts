@@ -64,6 +64,17 @@ export type InternalApiDeps = health.HealthDeps &
     readonly webOrigin: string;
   };
 
+/** Chat's answers stay as they are until its own work: its door hears of a refused report as of one that was not sent. */
+function reportForChat(report: InternalApiDeps["report"]): InternalApiDeps["report"] {
+  return (
+    report &&
+    (async (...asked) => {
+      const sent = await report(...asked);
+      return !sent.ok && sent.failure === "failed" ? { ok: false, failure: "pds_unreachable" } : sent;
+    })
+  );
+}
+
 /**
  * A throwing `may` is no decision: the same `unavailable` a route already refuses with 503, before it calls the PDS,
  * the store, or anything else. The authorizer (libs/postgres/authorizer.ts) already answers `unavailable` instead of throwing;
@@ -167,7 +178,7 @@ export function internalApi(
     .use(linkPreviews.plugin({ ...given, previewPlaces }))
     .use(reports.plugin(given))
     .use(communities.plugin(given))
-    .use(chat.plugin(given))
+    .use(chat.plugin({ ...given, report: reportForChat(given.report) }))
     .use(plugins.plugin(given))
     .use(agents.plugin(given))
     .use(spaceSync.plugin(given));

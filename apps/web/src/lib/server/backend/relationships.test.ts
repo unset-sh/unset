@@ -42,6 +42,12 @@ describe("backend relationships characterization", () => {
       method: "DELETE",
       body: undefined,
     });
+    const named = over(409, problem(409, "friendship_changed"));
+    expect(await named.accounts.relate(TOKEN, DID, "friend", false, signal, "3lzy2ji4nxx2k")).toMatchObject({
+      ok: false,
+      code: "graph.friendship_changed",
+    });
+    expect(new URL(named.seen[0]?.url ?? "").search).toBe("?friendship=3lzy2ji4nxx2k");
     expect(withdrawn.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(withdrawn.seen[0]?.headers.has("cookie")).toBe(false);
     expect(withdrawn.seen[0]?.signal).toBe(signal);
@@ -260,6 +266,22 @@ describe("backend relationships characterization", () => {
     expect(
       await over(503, problem(503, "reports_unavailable")).accounts.report(TOKEN, DID, "spam", undefined, deadline()),
     ).toEqual({ ok: false, code: "report.unavailable" });
+  });
+
+  test("a refused report says so, and does not ask to try again", async () => {
+    const visitors = { subject: DID, reason: "spam" as const };
+    const answers = async (status: number, code: string) => [
+      await over(status, problem(status, code)).accounts.report(TOKEN, DID, "spam", undefined, deadline()),
+      await over(status, problem(status, code)).accounts.visitorReport(visitors, deadline()),
+    ];
+    const both = (code: string) => [
+      { ok: false, code },
+      { ok: false, code },
+    ];
+    expect(await answers(502, "failed")).toEqual(both("report.refused"));
+    expect(messageOf("report.refused")).not.toMatch(/again|later/i);
+    expect(await answers(503, "reports_unavailable")).toEqual(both("report.unavailable"));
+    expect(messageOf("report.unavailable")).toContain("Try again");
   });
 
   test("GRAPH maps untrusted_origin while rejecting unknown refusal codes", async () => {

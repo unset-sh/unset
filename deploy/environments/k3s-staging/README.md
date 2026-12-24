@@ -193,14 +193,19 @@ not read it, as with a look saved in the page (`page-look`,
 sender hidden in Postgres (`inbox-choices`,
 [0031](../../../docs/decisions/0031-the-inbox-reads-what-a-member-hides-from-postgres.md)) or an event a member was told
 of already or that was taken back (`notice-events`,
-[One event, one notice](../../../docs/protocol/notification-settings.md#one-event-one-notice)). Use this `deploy.sh` for going back too: that
+[One event, one notice](../../../docs/protocol/notification-settings.md#one-event-one-notice)), or lets through what
+the new ones refuse, as with a session whose browser did not use it within its hour (`first-use`) or a deletion that
+stopped part-way (`deletion-begun`). Use this `deploy.sh` for going back too: that
 commit's own does not stop them.
 
 Some migrations take away what a running API relies on. The manifest has the number of the last one like that
-(`unset.sh/schema`), and when the running copies have another, or none, `deploy.sh` stops both before it migrates. The site is then away until
+(`unset.sh/schema`), and when the running copies have another, or none, `deploy.sh` stops both, and the indexer where one runs, before it migrates. The site is then away until
 the new copies are ready, and stays away if the migration fails: correct it and run it again. The first is
-`20261223175205`, which takes the foreign key that earlier copies sign browsers out by. Whoever adds such a migration
-puts its number in [kubernetes.yaml](../../services/unset/kubernetes.yaml), in the same commit.
+`20261223175205`, which takes the foreign key that earlier copies sign browsers out by. After `20261224084000` earlier
+copies would leave the proof that a member wants one version of a page or card on another
+([why](../../../apps/api/docs/domains.md#a-repo-put-back-to-an-earlier-state)). Whoever adds such a migration
+puts its number in [kubernetes.yaml](../../services/unset/kubernetes.yaml) and at the end of `schemas` in
+[restore.sh](restore.sh), in the same commit.
 
 The manifest also names where the API's plugins come from and that an operator approves them (`unset.sh/plugin-source`).
 When that name differs, in either direction, both copies are gone before the script changes a Secret, a setting or the
@@ -265,9 +270,10 @@ being set.
 
 Kubernetes gives a log no age limit: the kubelet starts a new file at a size only
 (https://kubernetes.io/docs/concepts/cluster-administration/logging/), so a quiet container's lines would stay for months.
-Each node therefore needs a daily job, which the role `container_logs` of the playbook that sets up the nodes installs. It
-starts a new file for every running container and deletes those closed 29 days ago or more. `kubectl logs` then shows a day
-at most; older files are in `/var/log/pods` on the node. A backup of a node's system disk keeps its logs for longer.
+Each node therefore needs a daily job. **It is prepared, not installed yet**, so nothing limits the age of these logs today.
+The role `container_logs`, for the playbook that sets up the nodes, will start a new file for every running container each
+day and delete those closed 29 days ago or more. `kubectl logs` then shows a day at most; older files are in `/var/log/pods`
+on the node. A backup of a node's system disk keeps its logs for longer.
 
 `smoke.ts` signs up a new member on the PDS, confirms the mailed
 code, makes a profile with a picture, opens it signed out, signs in again, uses a plugin, searches the web, and writes a
@@ -289,8 +295,8 @@ and more than two pictures at once are told to try again.
 and whether one of them [reads the public records](#who-reads-the-public-records)
 ([the signs](../staging/README.md#health-metrics-and-alerts)). When a sign lasts over three minutes the Job fails, and
 `./cluster.sh kubectl -n unset logs job/<name>` says which. The last three failed Jobs of each kind stay, so an old one can
-be there after all is well again: compare `LAST_GOOD` with `LAST`. It does not cover how many records wait to
-be read, the certificates of web and the image worker, or the backup, whose own Jobs show here.
+be there after all is well again: compare `LAST_GOOD` with `LAST`. It does not cover
+the certificates of web and the image worker, or the backup, whose own Jobs show here.
 
 ## The backup
 
@@ -329,9 +335,17 @@ Run one by hand with `./cluster.sh kubectl -n unset create job <name> --from=cro
 A restore brings back who was deleted after it was made. `backup-deletions` saves the list of accounts deleted in the
 last six weeks: their DIDs and nothing else. A restore takes that list once more after
 everything that writes has stopped, and queues each of them for deletion again before the API starts. The edge stays
-closed until the last of them is deleted. A list says how many it holds, so an empty one is not a missing one. **The hourly
-run is off (`suspend: true`) until Alex decides.** It is for a database that is lost: then no last list can be taken, and
-who left since the newest list comes back. A list goes back six weeks, so an older set is refused.
+closed until the last of them is deleted. A list says how many it holds, so an empty one is not a missing one. A list goes
+back six weeks, so an older set is refused.
+
+It also runs by itself every hour, at a quarter past, for a database that is lost: then no last list can be taken. **An
+hourly list still misses up to an hour of deletions, and more when a run failed.** Who left since the newest one comes back,
+and nobody can tell who that was. That no deletion is lost is a condition for real members, and this does not meet it.
+
+**During a restore every backup is paused,** this one too, so that no list read from a database half put back becomes the
+newest one. `restore.sh` pauses them, `deploy.sh` keeps them so, and `open` starts them again once all its checks have passed.
+Outside a restore `deploy.sh` says nothing about it: a backup that you paused by hand stays paused until you start it, or
+until a restore opens. See which are paused: `./cluster.sh kubectl -n unset get cronjobs`.
 
 Single things a member deleted, such as a post, a picture or what a plugin stored, come back too, and nothing deletes them again.
 
@@ -341,10 +355,10 @@ It drops everything written since the backup, so it needs Alex's decision. It al
 until deletions, sessions and rights are settled, and whatever fails or cannot be read stops it with the site closed.
 
 1. `./restore.sh start r1`, or `./restore.sh start r1 2026-12-24` for the last set of that day. `r1` is a name you choose. It
-   closes the edge, stops everything that writes, waits for running backups, takes the last list of deleted accounts, and
+   closes the edge, stops everything that writes, pauses the backups and waits for running ones, takes the last list of deleted accounts, and
    loads the set into new databases and volumes beside the old ones. Only when every row count matches does it switch.
 2. `./deploy.sh <commit>`. It starts everything on what was restored. The edge stays closed.
-3. `./restore.sh open`. It opens the edge once no deletion is due, no earlier session is left, the API's keys open every
+3. `./restore.sh open`. It starts the backups again and opens the edge once no deletion is due, no earlier session is left, the API's keys open every
    sealed value and [the health look](#look-for-what-needs-someone) was once without a finding. When it says what is still
    wrong, wait or put that right, and run it again. **From the moment it opens there is no way back.**
 4. When you are sure, delete what was replaced. `open` prints the names. **It still holds members who have left since.**
@@ -364,12 +378,15 @@ until deletions, sessions and rights are settled, and whatever fails or cannot b
 - **On a new cluster** deploy first, so that there is something to restore beside, and then `start-lost`.
 
 Use the same checkout and the same `local/` as the last deployment: `restore.sh` applies the manifests that one wrote there.
-Nobody starts a backup by hand until the edge is open.
+Nobody starts a backup by hand, or takes the pause off one, until the edge is open.
 
 What it ends, because the backup may hold one that was ended since: every sign-in and every one under way, open confirmation, stored sign-in at a
 PDS and agent's consent in the app; every session, app's grant and app password on the PDS and the group host; every
 plugin, until it is [approved again](#approve-a-plugin-or-switch-it-off). Members sign in again, with the same account, passkeys and second factor. The app
 still tells each server that the sign-ins it gave are over, for a day.
+
+Whose account deletion had begun without being finished still sees that, and confirms again to finish it. One that began
+after the backup, and had not come to what unset keeps itself, is not known any more: the member asks for it again.
 
 **Search is thin at first.** The public index is emptied of what the network can say again, so that nobody is shown who was
 suspended or closed since; who was closed at the backup stays so. Tap then reads every account afresh. Until it has, people
@@ -388,7 +405,8 @@ done
 **A page can stay closed until its member writes again.** Where a member deleted a record between the night's copies of the
 PDS and of the database, the restored PDS is older than what the app knows, and an older state never opens a page.
 
-The edge may open before that.
+The edge may open before that, but `restore.sh open` refuses while what waits has not become fewer for 15 minutes
+(`indexBehindS`), as it can while many accounts are read: wait and run it again.
 
 **Who sees a page.** The PDS comes back with each page at the level it had at the backup. The database that is replaced
 still knows what members chose since, so every page that is not public there, or not confirmed yet, stays closed until its
@@ -445,7 +463,8 @@ replaced. If that is lost, it is off for everybody.
   - `start-lost` restored and switched with the old database still there, and turned search engines off for everybody.
   - On 24 December once more through to `open`, with the API as the reader ([index-in-api](index-in-api/)) and two copies of
     it: one read and the other waited, the index was filled again within a minute of the deploy, and no indexer ran.
-- **Not tried:** restic's own steps and the store on this cluster, a community on the restored group host, a grant ended at a
+- **Not tried:** any of this with restic's image from GitHub, pinned since (in Docker it was the one from Docker Hub, with the
+  same program), restic's own steps and the store on this cluster, a community on the restored group host, a grant ended at a
   real server, `start-lost` through to `open` or with a database that is really gone, and any amount of data like a real site's.
 
 ## Open it
@@ -759,9 +778,10 @@ no longer in `local/releases/`, build it first with `./images.sh <earlier commit
 version can use the newer database. `deploy.sh` keeps
 the last migration that an earlier API cannot run on (`unset.sh/schema`) in the ConfigMap `ids`, as `SCHEMA.<database>`, and
 refuses a commit without it before anything stops. The first is `20261223175205`: it takes the foreign key from `auth.session`
-that an API from before it relies on to sign browsers out. The number is kept just before the migration, so it stays when that
+that an API from before it relies on to sign browsers out. From `20261224082000` on, a deletion that has begun says what it takes to
+go on; an API from before it lets any fresh sign-in finish one. The number is kept just before the migration, so it stays when that
 fails. To go back then, look first whether the database has it:
-`SELECT name FROM drizzle.__drizzle_migrations WHERE name LIKE '20261223175205%'`. Only if there is no row, take the key out of
+`SELECT name FROM drizzle.__drizzle_migrations WHERE name LIKE '<the number the refusal names>%'`. Only if there is no row, take the key out of
 `ids` and deploy the earlier commit. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
 the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here.
 What a restore was tried with is under [the backup](#the-backup).

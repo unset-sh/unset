@@ -1,11 +1,13 @@
 // member-avatar.svelte: a photo lies over the generated avatar, which shows whenever no photo is drawn.
 import { fireEvent, render } from "@testing-library/svelte";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import MemberAvatar from "./member-avatar.svelte";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const CID = "bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER = "bafkreibbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+afterEach(() => void vi.useRealTimers());
 
 function drawn(avatar?: string | null) {
   const { container, rerender } = render(MemberAvatar, {
@@ -58,10 +60,28 @@ describe("a member's avatar", () => {
     expect(asked.markup()).toBe(without);
   });
 
-  test("a photo that fails ends the same way", async () => {
+  test("a photo that fails is asked for once more, at the same address, and then ends the same way", async () => {
+    vi.useFakeTimers();
     const failing = drawn(CID);
-    await fireEvent.error(failing.photo() as HTMLImageElement);
+    const first = failing.photo() as HTMLImageElement;
+    await fireEvent.error(first);
+    expect(failing.generatedShows()).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const again = failing.photo() as HTMLImageElement;
+    expect(again).not.toBe(first);
+    expect(again.getAttribute("src")).toBe(first.getAttribute("src"));
+    await fireEvent.error(again);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(failing.markup()).toBe(drawn(null).markup());
+  });
+
+  test("a photo that comes the second time is drawn", async () => {
+    vi.useFakeTimers();
+    const { photo, arrives, generatedShows } = drawn(CID);
+    await fireEvent.error(photo() as HTMLImageElement);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await arrives(1024);
+    expect(generatedShows()).toBe(false);
   });
 
   test("a new photo starts over", async () => {

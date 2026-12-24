@@ -24,6 +24,7 @@ const data = {
   shell: { chat: null },
 };
 type Props = Parameters<typeof Page>[1];
+const READ = { relations: data.relations, relationsUnread: false };
 
 test("a failed follow goes into the one status line that is always there", () => {
   const before = render(Page, { props: { data, form: null } as unknown as Props });
@@ -107,4 +108,20 @@ test("the page's bookmark button saves the address the page is read at now, a sh
   expect(container.querySelector<HTMLInputElement>('form[action*="/bookmark"] input[name=subject]')?.value).toBe(
     address,
   );
+});
+
+test("a page that could not read the viewer's follow and blocks says so, and offers nothing that depends on them", () => {
+  const chat = "https://chat.unset.test";
+  const unread = { ...data, relations: null, relationsUnread: true, restricted: true, ownActor: "x", shell: { chat } };
+  const read = render(Page, { props: { data: { ...unread, ...READ }, form: null } as unknown as Props });
+  expect(screen.getByRole("link", { name: /Message/ })).toBeInTheDocument();
+  read.unmount();
+  render(Page, { props: { data: unread, form: null } as unknown as Props });
+  expect(screen.getByText(/couldn't check whether you follow or blocked Ada/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Try again" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Follow|friend|More|Bookmark/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /Message/ })).not.toBeInTheDocument();
+  // Neither what a page without cards says, nor that following would show it.
+  expect(screen.queryByText(/nothing to show you|following them shows it/)).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Report Ada" })).toBeInTheDocument();
 });

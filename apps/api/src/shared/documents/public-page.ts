@@ -1,5 +1,7 @@
 // The cards an unsigned visitor sees on an account's main page. Name and description stay public whatever the page's
 // visibility; GET /users/:actor/profile (modules/profile) decides per caller whether they see the cards at all.
+import { CARD_TYPES } from "@unset-sh/card-grid";
+import { arrangeAlone } from "@unset-sh/card-grid/arrange";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../records/document.ts";
 import type { Did } from "../identity/index.ts";
@@ -49,6 +51,20 @@ export function presentCards(cards: readonly PublicCard[], public_: readonly Pub
   );
 }
 
+/**
+ * `cards` as a reader other than the owner gets them: at the places web draws these cards in on their own. The stored
+ * places are those of the owner's whole page, and their gaps would tell of cards the reader is not shown.
+ */
+export function placedAlone(cards: readonly PublicCard[]): readonly PublicCard[] {
+  // With no place stored there is none to tell anything, and web works them out.
+  if (cards.every((card) => card.layout === undefined)) return cards;
+  return arrangeAlone(
+    cards,
+    (card) => card.layout ?? null,
+    (card) => CARD_TYPES[card.kind],
+  ).map(({ item, place }) => ({ ...item, layout: place }));
+}
+
 /** Identity for deduplication: equal content in two different cards is still two cards; the first source wins. */
 export function uniqueCards(cards: readonly PublicCard[]): PublicCard[] {
   const seen = new Set<string>();
@@ -59,9 +75,24 @@ export function uniqueCards(cards: readonly PublicCard[]): PublicCard[] {
     return true;
   });
 }
-/** `rev`: the repo revision the index has the record at; absent when the PDS itself was read. */
+/**
+ * What is known here of an account's public repo: the latest revision of it, and the one the index has reached, which has
+ * everything up to there. Null for an index that has nothing of it.
+ */
+export type RepoKnown = { readonly newest: string; readonly reached: string | null };
+/** How long the index has had a version without a break, null when that is not known, and whether Tap saw it written then. */
+export type Had = { readonly since: string | null; readonly live: boolean };
+
 export type PublicRecordRead =
-  | { readonly ok: true; readonly value: unknown; readonly rev?: string }
+  | {
+      readonly ok: true;
+      readonly value: unknown;
+      /** Which version it is and where it was found, for `isCurrent` (narrowing.ts). */
+      readonly cid?: string | undefined;
+      readonly indexed?: Had & { readonly rev: string };
+      readonly head?: string | undefined;
+      readonly known?: RepoKnown | undefined;
+    }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 
 export type CardRef = {

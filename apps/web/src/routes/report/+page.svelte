@@ -68,7 +68,7 @@
           </ReportFields>
         </Card.Content>
         <Card.Footer class="mt-4 flex flex-wrap gap-2">
-          <Button type="submit">Send report</Button>
+          {#if !(form && "refused" in form && form.refused)}<Button type="submit">Send report</Button>{/if}
           <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the checked path the reporter came from -->
           <Button href={data.back} variant="outline">Cancel</Button>
         </Card.Footer>

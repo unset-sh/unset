@@ -91,9 +91,16 @@ export const CardLevel = t.UnionEnum(VISIBILITIES);
 
 /**
  * Pictures that a change took off the caller's last public card can still be opened by anyone, in the caller's repo: the
- * change is saved, and the server makes them private when it can.
+ * change is saved, and the server makes them private when it can. `picturesStay`: it cannot make some of them private,
+ * as another app stored them larger than it reads or in another form, so they stay until they are deleted: in the
+ * caller's pictures (`listed`), with that app (`unlisted`), or some each way (`both`).
+ * `picturesRetried`: the last try could not read one of those, so it may yet be made private.
  */
-export const PicturesPublic = t.Optional(t.Literal(true));
+export const PicturesLeft = {
+  picturesPublic: t.Optional(t.Literal(true)),
+  picturesStay: t.Optional(t.UnionEnum(["listed", "unlisted", "both"])),
+  picturesRetried: t.Optional(t.Literal(true)),
+};
 
 const Owned = {
   rkey: Rkey,
@@ -104,6 +111,8 @@ const Owned = {
   unfinished: t.Optional(t.UnionEnum(["moving", "conflict"])),
   /** The unfinished change is a deletion: still tried (`moving`), or refused (`conflict`). The level is the one before. */
   deleting: t.Optional(t.Literal(true)),
+  /** With `conflict`: the member's server was put back to an earlier state, which has a version that was closed or deleted. */
+  putBack: t.Optional(t.Literal(true)),
 };
 const OwnedCard = t.Union([
   ...cardSchema(Owned, { keepEmpty: true }).anyOf,
@@ -123,7 +132,7 @@ export const OwnedDocumentsBody = closed({
   versions: t.Optional(t.Array(OwnedCard, { maxItems: 100 })),
   noPage: t.Optional(t.Literal(true)),
   pageGone: t.Optional(t.Literal(true)),
-  picturesPublic: PicturesPublic,
+  ...PicturesLeft,
 });
 
 /**
@@ -212,8 +221,8 @@ export const SavedDocumentsBody = closed({
    * server goes on trying. Otherwise the caller deletes the card again or chooses who sees it.
    */
   undeleted: t.Optional(t.Array(closed({ rkey: Rkey, index: Index, again: t.Boolean() }))),
-  picturesPublic: PicturesPublic,
-  stopped: t.Optional(t.Union([t.Literal("pds_unreachable"), t.Literal("session_ended"), t.Literal("scope_missing")])),
+  ...PicturesLeft,
+  stopped: t.Optional(t.UnionEnum(["pds_unreachable", "session_ended", "scope_missing", "page_gone"])),
 });
 
 /**

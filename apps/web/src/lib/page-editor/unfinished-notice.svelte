@@ -14,16 +14,20 @@
   import { levelName, PRIVACY_NAMES } from "./card-actions.ts";
   import { setPrivacy } from "./card-privacy.ts";
   import type { Draft } from "./drafts.ts";
-  import { PICTURES_PUBLIC } from "./pictures-public.ts";
+  import { type PicturesLeft, PICTURES_PUBLIC, type PicturesStay, picturesStayText } from "./pictures-public.ts";
+  import { PUT_BACK, PUT_BACK_TITLE } from "./put-back.ts";
   import { CARD_MOVING, notOnlyYet } from "./still-moving.ts";
 
   let {
     drafts,
     versions,
     picturesPublic = false,
+    picturesStay,
+    picturesRetried = false,
     owner,
     member,
     announce,
+    onleft,
     ondelete,
   }: {
     drafts: readonly Draft[];
@@ -31,10 +35,16 @@
     versions: readonly OwnedCard[];
     /** Pictures no public card shows can still be opened by anyone. */
     picturesPublic?: boolean;
+    /** Some of those are another app's that unset cannot make private, and where the member can delete them. */
+    picturesStay?: PicturesStay | undefined;
+    /** The last try could not read one of those. */
+    picturesRetried?: boolean;
     owner: string;
     /** Whom the editor was opened by. */
     member: string | null;
     announce: (message: string) => unknown;
+    /** Keeps what a card's change left public. */
+    onleft: (answer: PicturesLeft) => unknown;
     /** Deletes the card with the next save. */
     ondelete: (draft: Draft) => unknown;
   } = $props();
@@ -55,7 +65,7 @@
 
   async function keep(draft: Draft, cid: string) {
     busy = true;
-    const done = await setPrivacy(member, draft, levelOf(draft), cardName(draft.card.kind), announce, cid);
+    const done = await setPrivacy(member, draft, levelOf(draft), cardName(draft.card.kind), announce, onleft, cid);
     if (done) await refreshAll();
     busy = false;
   }
@@ -67,12 +77,24 @@
     <Alert.Description>{PICTURES_PUBLIC}</Alert.Description>
   </Alert.Root>
 {/if}
+{#if picturesStay !== undefined}
+  <Alert.Root role="status">
+    <Alert.Title>{picturesRetried ? "Some pictures are still public" : "Some pictures stay public"}</Alert.Title>
+    <Alert.Description>{picturesStayText(picturesStay, picturesRetried)}</Alert.Description>
+  </Alert.Root>
+{/if}
 {#each moving as draft (draft.id)}
   <Alert.Root role="status">
     <Alert.Title>{cardName(draft.card.kind)}: {notOnlyYet(draft.visibility ?? null)}</Alert.Title>
     <Alert.Description>{CARD_MOVING}</Alert.Description>
   </Alert.Root>
 {/each}
+{#if waiting.some(({ draft }) => draft.putBack)}
+  <Alert.Root role="status">
+    <Alert.Title>{PUT_BACK_TITLE}</Alert.Title>
+    <Alert.Description>{PUT_BACK}</Alert.Description>
+  </Alert.Root>
+{/if}
 {#each waiting as { draft, other } (draft.id)}
   {@const name = cardName(draft.card.kind)}
   <Alert.Root role="status">
@@ -103,7 +125,11 @@
     {:else if other === undefined}
       <Alert.Title>{name}: choose who sees it</Alert.Title>
       <Alert.Description>
-        It was opened to more people outside unset, or a change here didn't finish. Until you choose from its menu,
+        {#if draft.putBack}
+          You had closed or deleted it, and it is on your server again.
+        {:else}
+          It was opened to more people outside unset, or a change here didn't finish.
+        {/if} Until you choose from its menu,
         {#if draft.visibility === "public"}
           unset doesn't show it to everyone.
         {:else}

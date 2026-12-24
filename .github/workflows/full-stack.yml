@@ -4,9 +4,9 @@ name: full-stack
 # (deploy/environments/chatbrowser), on the images the image-staging-*.yml runs pushed for this commit (built here
 # when dispatched on another branch, which has none), the browser tests of web alone (apps/web/e2e/built-web), and the
 # Synapse black-box suites, which ci.yml runs only when a change selects chat, the communities check on a group host of
-# its own, and what a member's spaces, sign-in and ended access rest on, on a PDS of its own. Alex chose to run it on
-# every push to
-# staging and nightly, never on a pull request or in the merge queue. It uses no secret: up.sh makes throwaway local
+# its own, what a member's spaces, sign-in and ended access rest on, on a PDS of its own, and ten journeys through web
+# and the API together (apps/web/e2e/web-and-api). Alex chose to
+# run it on every push to staging and nightly, never on a pull request or in the merge queue. It uses no secret: up.sh makes throwaway local
 # ones on the runner, which are never uploaded. The job summary counts each Playwright project's tests, and
 # non-chat-browser says whether the projects other than chat passed. The run still fails when anything does, chat
 # included.
@@ -77,10 +77,19 @@ jobs:
         id: projects
         if: ${{ !cancelled() }}
         run: bun scripts/playwright-summary.ts "$RUNNER_TEMP/playwright.json" >> "$GITHUB_STEP_SUMMARY"
-      - name: Browser tests of the built web alone (two tabs, two accounts)
+      - name: Browser tests of the built web alone (two tabs, two accounts, passkeys)
         if: ${{ !cancelled() }}
         working-directory: apps/web
-        run: bun run prerequisites && bun run build && bun run e2e:built-web
+        env: # of the passkey test's own Postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: |
+          docker compose -p unset-built-web up -d --wait postgres
+          bun run prerequisites && bun run build && bun run e2e:built-web
+      - name: Stop that Postgres and remove its volume
+        if: always()
+        run: docker compose -p unset-built-web down -v
       - name: Real-PDS checks (space copy, spaces, PDS contract, new card race, bookmarks)
         if: ${{ !cancelled() }}
         working-directory: deploy/environments/chatbrowser
@@ -205,6 +214,12 @@ jobs:
         if: always()
         run: docker compose -p unset-communities down -v
 
+  # Ten journeys in a browser through web and the API together. A pull request runs them too (ci.yml).
+  web-and-api:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/web-and-api.yml
+
   # What a member closes, ends or deletes, what a sign-in may do, what one visit reads, and a plugin's life, on the PDS unset runs (its public image, by the
   # digest in deploy/services/atproto/compose.yaml). Each check is a step, so the run names the one that failed.
   members:
@@ -261,7 +276,7 @@ jobs:
           PGHOST: 127.0.0.1
           PGUSER: postgres
           PGPASSWORD: local-only
-        run: bun run check:relationships
+        run: bun run with:pds bun run check:relationships
       - name: Who may see what on a page
         if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
         timeout-minutes: 10

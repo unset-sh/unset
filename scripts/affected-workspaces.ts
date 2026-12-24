@@ -31,6 +31,10 @@ const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies"
 const ALWAYS_JOBS = ["changes", "root", "scan", "traefik"] as const;
 /** The matrix job that runs every affected workspace's entry in .github/ci-workspaces.json. */
 const WORKSPACES_JOB = "workspaces";
+/** Runs deploy/test against the built API and image worker: in a pull request that changes either, or deploy/. */
+const STACK_JOB = "stack-tests";
+/** Runs web and the API together in a browser: in a pull request that changes either, or a service they run on. */
+const JOURNEYS_JOB = "web-and-api";
 /** Paths that workspaces read by file path, which no package.json records: a change there also rechecks these. */
 const PATH_READERS: Record<string, string[]> = {
   // The publish builds of the three published packages end in this script.
@@ -138,6 +142,23 @@ export function affectedIds(files: readonly string[], workspaces: readonly Works
   return affected;
 }
 
+/** Whether a change reaches what the Docker stack tests start: an image they build, or a file under deploy/. */
+export function affectsStack(files: readonly string[], affected: ReadonlySet<string>): boolean {
+  return (
+    affected.has("api") || affected.has("image-worker") || files.some((file) => within(normalizePath(file), "deploy"))
+  );
+}
+
+/** Whether a change reaches what the browser journeys start: web, the API, or the services' images and settings. */
+export function affectsJourneys(files: readonly string[], affected: ReadonlySet<string>): boolean {
+  const services = ["compose.yaml", "deploy/services", "deploy/environments/staging/picture-hash-list.txt"];
+  return (
+    affected.has("web") ||
+    affected.has("api") ||
+    files.some((file) => services.some((path) => within(normalizePath(file), path)))
+  );
+}
+
 /** `$GITHUB_OUTPUT` lines: the affected workspaces' matrix rows as JSON, and whether there are any. */
 export function matrixOutput(root: string, affected: ReadonlySet<string>): string {
   const names = new Map(loadWorkspaces(root).map((workspace) => [workspace.id, workspace.name]));
@@ -163,11 +184,16 @@ export function gateError(jobs: readonly JobReport[]): string | undefined {
   return problems.length === 0 ? undefined : problems.join("\n");
 }
 
-/** Job results the workflow passes in the environment: `CHANGES`, `ROOT`, `SCAN`, `TRAEFIK`, `WORKSPACES` and `WORKSPACES_AFFECTED`. */
+/**
+ * Job results the workflow passes in the environment: `CHANGES`, `ROOT`, `SCAN`, `TRAEFIK`, `WORKSPACES` and
+ * `WORKSPACES_AFFECTED`, `STACK` and `STACK_AFFECTED`, `JOURNEYS` and `JOURNEYS_AFFECTED`.
+ */
 export function reportsFromEnv(env: Readonly<Record<string, string | undefined>>): JobReport[] {
   const reports: JobReport[] = ALWAYS_JOBS.map((name) => ({ name, result: env[name.toUpperCase()] ?? "" }));
   const key = WORKSPACES_JOB.toUpperCase();
   reports.push({ name: WORKSPACES_JOB, result: env[key] ?? "", affected: env[`${key}_AFFECTED`] ?? "" });
+  reports.push({ name: STACK_JOB, result: env["STACK"] ?? "", affected: env["STACK_AFFECTED"] ?? "" });
+  reports.push({ name: JOURNEYS_JOB, result: env["JOURNEYS"] ?? "", affected: env["JOURNEYS_AFFECTED"] ?? "" });
   return reports;
 }
 
@@ -286,8 +312,13 @@ function main(): void {
     return;
   }
   const workspaces = loadWorkspaces(process.cwd());
-  const affected = affectedIds(flag === "--all" ? [] : changedFiles(), workspaces, flag === "--all");
-  process.stdout.write(matrixOutput(process.cwd(), affected));
+  const files = flag === "--all" ? [] : changedFiles();
+  const affected = affectedIds(files, workspaces, flag === "--all");
+  // Only a pull request: a staging push has jobs of its own, and the merge queue and main run no Docker stack.
+  const pullRequest = process.env["EVENT_NAME"] === "pull_request";
+  const stack = pullRequest && affectsStack(files, affected);
+  const journeys = pullRequest && affectsJourneys(files, affected);
+  process.stdout.write(`${matrixOutput(process.cwd(), affected)}stack=${stack}\njourneys=${journeys}\n`);
 }
 
 if (import.meta.main) main();

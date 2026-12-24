@@ -62,6 +62,7 @@
   );
   const dialogs = new EditorDialogs(board);
   const drag = new BoardDrag(board);
+  const left = $derived(board.picturesLeft(data));
   /** From the notice, whose button goes with it: the next card takes the focus. */
   async function deleteAgain(draft: Draft) {
     const next = board.remove(draft);
@@ -84,7 +85,7 @@
 
   /** Puts the page back as it opened: saved cards as they were, and every card not saved yet gone. */
   function discard() {
-    const kept = draftsAfterDiscard($state.snapshot(board.documents));
+    const kept = draftsAfterDiscard($state.snapshot(board.documents), data.cards);
     board.documents = kept.length > 0 ? kept : [board.added([])];
     board.undoable = null;
     forms.openItem = null;
@@ -127,10 +128,13 @@
       <UnfinishedNotice
         drafts={board.documents}
         versions={data.versions ?? []}
-        picturesPublic={data.picturesPublic === true}
+        picturesPublic={left.picturesPublic === true}
+        picturesStay={left.picturesStay}
+        picturesRetried={left.picturesRetried === true}
         owner={target.owner}
         {member}
         announce={board.announce}
+        onleft={board.keepPicturesLeft}
         ondelete={deleteAgain}
       />
     {/if}

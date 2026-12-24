@@ -77,6 +77,7 @@ import {
 export {
   /** @public Retained at the existing entry point for compatibility. */
   SPACE_POLICIES,
+  type ListedSpaceType,
   type SpaceType,
 } from "./space-client.ts";
 export {
@@ -196,8 +197,10 @@ export function createSpaceCardRepo(
         },
         { idempotent: false },
       );
-      // A sign-in that may not end a fence writes no copy either: the batch to an audience's space ends that one's.
-      return result.kind === "ok" || failureOf(result) === "scope_missing";
+      // A sign-in that may not end this fence is no exception. No version of unset asked for one that may still write the
+      // copies, and a member can only leave a whole space out, but the PDS gives it to a client that asks
+      // (space-grant.check.ts): then a batch on its way could land after the copies were made.
+      return result.kind === "ok";
     },
     asOne: (reads) => together.run(new Map(), reads),
     async loadPage(did, until) {
@@ -357,39 +360,40 @@ export function createPrivatePages(pdsCall: PdsCall) {
  * version `cid`, then its file (com.atproto.space.getBlob), answered only when it is the WebP the record names, with
  * Exif and XMP stripped as public-image.ts does. `not_found` only when the PDS says so: one it, or the member's ended
  * sign-in, keeps from being read now is `unavailable`. The caller decides first whether the viewer may see it, and checks it
- * for anyone but the owner (wiring/images.ts).
+ * for anyone but the owner (wiring/images.ts). `readWithin`: in
+ * `ms` at most.
  */
 export function createPrivateImages(pdsCall: PdsCall) {
-  return {
-    read: async (
-      did: Did,
-      rkey: string,
-      cid: string,
-    ): Promise<
-      | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels: { width: number; height: number } }
-      | { readonly ok: false; readonly reason: "not_found" | "unavailable" }
-    > => {
-      const result = await pdsCall(
-        context(),
-        did,
-        async (_agent, client) => {
-          const space = await findSpace(client, did);
-          if (space === undefined) return null;
-          const record = await recordIn(client, space, { collection: IMAGE_COLLECTION, rkey });
-          if (record === null || record.cid !== cid) return null;
-          const parsed = parseImageRecord(record.value);
-          if (!parsed.ok) return null;
-          const bytes = await readFile(client, space, blobCid(parsed.record.image));
-          if (bytes === null || !(await isRecordFile(parsed.record, bytes))) return null;
-          const stripped = stripMetadata(bytes);
-          return stripped.ok ? { bytes: stripped.bytes, pixels: parsed.record.aspectRatio } : null;
-        },
-        { idempotent: true },
-      );
-      if (result.kind !== "ok") return { ok: false, reason: "unavailable" };
-      return result.value === null ? { ok: false, reason: "not_found" } : { ok: true, ...result.value };
-    },
+  const readWithin = async (
+    ms: number | undefined,
+    did: Did,
+    rkey: string,
+    cid: string,
+  ): Promise<
+    | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels: { width: number; height: number } }
+    | { readonly ok: false; readonly reason: "not_found" | "unavailable" }
+  > => {
+    const result = await pdsCall(
+      context(ms),
+      did,
+      async (_agent, client) => {
+        const space = await findSpace(client, did);
+        if (space === undefined) return null;
+        const record = await recordIn(client, space, { collection: IMAGE_COLLECTION, rkey });
+        if (record === null || record.cid !== cid) return null;
+        const parsed = parseImageRecord(record.value);
+        if (!parsed.ok) return null;
+        const bytes = await readFile(client, space, blobCid(parsed.record.image));
+        if (bytes === null || !(await isRecordFile(parsed.record, bytes))) return null;
+        const stripped = stripMetadata(bytes);
+        return stripped.ok ? { bytes: stripped.bytes, pixels: parsed.record.aspectRatio } : null;
+      },
+      { idempotent: true },
+    );
+    if (result.kind !== "ok") return { ok: false, reason: "unavailable" };
+    return result.value === null ? { ok: false, reason: "not_found" } : { ok: true, ...result.value };
   };
+  return { readWithin, read: (did: Did, rkey: string, cid: string) => readWithin(undefined, did, rkey, cid) };
 }
 
 /** Finds the member's personal space or makes it, before anything is written to it. */
@@ -664,7 +668,7 @@ export function createSpaceFinder(pdsCall: PdsCall) {
 /**
  * Looks at the rules of each space `did` has, also for a member who writes nothing. One unset uses that others can read is
  * put right, and the member is told of each (pds-call.ts); one it uses that keeps out who it is for is only told of, with
- * `limited`. False when one of them could not be asked now.
+ * `limited`. Plugins' spaces are looked at one by one and only told of. False when one of them could not be asked now.
  */
 export const createSpaceCheck =
   (pdsCall: PdsCall, limited: (did: Did, type: SpaceType) => Promise<void>) =>
@@ -685,6 +689,8 @@ export const createSpaceCheck =
       const others = all.filter((space) => space !== used);
       if (others.length > 0) await look((client) => othersClosed(client, others, type));
     }
+    const plugins = ASKS_FOR_PLUGIN_SPACES ? await look((client) => allSpaces(client, did, PLUGIN_SPACE)) : undefined;
+    for (const space of plugins ?? []) await look((client) => othersClosed(client, [space], PLUGIN_SPACE));
     return asked;
   };
 
@@ -743,26 +749,6 @@ export function createPrivateRecords(pdsCall: PdsCall) {
         },
         { idempotent: true },
       ).then((result) => done(result)),
-    /**
-     * Removes the record if it is still the version `cid`. Space deletes take no version (com.atproto.space.deleteRecord,
-     * @atproto/api 0.34.2), so it is read again just before. shortcut: another app's write landing between that read and
-     * the delete is not seen; upgrade when the space API takes a swap.
-     */
-    removeVersion: (did: Did, collection: string, rkey: string, cid: string) =>
-      pdsCall(
-        context(),
-        did,
-        async (_agent, client) => {
-          const space = await findSpace(client, did);
-          if (space === undefined) return "removed" as const;
-          const current = await recordIn(client, space, { collection, rkey });
-          if (current === null) return "removed" as const;
-          if (current.cid !== cid) return "changed" as const;
-          await deleteRecord(client, space, { collection, rkey });
-          return "removed" as const;
-        },
-        { idempotent: true },
-      ).then((result) => done(result)),
   };
 }
 
@@ -777,20 +763,25 @@ const FENCED_TRIES = 5;
  * writes later than that, and what is still on its way is refused from their first batch on.
  */
 export function createFencedRecords(pdsCall: PdsCall) {
-  /** Ends the fence with `write` in the same batch. Without `write`, and for a delete of what is not there, on its own. */
-  const change = async (did: Did, write?: Upsert | Removal) => {
+  /**
+   * Ends the fence with `write` in the same batch. Without `write`, and for a delete of what is not there, on its own.
+   * `version`: what is removed may only be that; another is left, and answered.
+   */
+  const change = async (did: Did, write?: Upsert | Removal, version?: string) => {
     const result = await pdsCall(
       context(),
       did,
       async (_agent, client) => {
         const space = write?.op === "put" ? await ensureSpace(client, did) : await findSpace(client, did);
-        if (space === undefined) return;
+        if (space === undefined) return undefined;
         for (let tried = 1; ; tried += 1) {
           try {
             const fence = await readFence(client, space);
-            const there = write !== undefined && (await recordIn(client, space, write)) !== null;
-            await applyWrites(client, space, [...stepsOf(write, there), ...passFence(fence).writes].map(spaceWrite));
-            return;
+            const held = write === undefined ? null : await recordIn(client, space, write);
+            if (version !== undefined && held !== null && held.cid !== version) return held.cid;
+            const writes = [...stepsOf(write, held !== null), ...passFence(fence).writes];
+            await applyWrites(client, space, writes.map(spaceWrite));
+            return undefined;
           } catch (error) {
             const failure = opFailure(error);
             const overtaken = failure.kind === "rejected" && REFUSED_FENCE.has(failure.xrpcError);
@@ -801,14 +792,25 @@ export function createFencedRecords(pdsCall: PdsCall) {
       { idempotent: true },
     );
     return result.kind === "ok"
-      ? { ok: true as const, value: undefined }
+      ? { ok: true as const, value: result.value }
       : { ok: false as const, failure: failureOf(result) };
   };
   return {
     ...createPrivateRecords(pdsCall),
-    put: (did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
-      change(did, { op: "put", collection, rkey, record }),
+    async put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) {
+      const kept = await change(did, { op: "put", collection, rkey, record });
+      return kept.ok ? { ok: true as const, value: await recordCid(record) } : kept;
+    },
     remove: (did: Did, collection: string, rkey: string) => change(did, { op: "delete", collection, rkey }),
+    /**
+     * Removes the record if it is still the version `cid`. shortcut: another app, which ends no fence, may write it
+     * between that look and the delete, and is not seen; upgrade when the space API takes a swap.
+     */
+    async removeVersion(did: Did, collection: string, rkey: string, cid: string) {
+      const left = await change(did, { op: "delete", collection, rkey }, cid);
+      if (!left.ok) return left;
+      return { ok: true as const, value: left.value === undefined ? ("removed" as const) : ("changed" as const) };
+    },
     /** Has every write of an earlier turn that is still on its way refused, so what is read after this stays so. */
     refuseLate: (did: Did) => change(did),
   };
@@ -986,6 +988,8 @@ type Keeping = {
   readonly asked: string;
   /** Resolves once it is on record that something stays; until then nothing that names the inbox is deleted. */
   readonly leaving: () => Promise<void>;
+  /** Resolves once it is on record that deleting has begun; nothing is asked to be deleted before. */
+  readonly starting: () => Promise<void>;
   readonly left: Set<string>;
 };
 
@@ -1038,6 +1042,7 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>, keepi
     );
     for (let at = 0; at < still.length; at += INBOXES_AT_ONCE) {
       const group = still.slice(at, at + INBOXES_AT_ONCE);
+      await keeping.starting();
       await Promise.all(
         group.map(async (other) => {
           if (await clearInbox(client, other as Did, keeping.asked, notices)) return;
@@ -1062,6 +1067,7 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>, keepi
       }
       await emptied(pages, async (page) => {
         await clear(named(page));
+        await keeping.starting();
         await deleteFromSpace(client, own, collection, page);
       });
     }
@@ -1107,6 +1113,8 @@ function onlyRefused(there: readonly string[], refused: ReadonlySet<string>): vo
  * we did when we still asked for it. That one is left, the rest goes, and the answer counts the places that kept one:
  * a collection in one space or in the public repo, or another person's inbox. A later try cannot find such an inbox once
  * the records that name it are gone, so `leaving` puts on record that something stays before the first of them goes.
+ * `starting` is asked once, before the first delete: when it throws nothing goes, and a run that never gets so far, as
+ * when the server does not answer, has not begun.
  *
  * Once `stop` aborts, as when the sign-in turn is lost, or the time is up, no further call is sent, whichever step it
  * had reached (pds-call.ts `stop`); one already sent may still be carried out.
@@ -1123,13 +1131,20 @@ export function createMemberRecordsCleanup(
     did: Did,
     stop?: AbortSignal,
     leaving: () => Promise<void> = () => Promise.resolve(),
+    starting: () => Promise<void> = () => Promise.resolve(),
   ): ReturnType<MemberRecordsPort> => {
     for (const [member, { at }] of earlier) if (at < Date.now() - EARLIER_MS) earlier.delete(member);
     const { cleared } = earlier.get(did) ?? { cleared: new Set<string>() };
     earlier.set(did, { at: Date.now(), cleared });
     const inboxes = new Set<string>();
     let recorded: Promise<void> | undefined;
-    const keeping: Keeping = { asked, left: inboxes, leaving: () => (recorded ??= leaving()) };
+    let begun: Promise<void> | undefined;
+    const keeping: Keeping = {
+      asked,
+      left: inboxes,
+      leaving: () => (recorded ??= leaving()),
+      starting: () => (begun ??= starting()),
+    };
     const ctx = context(timeoutMs);
     const deadline = stop === undefined ? ctx.deadline : AbortSignal.any([ctx.deadline, stop]);
     const result = await pdsCall(
@@ -1164,6 +1179,7 @@ export function createMemberRecordsCleanup(
             emptied(
               () => publicRecords(forKeys(client, did), collection),
               async (page) => {
+                await keeping.starting();
                 for (const rkeys of chunks(keysOf(page))) {
                   const writes = rkeys.map((rkey) => ({
                     $type: "com.atproto.repo.applyWrites#delete" as const,
@@ -1184,7 +1200,10 @@ export function createMemberRecordsCleanup(
               await orLeave(collection, type, refused, () =>
                 emptied(
                   () => spacePages(forKeys(client, did), space, collection),
-                  (page) => deleteFromSpace(client, space, collection, page),
+                  async (page) => {
+                    await keeping.starting();
+                    await deleteFromSpace(client, space, collection, page);
+                  },
                 ),
               );
             };

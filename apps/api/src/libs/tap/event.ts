@@ -20,7 +20,12 @@ export type TapEvent =
       readonly collection: string;
       readonly rkey: string;
       readonly rev: string;
-      /** Read with the account's whole repo, not as it was written. */
+      /**
+       * Tap did not say that it saw this written. Its `live` is true for the writes of a commit it took from the network
+       * (indigo 4f47add43060 cmd/tap/event_manager.go AddCommit), false for a repo it reads as a whole (resyncer.go
+       * doResync), and the same when it sends an event again (event_manager.go loadEventPage). Bluesky's own client has it
+       * as a required boolean (atproto packages/tap/src/types.ts).
+       */
       readonly reread?: true;
       readonly write:
         | { readonly action: "create" | "update"; readonly cid: string; readonly value: object }
@@ -53,7 +58,7 @@ export const MAX_MESSAGE_BYTES = 3 << 19;
  */
 const LEADING_ID = /^\{"id":([0-9]{1,15}),/;
 const LEADING_KEY =
-  /^\{"id":[0-9]{1,15},"type":"record","record":\{"live":(?:true|false),"did":"([^"\\]+)","rev":"([^"\\]+)","collection":"([^"\\]+)","rkey":"([^"\\]+)","action":"(?:create|update)","record":\{/;
+  /^\{"id":[0-9]{1,15},"type":"record","record":\{"live":(true|false),"did":"([^"\\]+)","rev":"([^"\\]+)","collection":"([^"\\]+)","rkey":"([^"\\]+)","action":"(?:create|update)","record":\{/;
 /** Longer than all of that can be: the longest DID, collection and record key together. */
 const LEADING_LENGTH = 4096;
 export const isMainPage = (collection: string, rkey: string) => collection === "sh.unset.actor.page" && rkey === "self";
@@ -130,15 +135,19 @@ function keyOf(r: Record<string, unknown>): RecordKey | undefined {
 const unread = ({ collection, rkey }: RecordKey): RecordWrite =>
   isMainPage(collection, rkey) ? { action: "update", cid: "", value: { visibility: "" } } : { action: "delete" };
 
+const notLive = (live: boolean) => (live ? {} : { reread: true as const });
+
 /** Why a message too large to parse was refused, with what its beginning says. */
 function tooLarge(raw: string): { ok: false; id?: number; reason: string; instead?: TapEvent } {
   const head = raw.slice(0, LEADING_LENGTH);
   const id = Number(LEADING_ID.exec(head)?.[1]);
   if (!Number.isSafeInteger(id)) return { ok: false, reason: "too_large" };
-  const [, did, rev, collection, rkey] = LEADING_KEY.exec(head) ?? [];
+  const [, live, did, rev, collection, rkey] = LEADING_KEY.exec(head) ?? [];
   const key = keyOf({ did, collection, rkey, rev });
   const refused = { ok: false as const, id, reason: "too_large" };
-  return key === undefined ? refused : { ...refused, instead: { id, type: "record", ...key, write: unread(key) } };
+  return key === undefined
+    ? refused
+    : { ...refused, instead: { id, type: "record", ...key, ...notLive(live === "true"), write: unread(key) } };
 }
 
 /** The event in `raw`, or why it was refused. `id` is returned whenever it could be read, so the caller can still ack. */
@@ -160,7 +169,7 @@ export function parseEvent(
     const r = message.record;
     const key = isObject(r) ? keyOf(r) : undefined;
     if (!isObject(r) || key === undefined) return refuse("bad_record");
-    const at = { id, type: "record" as const, ...key, ...(r.live === false ? { reread: true as const } : {}) };
+    const at = { id, type: "record" as const, ...key, ...notLive(r.live === true) };
     /** Refuses the write and puts `write` in place of what the index had. */
     const instead = (reason: string, write: RecordWrite) => ({ ...refuse(reason), instead: { ...at, write } });
     if (r.action === "delete") return { ok: true, event: { ...at, write: { action: "delete" } } };

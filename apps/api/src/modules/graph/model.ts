@@ -20,15 +20,19 @@ export const ActorText = t.Object({
 });
 export const IdentityBody = closed({ did: Did, ...HandleNames });
 export const KindParams = t.Object({ actor: Did, kind: Kind });
+/** A friendship as the relationship names it: its request's id. */
+const Friendship = t.String({ minLength: 1, maxLength: 128 });
+export const EndQuery = t.Object({ friendship: t.Optional(Friendship) });
 export const DidParams = t.Object({ did: Did });
 
 /**
  * The caller's side of each relationship with an account: none, asked and waiting, or accepted; and whether the
- * caller blocked or muted it.
+ * caller blocked or muted it. `friendship` names the friendship or the request that waits, for ending exactly that one.
  */
 export const RelationshipBody = closed({
   follow: State,
   friend: State,
+  friendship: t.Optional(Friendship),
   blocked: t.Boolean(),
   muted: t.Boolean(),
 });
@@ -80,7 +84,7 @@ export const GraphRefused = {
   400: Problem(400, ["invalid_request", "self"]),
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing", "blocked", "requests_closed"]),
-  409: Problem(409, ["inbox_missing", "chosen_full", "already_friends"]),
+  409: Problem(409, ["inbox_missing", "chosen_full", "already_friends", "friendship_changed"]),
   /** A new member used today's follows or friend requests (GET /me/trust). */
   429: Problem(429, ["new_member_limit"]),
   502: Problem(502, ["failed"]),

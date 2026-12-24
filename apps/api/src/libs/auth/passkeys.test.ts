@@ -18,7 +18,7 @@ import { createPasskeys } from "./passkeys.ts";
 const oneAtATime = (): MethodChanges => {
   const tails = new Map<string, Promise<unknown>>();
   return (userId, work) => {
-    const run = (tails.get(userId) ?? Promise.resolve()).then(work, work);
+    const run = (tails.get(userId) ?? Promise.resolve()).then(() => work(async () => true));
     tails.set(
       userId,
       run.catch(() => undefined),
@@ -72,7 +72,7 @@ describe("finishRegistration", () => {
       $context: Promise.resolve({ createAuthCookie: () => ({ name: "better-auth-passkey" }) }),
     } as unknown as Auth;
     const passkeys = createPasskeys(auth, {
-      alone: (_userId, work) => work(),
+      alone: (_userId, work) => work(async () => true),
       tell: async () => undefined,
     });
     for (const ceremony of ["a;b", "a\nb", "a b", "a,b"]) {
@@ -129,19 +129,27 @@ function passkeysAged(
     },
     $context: Promise.resolve({
       createAuthCookie: () => ({ name: "better-auth-passkey" }),
-      // One passkey and no other method (confirmations.ts `hasMethod`).
-      adapter: { findOne: () => null, count: () => 1, deleteMany: () => 0 },
+      // One passkey, and the app when that is what confirmed (confirmations.ts `hasMethod`).
+      adapter: {
+        findOne: () => (by === "authenticator" ? { id: "t1", verified: true } : null),
+        count: () => 1,
+        deleteMany: () => 0,
+        findMany: () => [],
+      },
       internalAdapter: {
         findVerificationValue: (key: string) =>
           key === stepUpKey("s1")
-            ? { value: confirmedBy("u1", by), expiresAt: new Date(Date.now() + stepUpS * 1000) }
+            ? {
+                value: confirmedBy("u1", { method: by, id: by === "passkey" ? PASSKEY_ID : "t1" }),
+                expiresAt: new Date(Date.now() + stepUpS * 1000),
+              }
             : null,
       },
     }),
   } as unknown as Auth;
   return {
     passkeys: createPasskeys(auth, {
-      alone: (_userId, work) => work(),
+      alone: (_userId, work) => work(async () => true),
       tell: async () => undefined,
     }),
     called: () => ({ updated, deleted }),
@@ -231,7 +239,7 @@ describe("step-up", () => {
       $context: Promise.resolve({ createAuthCookie: () => ({ name: "better-auth-passkey" }) }),
     } as unknown as Auth;
     const passkeys = createPasskeys(auth, {
-      alone: (_userId, work) => work(),
+      alone: (_userId, work) => work(async () => true),
       tell: async () => undefined,
     });
     await expect(passkeys.stepUp(new Headers())).rejects.toThrow("db down");
@@ -242,6 +250,7 @@ describe("step-up", () => {
 describe("a chat reset's assertion", () => {
   test("is kept only with chatReset, for that hop's state, and taken once", async () => {
     const kept = new Map<string, { value: string; expiresAt: Date }>();
+    let gone = false;
     const auth = {
       api: {
         getSession: () => ({
@@ -254,6 +263,7 @@ describe("a chat reset's assertion", () => {
       },
       $context: Promise.resolve({
         createAuthCookie: () => ({ name: "better-auth-passkey" }),
+        adapter: { count: () => (gone ? 0 : 1), findOne: () => ({ id: PASSKEY_ID }) },
         internalAdapter: {
           createVerificationValue: (row: { identifier: string; value: string; expiresAt: Date }) =>
             void kept.set(row.identifier, row),
@@ -266,7 +276,7 @@ describe("a chat reset's assertion", () => {
       }),
     } as unknown as Auth;
     const passkeys = createPasskeys(auth, {
-      alone: (_userId, work) => work(),
+      alone: (_userId, work) => work(async () => true),
       tell: async () => undefined,
     });
     const state = "S".repeat(43);
@@ -278,7 +288,16 @@ describe("a chat reset's assertion", () => {
     expect(await passkeys.takeChatReset(new Headers(), "T".repeat(43))).toBe(false);
     expect(await passkeys.takeChatReset(new Headers(), state)).toBe(false);
     await passkeys.finishAssertion(new Headers(), { ceremony: "c", response: {}, chatReset: state });
+    const deleting = { ceremony: "c", response: {}, purpose: "account_deletion" } as const;
+    expect(await passkeys.finishAssertion(new Headers(), deleting)).toBe("ok");
+    expect(kept.get(stepUpKey("s1"))?.value).toBe(
+      confirmedBy("u1", { method: "passkey", id: PASSKEY_ID }, "account_deletion"),
+    );
     expect(await passkeys.takeChatReset(new Headers(), state)).toBe(true);
+    expect(await passkeys.takeChatReset(new Headers(), state)).toBe(false);
+    // Nor by a passkey that was removed since.
+    await passkeys.finishAssertion(new Headers(), { ceremony: "c", response: {}, chatReset: state });
+    gone = true;
     expect(await passkeys.takeChatReset(new Headers(), state)).toBe(false);
   });
 });

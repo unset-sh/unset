@@ -18,7 +18,8 @@
   import * as NativeRadioGroup from "@unset-sh/ui/components/native-radio-group/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { LABELS } from "#lib/image-library/sensitive.ts";
-  import { PICTURES_PUBLIC } from "#lib/page-editor/pictures-public.ts";
+  import { picturesLeft } from "#lib/page-editor/pictures-public.ts";
+  import { PUT_BACK_TITLE } from "#lib/page-editor/put-back.ts";
   import { pageNotYet } from "#lib/page-editor/still-moving.ts";
   import { SEARCH_TEXT_LIMITS } from "#lib/profile/search-choices.ts";
   import type { Attachment } from "svelte/attachments";
@@ -108,8 +109,11 @@
             <Alert.Root role="status">
               <Alert.Title>Save who can see your page again</Alert.Title>
               <Alert.Description>
-                It was opened to more people outside unset, or a change here didn't finish. Until you save your choice,
-                unset keeps to the one shown here.
+                {#if data.putBack}
+                  {PUT_BACK_TITLE}. Some things you had closed may be there again.
+                {:else}
+                  It was opened to more people outside unset, or a change here didn't finish.
+                {/if} Until you save your choice, unset keeps to the one shown here.
               </Alert.Description>
             </Alert.Root>
           {/if}
@@ -134,7 +138,7 @@
               {:else}
                 Saved.
               {/if}
-              {#if form.picturesPublic}{PICTURES_PUBLIC}{/if}
+              {picturesLeft(form)}
             </p>{/if}
         </form>
       {:else if form && "error" in form && form.error}

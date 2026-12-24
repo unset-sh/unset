@@ -17,7 +17,14 @@ const DOC = didDocument(DID, "https://pds.test");
 const indexOf = (records: Record<string, unknown>, standing: Standing): AppviewIndex => {
   const read: AppviewIndex["read"] = async (_did, collection) =>
     collection in records
-      ? { state: "found", cid: "bafy", rev: "3n3pfgfshrz2d", value: records[collection] }
+      ? {
+          state: "found",
+          since: "3n3pfgfshrz2d",
+          live: true,
+          cid: "bafy",
+          rev: "3n3pfgfshrz2d",
+          value: records[collection],
+        }
       : { state: "missing" };
   return {
     read,
@@ -135,7 +142,14 @@ describe("an account its host does not serve", () => {
       read: async (_did, collection) =>
         collection === "sh.unset.actor.page"
           ? { state: "hidden" }
-          : { state: "found", cid: "bafy", rev: "3n3pfgfshrz2d", value: records["sh.unset.actor.profile"] },
+          : {
+              state: "found",
+              since: "3n3pfgfshrz2d",
+              live: true,
+              cid: "bafy",
+              rev: "3n3pfgfshrz2d",
+              value: records["sh.unset.actor.profile"],
+            },
     };
     const { profiles } = reader(index);
     expect(await profiles.read(DID)).toEqual({ ok: false, reason: "not_found" });
@@ -191,8 +205,11 @@ describe("a page the index has and nobody has confirmed", () => {
       ...indexOf({}, "active"),
       read: async (_did, collection) =>
         collection === "sh.unset.actor.profile"
-          ? { state: "found", cid: "bafy", rev: SINCE, value: { displayName: "Ada" } }
-          : { state: "missing", ...(collection === "sh.unset.actor.page" ? { since: SINCE } : {}) },
+          ? { state: "found", since: SINCE, live: true, cid: "bafy", rev: SINCE, value: { displayName: "Ada" } }
+          : {
+              state: "missing",
+              ...(collection === "sh.unset.actor.page" ? { known: { newest: SINCE, reached: SINCE } } : {}),
+            },
     };
     return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index });
   };
@@ -350,5 +367,50 @@ describe("a handle", () => {
   test("that names nobody has no page, and during an outage the page is unavailable", async () => {
     expect(await read(HANDLE, async () => null)).toEqual({ ok: false, reason: "not_found" });
     expect(await read(HANDLE, silent)).toEqual({ ok: false, reason: "unavailable" });
+  });
+});
+
+describe("a member's display name alone", () => {
+  const NAMED = {
+    "sh.unset.actor.profile": { displayName: " Ada " },
+    "sh.unset.actor.page": { visibility: "only-me" },
+  };
+  const asked = async (standing: Standing, records: Record<string, unknown> = NAMED) => {
+    const reads: string[] = [];
+    const index = indexOf(records, standing);
+    const read: AppviewIndex["read"] = (did, collection, rkey) => {
+      reads.push(collection);
+      return index.read(did, collection, rkey);
+    };
+    const pds: string[] = [];
+    const made = createPublicProfiles({
+      fetch: async (input: unknown) => {
+        pds.push(String(input));
+        return Response.json({ error: "RecordNotFound" }, { status: 400 });
+      },
+      identity: {
+        resolve: () => Promise.reject(new Error("not asked for")),
+        pdsOf: async () => new URL("https://pds.test"),
+      },
+      index: { ...index, read },
+      narrowings: { of: () => Promise.reject(new Error("not asked for")) },
+    });
+    return { name: await made.displayName(DID), reads, pds };
+  };
+
+  test("takes the profile record and nothing else of the page", async () => {
+    expect(await asked("active")).toEqual({ name: "Ada", reads: ["sh.unset.actor.profile"], pds: [] });
+  });
+
+  test.each(["erased", "inactive", "unavailable"] as const)(
+    "is not told of an account that is %s",
+    async (standing) => {
+      expect(await asked(standing)).toEqual({ name: undefined, reads: [], pds: [] });
+    },
+  );
+
+  test("is none when there is none", async () => {
+    expect((await asked("active", { "sh.unset.actor.profile": { displayName: "  " } })).name).toBeUndefined();
+    expect((await asked("active", {})).name).toBeUndefined();
   });
 });

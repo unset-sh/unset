@@ -14,6 +14,7 @@ export {
   linkPage,
   localPlc,
   networkHistory,
+  PICTURE_READ_BYTES,
   pictureSource,
   type Policy,
   plc,

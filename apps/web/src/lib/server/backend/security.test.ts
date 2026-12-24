@@ -460,15 +460,20 @@ describe("backend security", () => {
       ok: false,
       code: "security.passkey_required",
     });
-    for (const records of [false, true]) {
+    for (const [query, sent] of [
+      [undefined, ""],
+      [{ records: "delete" }, "?records=delete"],
+      [{ records: "keep", begun: "yes" }, "?records=keep&begun=yes"],
+      [{ begun: "no" }, "?begun=no"],
+    ] as const) {
       const deleted = over(204);
-      expect(await deleted.accounts.deleteAccount(TOKEN, signal, records)).toEqual({
+      expect(await deleted.accounts.deleteAccount(TOKEN, signal, query)).toEqual({
         ok: true,
         finished: true,
         recordsLeft: false,
       });
       expect(deleted.seen[0]).toMatchObject({
-        url: `http://backend.internal:3000/me/account${records ? "?records=delete" : ""}`,
+        url: `http://backend.internal:3000/me/account${sent}`,
         method: "DELETE",
         body: undefined,
         signal,
@@ -487,6 +492,6 @@ describe("backend security", () => {
     await expect(accounts.devices(TOKEN, signal)).rejects.toThrow("service.unavailable");
     await expect(accounts.endDevice(TOKEN, ID, signal)).rejects.toThrow("service.unavailable");
     await expect(accounts.endOtherDevices(TOKEN, signal)).rejects.toThrow("service.unavailable");
-    await expect(accounts.deleteAccount(TOKEN, signal, false)).rejects.toThrow("service.unavailable");
+    await expect(accounts.deleteAccount(TOKEN, signal)).rejects.toThrow("service.unavailable");
   });
 });

@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
-// Browser tests of the built web server alone, with a stand-in for the API: no stack, no accounts, no containers. The
-// suites that need the whole stack are in apps/web/playwright.config.ts.
+// Browser tests of the built web server alone, with a stand-in for the API: no stack, no accounts. passkeys.e2e.ts runs
+// part of the real API and needs a Postgres. The suites that need the whole stack are in apps/web/playwright.config.ts.
 export default defineConfig({
   testDir: ".",
   testMatch: "**/*.e2e.ts",

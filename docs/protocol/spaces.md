@@ -27,17 +27,18 @@ The API's [graph job](../../apps/api/docs/libs.md#graph-work) reads a member's i
 
 - **Registration.** Each time the owner's inbox is authorized (`authorizeSpaceSync`), the space reader registers `https://<web origin>` for that space's updates. The registration token names the day it ends and is an HMAC of that and the space under `SPACE_NOTIFY_KEY`, so no token is stored anywhere. It is the same all day and is taken for two to three days, longer than the daily sweep needs to register everyone again. It is not tied to the host it was given to: until it ends, whoever has it can have unset look at that space again, and nothing else. If the space host can't confirm the endpoint, the read goes ahead without the registration, with a new delegation token because a host takes each one once, and the member is queued again in 10 minutes to retry it.
 - **Notifications.** The space host checks the endpoint with `com.atproto.space.confirmRegistration`, then sends `com.atproto.space.notifySpaceUpdate` for every write to the inbox. Web passes both calls to the API. When the token matches the space and has not ended, the API queues the owner in `app.graph_due`.
+- **Limits.** A host sends each update once and does not repeat one that was refused, so unset puts a visit off instead of refusing the notice. After the token is checked, one inbox gets 5 visits at once and then one a minute, and all inboxes together 300 at once and 10 a second, counted in each API process. Past that the owner is queued for a visit in a minute, which answers for every notice until then. That visit can still wait its turn, or fail (see Retries). Web, which cannot check a token, lets one address send 600 at once and 50 a second and everyone together 30,000 at once and 500 a second (`spaceNotices`), apart from the agents' limit. Only past that is a notice lost, until the daily sweep.
 - **Expiry.** A registration lasts as long as its credential. After it lapses, the next update arrives as `registrationExpired`. That queues the member too, and the visit it triggers registers again. One that comes with a token that has ended is refused, and the sweep registers the member instead.
-- **Retries and sweeps.** A visit that fails, or whose delivery to someone else's inbox is still out, comes back with backoff. A notification that arrives during a failing visit doesn't reset that backoff. A request that changes a relationship asks for a visit before it starts and takes that back once it is done, so a step that was cut off or could not be delivered is finished too. A sweep queues every member with a grant at each start and once a day, which registers new members and catches any missed notification. Without `SPACE_NOTIFY_KEY`, the sweep runs every 10 minutes instead.
+- **Retries and sweeps.** A visit that fails, or whose delivery to someone else's inbox is still out, comes back with backoff. The wait after a failed visit goes from 30 seconds to an hour, and the member's own requests don't shorten it. A notification does: one member who waits is visited within a minute, but only one for each host and minute in each API process, because many members may be on a host that sends notifications and answers nothing else (`waiting-hosts.ts`). That count is kept in memory: several API processes each allow one, and a restart starts it again. The failures still count, so the next one without a notification waits as long as before. A visit that works after failures says the host is back, and everyone who waits for that host is then visited (of 500 at a time). Until a visit, whoever was taken off a list is refused by the space host itself. Someone whose friendship another app ended with a notice alone is still on the list, and still let in. A request that changes a relationship asks for a visit before it starts and takes that back once it is done, so a step that was cut off or could not be delivered is finished too. A sweep queues every member with a grant at each start and once a day, which registers new members and catches any missed notification. Without `SPACE_NOTIFY_KEY`, the sweep runs every 10 minutes instead.
 
 ## What lives in spaces
 
-| Space                                             | Policy                                                              | Holds                                                                                                                                           |
-| ------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sh.unset.space.private`                          | `com.atproto.personalspace.policy`, the owner only                  | Private cards and pages, preferences, relationship records, blocks and mutes, bookmarks, the chat key copy, the fence of the page's writes      |
-| `sh.unset.space.followers`, `.friends`, `.chosen` | `com.atproto.memberspace.policy` with a member list the owner keeps | Cards for that audience, the fence of the page's writes                                                                                         |
-| `sh.unset.space.inbox`                            | `memberspace.policy` with `publicWrite: true`                       | Requests and notices others leave, each in the writer's own repository                                                                          |
-| `sh.unset.space.plugin`                           | `com.atproto.personalspace.policy`, the owner only                  | What one plugin stored for the member, one space for each plugin and author ([plugins](../plugins.md)). Not in use: sign-in does not ask for it |
+| Space                                             | Policy                                                              | Holds                                                                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sh.unset.space.private`                          | `com.atproto.personalspace.policy`, the owner only                  | Private cards and pages, preferences, relationship records, blocks and mutes, bookmarks, the chat key copy, the fence of the page's writes |
+| `sh.unset.space.followers`, `.friends`, `.chosen` | `com.atproto.memberspace.policy` with a member list the owner keeps | Cards for that audience, the fence of the page's writes                                                                                    |
+| `sh.unset.space.inbox`                            | `memberspace.policy` with `publicWrite: true`                       | Requests and notices others leave, each in the writer's own repository                                                                     |
+| `sh.unset.space.plugin`                           | `com.atproto.personalspace.policy`, the owner only                  | What one plugin stored for the member, one space for each plugin and author ([plugins](../plugins.md)).                                    |
 
 A member has one space of each type, with the key `self`; a plugin's space has the key `<name>:<author DID>`. A private space made before it was given that key has a key of its own and stays the one in use: the API finds a space by its type and makes one only when there is none.
 
@@ -53,7 +54,8 @@ change that cannot safely be ignored comes as a policy of another type (`@atprot
 
 1. If others could read the space or its list, the member gets a security notice (`space_open`). If no such notice is there
    and none can be stored, unset changes nothing and writes nothing.
-2. unset takes back what is wider (`com.atproto.space.updateSpace`), keeps every limit it found, and reads the policy again.
+2. unset reads the policy once more, and leaves it alone if another app changed it since. Otherwise it takes back what is
+   wider (`com.atproto.space.updateSpace`), keeps every limit it found, and reads the policy again.
    The list of people stays when the type does. A policy of another type has no such list, so it starts empty.
 3. Only then does the write go on, and the member is told that the space is closed (`space_closed`). Otherwise the save
    fails, and nothing is stored there.
@@ -83,15 +85,24 @@ For members who write nothing, the graph job looks at their spaces on its first 
 of these five types. One that unset does not use, that others can read, and that holds a record of the member's other than
 a fence is told of, and never changed: nobody can say whose it is.
 
+**A plugin's space** is the owner's alone, like the private one, so the same holds before a value is stored there, and unset
+can't close it today either. The daily look tells of each that others can read and that holds a value, and changes none.
+
 What stays open:
 
 - From another app's change to the next write or the next daily look. A member whose permission for unset has ended is not
   looked at until they sign in again.
-- Between reading the policy and the write itself: no space write takes a condition on the policy.
+- Between reading the policy and the write itself: no space write takes a condition on the policy. Nor does the update that
+  closes a space: it replaces the whole policy. So limits another app sets between the last look and that update, two
+  requests in a row, are replaced by the ones unset read. Nothing then says that they were there. The space is never left
+  more open than the table says.
 - **Somebody else's inbox.** A host tells a space's policy only to its owner, so a sender can't know whether an inbox can
   be read by others, and a request or an answer may go into one that can. The recipient's own next write there or daily look closes it.
 - A credential the host gave out while a space was open works until it expires. What was read stays read, so what was in
   the space counts as public, and the notices say so.
+- A friend whom another app ended by a notice alone stays on the friends list of whoever ended it, and can read there through
+  other apps, until unset has read the notice with the friend's sign-in and then changed the list with the sign-in of whoever ended
+  it. [0034](../decisions/0034-friendships-other-apps-can-read.md#how-long-an-ended-friendship-can-still-give-access) has the times.
 - Someone another app put on a list. The daily visit takes anyone without an accepted friendship record off the friends'
   list. The lists of followers and of chosen people are themselves the record of who is on them, so a stranger there
   can't be told apart; the member sees them on those lists and can remove them.
@@ -100,8 +111,7 @@ What stays open:
   It never says what changed.
 - The same notice about the same space comes at most once in 24 hours. One that says the opposite of the last always comes.
 
-A community's spaces are not covered: their policy belongs to its admins ([communities](community.md#saving-a-tab)). Nor are plugins' spaces,
-which are not in use.
+A community's spaces are not covered: their policy belongs to its admins ([communities](community.md#saving-a-tab)).
 
 A picture is given to others only through a card they are shown, and read from the store that card is in: the public repo,
 or the owner's private space ([0030](../decisions/0030-a-card-keeps-the-store-it-came-from.md)). A protected card's picture is never looked for in public.

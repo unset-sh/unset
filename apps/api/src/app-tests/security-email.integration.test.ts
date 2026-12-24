@@ -91,6 +91,7 @@ beforeEach(async () => {
   smtp.deliveries.length = 0;
   smtp.does("take");
   await admin("DELETE FROM auth.verification");
+  await admin("DELETE FROM auth.passkey");
   await admin(`UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL`);
 });
 
@@ -366,8 +367,11 @@ describe("a code and a change of address at the same moment", () => {
   async function mayChange() {
     const browser = await signIn();
     const id = await admin(`SELECT id FROM auth."session" WHERE token = '${browser}'`);
+    const passkey = randomUUID();
+    await admin(`INSERT INTO auth.passkey (id, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp")
+      VALUES ('${passkey}', 'k', '${userId}', '${passkey}', 0, 'singleDevice', false)`);
     await admin(`INSERT INTO auth.verification (identifier, value, "expiresAt")
-      VALUES ('${stepUpKey(id)}', '${confirmedBy(userId, "passkey")}', now() + interval '5 minutes')`);
+      VALUES ('${stepUpKey(id)}', '${confirmedBy(userId, { method: "passkey", id: passkey })}', now() + interval '5 minutes')`);
     return browser;
   }
   /** Each way the address changes, ready to run, beside a browser that holds a code sent to the address before. */

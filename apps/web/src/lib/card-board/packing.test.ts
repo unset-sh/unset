@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { CARD_TYPES, type CardRules } from "@unset-sh/card-grid";
+import { arrangeAlone } from "@unset-sh/card-grid/arrange";
 import { arrange, type CardLayout, inDisplayOrder } from "./layout.ts";
 import { type Columns, pack } from "./packing.ts";
 
@@ -160,4 +161,22 @@ describe("pack a filtered desktop board", () => {
     ]);
     expect(packed([], 5)).toEqual([]);
   });
+});
+
+test("a page is drawn alike from the stored places and from those the API sends a reader", () => {
+  const kinds = Object.values(CARD_TYPES);
+  // A small generator with a fixed seed, so a failure repeats.
+  let seed = 11;
+  const next = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+  for (let made = 0; made < 300; made += 1) {
+    const stored = Array.from({ length: 1 + next(12) }, (_, at) =>
+      card(`${at}`, kinds[next(kinds.length)] as CardRules, next(5), next(14), 1 + next(5), 1 + next(4)),
+    );
+    const sent = arrangeAlone(
+      stored,
+      (each) => each.layout,
+      (each) => each.rules,
+    ).map(({ item, place }) => ({ ...item, layout: place }));
+    for (const columns of [5, 3, 2] as const) expect(packed(sent, columns)).toEqual(packed(stored, columns));
+  }
 });

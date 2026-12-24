@@ -78,6 +78,8 @@ export const load = async ({ locals, cookies }: Pick<RequestEvent, "locals" | "c
     unchosen: read.ok && read.chosen === false,
     /** The page was opened again outside unset, or opening it here did not finish: the level shown holds until they save. */
     reopened: read.ok && read.unfinished === "conflict",
+    /** That is because their server was put back to an earlier state. */
+    putBack: read.ok && read.putBack === true,
     /** A change to fewer people is not over: others may still see cards outside unset. */
     moving: read.ok && read.unfinished === "moving",
     /** Cards whose public copy stays until the member says which to keep. */
@@ -224,6 +226,8 @@ export const actions = {
       undecided: saved.undecided ?? 0,
       late: saved.late === true,
       picturesPublic: saved.picturesPublic === true,
+      picturesStay: saved.picturesStay,
+      picturesRetried: saved.picturesRetried === true,
     };
   },
 

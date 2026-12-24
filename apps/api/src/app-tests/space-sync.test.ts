@@ -12,16 +12,18 @@ const PRIVATE = `at:space/${ME}/sh.unset.space.private/self`;
 
 function app(overrides: Record<string, unknown> = {}) {
   const changed: Did[] = [];
+  const later: Did[] = [];
   const settingsChanged: Did[] = [];
   const api = internalApi(
     testDeps({
       spaceNotify: notify,
       graphChanged: async (did: Did) => void changed.push(did),
+      graphChangedLater: async (did: Did) => void later.push(did),
       settingsChanged: async (did: Did) => void settingsChanged.push(did),
       ...overrides,
     }),
   );
-  return { api, changed, settingsChanged };
+  return { api, changed, later, settingsChanged };
 }
 
 const post = (path: string, body: unknown) =>
@@ -71,5 +73,27 @@ describe("space host notifications", () => {
     expect((await api.handle(post("notifySpaceUpdate", { space: PRIVATE, token, update: {} }))).status).toBe(403);
     expect(settingsChanged).toEqual([ME, ME]);
     expect(changed).toEqual([]);
+  });
+
+  test("an inbox told of again and again is visited a few times at once, then once for all the rest; none is lost", async () => {
+    const { api, changed, later } = app();
+    const tell = async (space: string, mac: string) =>
+      (await api.handle(post("notifySpaceUpdate", { space, token: mac, update: {} }))).status;
+    for (let i = 0; i < 20; i += 1) expect(await tell(INBOX, token)).toBe(200);
+    expect(changed).toEqual(Array.from({ length: 5 }, () => ME));
+    expect(later).toEqual(Array.from({ length: 15 }, () => ME));
+    // Someone else's inbox has its own count.
+    const other = "did:plc:cccccccccccccccccccccccc" as Did;
+    const theirs = `at:space/${other}/sh.unset.space.inbox/self`;
+    expect(await tell(theirs, notify.registration(theirs)?.token ?? "")).toBe(200);
+    expect(changed.at(-1)).toBe(other);
+  });
+
+  test("notices with a token that is not unset's use up nothing", async () => {
+    const { api, changed, later } = app();
+    for (let i = 0; i < 2_000; i += 1)
+      await api.handle(post("notifySpaceUpdate", { space: INBOX, token: "forged", update: {} }));
+    expect((await api.handle(post("notifySpaceUpdate", { space: INBOX, token, update: {} }))).status).toBe(200);
+    expect({ changed, later }).toEqual({ changed: [ME], later: [] });
   });
 });

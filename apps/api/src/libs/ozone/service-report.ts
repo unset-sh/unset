@@ -7,6 +7,8 @@ import { fitComment, type ServiceReportPort, subjectRef } from "../../shared/rep
 
 const CREATE_REPORT = "com.atproto.moderation.createReport";
 const AUTH_TTL_S = 60;
+/** Ozone will not take this report. A 401 refuses unset itself and a 429 is about the moment: neither is about it. */
+const REFUSED = new Set([400, 403, 413]);
 
 /** `ServiceReportPort` against Ozone at `origin`, whose service DID is `moderationDid`. */
 export function createServiceReports(options: {
@@ -41,7 +43,7 @@ export function createServiceReports(options: {
       });
       await response.body?.cancel();
       if (response.ok) return "filed";
-      return response.status >= 500 ? "unavailable" : "refused";
+      return REFUSED.has(response.status) ? "refused" : "unavailable";
     } catch {
       return "unavailable";
     }

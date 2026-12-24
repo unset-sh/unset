@@ -43,6 +43,11 @@ beforeEach(async () => {
 
 const page = { ok: true, visibility: "public", cards: [{}], profile: { displayName: "Me", description: "Here" } };
 
+/** An agent whose server passes every report on to the moderation service, which takes it. */
+const THEIR_AGENT = {
+  withProxy: () => ({ com: { atproto: { moderation: { createReport: async () => undefined } } } }),
+};
+
 /** `sides`: what each one's own record says of the friendship. `listed`: the friends ME's own list names. */
 async function wired(sides: Record<string, State>, listed: () => Promise<readonly Did[]> = async () => [FRIEND]) {
   type Args = Parameters<typeof wireModeration>;
@@ -57,7 +62,10 @@ async function wired(sides: Record<string, State>, listed: () => Promise<readonl
     pool,
     authDatabase,
     guard: {},
-    pdsCall: async () => ({ kind: "ok", value: undefined }),
+    pdsCall: async (_: unknown, __: Did, work: (agent: unknown) => Promise<unknown>) => ({
+      kind: "ok",
+      value: await work(THEIR_AGENT),
+    }),
     publicProfiles: { read: async () => page },
   } as unknown as Args[0];
   const graph = {

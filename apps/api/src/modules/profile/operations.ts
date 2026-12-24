@@ -1,18 +1,14 @@
 // The profile operations for the signed-in member: read their profile, edit its name and description, and choose who
 // sees it. The record lives in their repo behind the ProfileStore port (./store.ts).
+import { LARGEST_PICTURE_BYTES } from "@unset-sh/server-kit";
 import type { PageReconciled } from "./contracts.ts";
 import type { AuthzFacts, ReadAt } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { DraftPicture, DraftPictures } from "../../shared/documents/own-documents.ts";
 import type { CardRepo } from "../../shared/documents/card-repo.ts";
+import { lookAtRepo } from "../../shared/documents/put-back.ts";
 import { commitProfileAsIs } from "../../shared/documents/repo-head.ts";
-import {
-  type ProfileField,
-  type StoredBlob,
-  chosenAvatar,
-  MAX_AVATAR_BYTES,
-  readField,
-} from "../../shared/records/profile.ts";
+import { type ProfileField, type StoredBlob, chosenAvatar, readField } from "../../shared/records/profile.ts";
 import { type FieldRefusal, type ProfileRecord, parseEdit, withEdit, withAvatar } from "./profile.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import { createVersionedRecord, type RecordStore } from "../../shared/documents/record-store.ts";
@@ -160,7 +156,7 @@ export function createProfiles(options: ProfilesOptions) {
         const file = await options.pictures.draft(did, raw.avatar);
         if (file === "unavailable") return { ok: false, reason: "avatar_refused", code: "drafts_unavailable" };
         if (file === undefined) return { ok: false, reason: "avatar_refused", code: "image_draft_missing" };
-        if (file.webp.byteLength > MAX_AVATAR_BYTES)
+        if (file.webp.byteLength > LARGEST_PICTURE_BYTES)
           return { ok: false, reason: "avatar_refused", code: "image_too_large" };
         const uploaded = await options.pictures.upload(did, file.webp);
         if (!uploaded.ok) return { ok: false, reason: uploaded.failure };
@@ -183,17 +179,14 @@ export function createProfiles(options: ProfilesOptions) {
 export type Profiles = ReturnType<typeof createProfiles>;
 
 /** The member's public repo, as their page's level is read and written there. */
-export type PageStore = Pick<CardRepo, "latestCommit" | "loadPage" | "listRecords" | "applyWrites">;
+export type PageStore = Pick<CardRepo, "latestCommit" | "loadPage" | "loadCard" | "listRecords" | "applyWrites">;
 
 /** Why who sees the profile could not be changed. */
 export type VisibilityFailure = StoreFailure | "conflict" | "authorization_unavailable" | "inactive";
 
 export type VisibilityOptions = {
   readonly store: PageStore;
-  readonly facts: Pick<
-    AuthzFacts,
-    "readingNow" | "recordProfileVisibility" | "newestRevision" | "narrowProfileVisibility"
-  >;
+  readonly facts: Pick<AuthzFacts, "readingNow" | "recordProfileVisibility" | "narrowProfileVisibility">;
   readonly narrowings: Narrowings;
   /** Whether the member's account is active, asked right before the page is opened to more people. */
   readonly active: (did: Did) => Promise<boolean>;
@@ -248,7 +241,11 @@ export function createProfileVisibility(options: VisibilityOptions) {
     return page.ok ? { ok: true as const, value: page.value, head: head.cid } : page;
   };
   /** One commit over what `load` read, even when the level is the same: it moves the head, so an older save cannot land. */
-  const save = async (did: Did, visibility: Visibility, over: { readonly value: unknown; readonly head: string }) => {
+  const save = async (
+    did: Did,
+    visibility: Visibility,
+    over: { readonly value: unknown; readonly head: string },
+  ): Promise<VisibilityFailure | undefined> => {
     const { record } = withVisibility(visibility, over.value, options.now());
     const op = over.value === null ? "create" : "update";
     const write = { op, collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record } as const;
@@ -264,21 +261,21 @@ export function createProfileVisibility(options: VisibilityOptions) {
   async function reconcile(did: Did): Promise<PageReconciled> {
     const readAt = await readingNow();
     if (readAt === null) return "unread";
-    // Known before the PDS is asked, and its revision before the page: the page is then no older than it.
     // Told as a page nobody could read, which the page job reports and tries again.
     // ast-grep-ignore: no-silent-catch
-    const newest = await facts.newestRevision(did).catch(() => undefined);
-    if (newest === undefined) return "unread";
-    const head = newest === null ? undefined : await store.latestCommit(did);
-    const current = newest === null || (head?.ok === true && head.rev !== undefined && head.rev >= newest);
-    const loaded = await store.loadPage(did);
-    if (!loaded.ok) return "unread";
+    const looked = await lookAtRepo({ repo: store, narrowings }, did).catch(() => undefined);
+    if (looked === undefined) return "unread";
     const held = heldFor(await narrowings.of(did), WHOLE_PAGE);
-    const stored = readVisibility(loaded.value);
+    const stored = readVisibility(looked.page);
     const level = held === undefined ? stored : stricter(stored, held.level);
-    if (current) return (await recorded(did, level, readAt)) ? "now" : "unread";
+    // Nobody can say yet whether the member opened it; others are shown it as it was closed (narrowing.ts `outsideRead`).
+    if (looked.state === "unproven") return "kept";
+    if (looked.state === "current") {
+      if (!(await recorded(did, level, readAt))) return "unread";
+      return looked.complete ? "now" : "partly";
+    }
     return facts.narrowProfileVisibility(did, authzLevel(level)).then(
-      (narrowed) => (narrowed ? "older" : "kept"),
+      (narrowed) => (narrowed && looked.complete ? "older" : "kept"),
       () => "unread",
     );
   }
@@ -306,6 +303,7 @@ export function createProfileVisibility(options: VisibilityOptions) {
           chosen: boolean;
           stored: Visibility | null;
           unfinished?: "moving" | "conflict";
+          putBack?: true;
         }
       | { ok: false; reason: StoreFailure }
     > {
@@ -321,6 +319,7 @@ export function createProfileVisibility(options: VisibilityOptions) {
         chosen: chosen || held !== undefined,
         stored: loaded.value === null ? null : stored,
         ...(held?.state === "moving" || held?.state === "conflict" ? { unfinished: held.state } : {}),
+        ...(held?.putBack === true ? { putBack: true } : {}),
       };
     },
 
@@ -388,7 +387,9 @@ export function createProfileVisibility(options: VisibilityOptions) {
       if (!(await recorded(did, visibility, readAt))) return { ok: false, reason: "authorization_unavailable" };
       if (kept === undefined) return { ok: true, visibility };
       if (visibility === "public") {
-        await narrowings.clear(did, kept);
+        // Written over a page that was put back, it was left to the member (put-back.ts), who chose just now.
+        const now = await current();
+        await narrowings.clear(did, now?.version === kept.version ? now : kept);
         return { ok: true, visibility };
       }
       return { ok: true, visibility, narrowing: await narrowings.begin(did, ask) };

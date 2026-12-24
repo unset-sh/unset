@@ -18,6 +18,7 @@
     type SensitivePictures,
     verdictOf,
   } from "#lib/image-library/sensitive.ts";
+  import { askAgainMs } from "./picture-drawing.ts";
   import CroppedImage from "../../image-library/cropped-image.svelte";
 
   import type { HTMLAttributes } from "svelte/elements";
@@ -42,9 +43,16 @@
 
   const id = $props.id();
   const name = $derived(alt.trim() === "" ? `${label} without a description` : alt);
-  /** The address whose drawing failed: the tile shows its placeholder until it is given another. */
-  let failed = $state<string | undefined>(undefined);
-  const drawn = $derived(src !== undefined && src !== failed);
+  /** The address whose drawing failed, and how often: the tile shows its placeholder, and asks for it once more. */
+  let failed = $state.raw<{ src: string; times: number; asking: boolean } | undefined>(undefined);
+  const drawn = $derived(src !== undefined && (src !== failed?.src || failed.asking));
+  const broke = (at: string) => (failed = { src: at, times: failed?.src === at ? failed.times + 1 : 1, asking: false });
+  $effect(() => {
+    const last = failed;
+    if (last === undefined || last.asking || last.times > 1) return;
+    const timer = setTimeout(() => (failed = { ...last, asking: true }), askAgainMs());
+    return () => clearTimeout(timer);
+  });
   const verdict = $derived(
     labels === undefined || labels.length === 0
       ? verdictOf(undefined, SENSITIVE_DEFAULT)
@@ -77,7 +85,7 @@
     {/if}
     <Icon name="tabler:photo" />
     {#if drawn && src !== undefined}
-      <CroppedImage {src} name={verdict.show === "blur" ? "" : name} {crop} onbroken={() => (failed = src)} />
+      <CroppedImage {src} name={verdict.show === "blur" ? "" : name} {crop} onbroken={() => broke(src)} />
     {/if}
     {#if verdict.show === "blur"}
       <span data-shown-name class="sr-only">{name}</span>

@@ -3,6 +3,7 @@ import { flushSync, tick, untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import type { CardSize } from "@unset-sh/card-grid";
 import type { OwnedCard } from "#lib/card-board/cards.ts";
+import { type PicturesLeft, picturesLeft } from "./pictures-public.ts";
 import type { ItemContent } from "#lib/card-board/content.ts";
 import { wantsLessMotion } from "#lib/less-motion.ts";
 import type { Move } from "#lib/card-board/layout.ts";
@@ -66,6 +67,8 @@ export class BoardState {
   selected = $state<string | null>(null);
   /** What the last card action did, read out by assistive technology. */
   announcement = $state("");
+  /** The last answer that said of pictures left public, and the cards the page had then. */
+  #told = $state.raw<{ readonly answer: PicturesLeft; readonly cards: readonly OwnedCard[] } | null>(null);
   /**
    * The last delete or move, which the save bar's Undo brings back: its name, the drafts before and after, and the id
    * that takes focus. It has no time limit (WCAG 2.2 SC 2.2.1) and ends with the next change to the drafts.
@@ -104,9 +107,11 @@ export class BoardState {
   #focusAfterMenu: string | null = null;
 
   #press: Press;
+  #cards: () => readonly OwnedCard[];
 
   constructor(cards: () => readonly OwnedCard[], pageLevel: () => Visibility | null, press: Press) {
     this.#press = press;
+    this.#cards = cards;
     this.readers = new CardReaders(pageLevel);
     this.documents = untrack(() => this.opened(cards()));
   }
@@ -123,6 +128,19 @@ export class BoardState {
     if (found === undefined || (found.text !== undefined && found.text !== draft.text)) return undefined;
     return found.content === undefined || found.content === JSON.stringify(draft.content) ? found : undefined;
   };
+
+  /**
+   * Keeps what a change's answer said of pictures left public, should the page's next read fail: only one that succeeds,
+   * and so brings the cards anew, says otherwise.
+   */
+  keepPicturesLeft = (answer: PicturesLeft) => {
+    if (picturesLeft(answer) !== "") this.#told = { answer, cards: this.#cards() };
+  };
+
+  /** What to say of pictures left public: `page`, as it was last read, unless a later answer is kept. */
+  picturesLeft(page: PicturesLeft): PicturesLeft {
+    return this.#told !== null && this.#told.cards === this.#cards() ? this.#told.answer : page;
+  }
 
   /** Says `message`, again when it repeats the last one: a live region reads a change, and the same text is none. */
   announce = async (message: string) => {

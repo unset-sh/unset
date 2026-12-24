@@ -998,7 +998,9 @@ describe("deleting a picture", () => {
           narrowings: {
             ...testDeps().narrowings,
             of: async () => [],
-            clear: async () => {},
+            clear: async () => null,
+            sending: () => Promise.resolve(),
+            sentOn: () => Promise.resolve(undefined),
             begin: async (_did, ask) => ({ ...ask, version: "v", state: "moving", rev: null }),
             update: async (_did, held, to) => ({ ...held, ...to }) as typeof held,
           },

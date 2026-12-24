@@ -6,6 +6,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { enhance } from "$app/forms";
+  import { invalidateAll } from "$app/navigation";
   import { page } from "$app/state";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -74,10 +75,12 @@
       use:enhance={() => {
         working = true;
         // Closed as soon as the answer is in; redrawing the page behind it can take seconds.
-        return async ({ update }) => {
+        return async ({ result, update }) => {
           open = false;
           working = false;
           await update();
+          // Kit reads the page again only after a success, and what was refused may be so because the page is old.
+          if (result.type === "failure") await invalidateAll();
           await focus.settle();
         };
       }}

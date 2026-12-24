@@ -380,9 +380,15 @@ describe("a card's pictures", () => {
     expect(w.closed.get(`card/${RKEY}`)).toEqual(PICTURE_CARD("pic", "space-image-cid"));
     expect(w.open.has("image/pic")).toBe(true);
     const move = (files: PictureFiles) => moveLoosePictures(w.moves(files), DID);
-    expect(await move(FILES)).toEqual({ ended: "later", unproven: 1 });
+    expect(await move(FILES)).toEqual({ ended: "later", unproven: 1, stays: 0, unfit: [], unread: [] });
     expect(w.open.has("image/pic")).toBe(true);
-    expect(await move({ read: async () => FILE_BYTES })).toEqual({ ended: "done", unproven: 0 });
+    expect(await move({ read: async () => FILE_BYTES })).toEqual({
+      ended: "done",
+      unproven: 0,
+      stays: 0,
+      unfit: [],
+      unread: [],
+    });
     expect(w.open.has("image/pic")).toBe(false);
   });
 

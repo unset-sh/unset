@@ -4,7 +4,6 @@
 //     bun test ./apps/api/src/libs/atproto/space-grant.check.ts
 // The lexicons are not published: the PDS gets nothing but the scope. It fails, not skips, without the PDS.
 import { describe, expect, test } from "bun:test";
-import { buildAtprotoLoopbackClientMetadata, OAuthClient } from "@atproto/oauth-client";
 import type { CardRepo } from "../../shared/documents/card-repo.ts";
 import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
 import { PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
@@ -12,25 +11,23 @@ import { AUDIENCE_SPACES } from "../../shared/records/audience.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { agentOf, newAccount, type TestAccount } from "./accounts.check.ts";
-import { agree, issuer, toPds } from "./browser-sign-in.check.ts";
-import { didDocument } from "./identity.fake.ts";
-import { createOAuthClient, runtimeImplementation, type SavedSession, type SavedState } from "./oauth/oauth-client.ts";
+import { issuer, toPds } from "./browser-sign-in.check.ts";
 import { COMING_SPACE_SCOPES, PRIVATE_SPACE, SCOPE } from "./oauth/scopes.ts";
+import { recordsIn, signedIn } from "./signed-in.check.ts";
 import { createWebpUpload } from "./pds/blob-upload.ts";
 import { createCardRepo } from "./pds/card-repo.ts";
-import { createPdsCall } from "./pds/pds-call.ts";
+import { askForPrivateSpace } from "./pds/private-space-check.ts";
 import { readPublicBlob, readPublicRecord } from "./pds/public-record.ts";
 import { type PdsCall, saveRecord } from "./pds/repo-record.ts";
 import {
+  createFencedRecords,
   createForeignSpaceWrites,
   createMemberLists,
   createMemberRecordsCleanup,
   createPrivateRecords,
-  createSpaceCardRepo,
 } from "./pds/space-repo.ts";
 import { context } from "./pds/space-client.ts";
 
-const REDIRECT = "http://127.0.0.1:8080/auth/callback";
 const KEY = "3jzfcijpj2z2a";
 const FENCE_COLLECTION = "sh.unset.fence";
 const TYPES = [PRIVATE_SPACE, ...Object.values(AUDIENCE_SPACES)] as const;
@@ -39,96 +36,6 @@ const BEFORE_FENCE = SCOPE.replaceAll(
   /([?&])collection=sh\.unset\.fence(&|(?= |$))/g,
   (_all, before: string, after: string) => (after === "&" ? before : ""),
 );
-
-const memory = <V>() => {
-  const map = new Map<string, V>();
-  return {
-    map,
-    get: (key: string) => Promise.resolve(map.get(key)),
-    set: (key: string, value: V) => Promise.resolve(void map.set(key, value)),
-    del: (key: string) => Promise.resolve(void map.delete(key)),
-  };
-};
-
-/** A member signed in with a grant for `scope`, and what the log heard. */
-async function signedIn(scope: string) {
-  let held: { method: string; reached: () => void; delivery: Promise<void> } | undefined;
-  const statuses: number[] = [];
-  /** The network under the OAuth client: it keeps the next write of a kind, its token already on it, until `deliver`. */
-  const network = async (input: string | URL | Request, init?: RequestInit) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (held === undefined || !url.includes(`/xrpc/com.atproto.space.${held.method}`)) return toPds(input, init);
-    const here = held;
-    held = undefined;
-    here.reached();
-    await here.delivery;
-    const late = await toPds(input, init);
-    statuses.push(late.status);
-    return late;
-  };
-  const account = await newAccount();
-  const { did } = account;
-  const [stateStore, sessionStore] = [memory<SavedState>(), memory<SavedSession>()];
-  const logged: string[] = [];
-  const note = (event: string) => void logged.push(event);
-  const log: Logger = { info: note, warn: note, error: note, logError: () => undefined };
-  const requestLock = async <T>(_name: string, work: () => T | PromiseLike<T>) => work();
-  const { handle } = account;
-  const identityResolver = {
-    resolve: () => Promise.resolve({ did, handle, didDoc: didDocument(did, issuer, [handle]) } as never),
-  };
-  const ours = await createOAuthClient({
-    redirectUri: REDIRECT,
-    stateStore,
-    sessionStore,
-    requestLock,
-    fetch: network,
-    identityResolver,
-    knownPds: () => undefined,
-    log,
-  });
-  // An older image is the same client with the scope it asked for: a loopback client's id carries its scope.
-  const libraryStore = <V>() => memory<V>() as never;
-  const client =
-    scope === SCOPE
-      ? ours.client
-      : new OAuthClient({
-          responseMode: "query",
-          clientMetadata: buildAtprotoLoopbackClientMetadata({ scope, redirect_uris: [REDIRECT] }),
-          stateStore: libraryStore(),
-          sessionStore: libraryStore(),
-          runtimeImplementation: runtimeImplementation(requestLock),
-          fetch: Object.assign(network, { preconnect: () => undefined }),
-          identityResolver,
-          allowHttp: false,
-        });
-  const answer = await agree(account, await client.authorize(did, { scope }));
-  const { session } = await client.callback(answer);
-
-  const { pdsCall } = createPdsCall({
-    client,
-    attempt: (use) => use(),
-    forgetGrant: () => Promise.resolve(),
-    tokenSetRemains: () => Promise.resolve(true),
-    log,
-  });
-  const space = (type: (typeof TYPES)[number]) => createSpaceCardRepo(pdsCall, type);
-  return {
-    did,
-    pdsCall,
-    granted: (await session.getTokenInfo(false)).scope,
-    logged,
-    statuses,
-    space,
-    cleanUp: () => createMemberRecordsCleanup(pdsCall)(did),
-    revoke: () => client.revoke(did),
-    hold(method: "applyWrites" | "putRecord" = "applyWrites") {
-      const [reached, delivery] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-      held = { method, reached: reached.resolve, delivery: delivery.promise };
-      return { sent: reached.promise, deliver: () => delivery.resolve() };
-    },
-  };
-}
 
 const card = (text: string) => ({ $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text } });
 async function firstCard(repo: CardRepo, did: TestAccount["did"]) {
@@ -185,6 +92,38 @@ describe("a sign-in, with our lexicons published nowhere", () => {
     }
     expect(m.logged).toContain("pds.scope_missing");
   }, 60_000);
+
+  // `refuseLate` may only say that nothing is on its way once the fence has ended: the copies for others are made then.
+  test("that may write the followers' space but not end the private fence does not say that a late batch is refused", async () => {
+    const own = (each: string) => each.startsWith(`space:${PRIVATE_SPACE}?`);
+    const unfenced = SCOPE.split(" ").map((each) =>
+      own(each) ? each.replace("&collection=sh.unset.fence", "") : each,
+    );
+    // No version of unset asked for this, and leaving permissions out cannot make it; the PDS gives it to whoever asks.
+    const m = await signedIn(unfenced.join(" "));
+    expect(await firstCard(m.space(AUDIENCE_SPACES.followers), m.did)).toMatchObject({ ok: true });
+    expect(await firstCard(m.space(PRIVATE_SPACE), m.did)).toEqual({ ok: false, failure: "scope_missing" });
+    expect(await m.space(PRIVATE_SPACE).refuseLate(m.did)).toBe(false);
+  }, 60_000);
+
+  test("whose member leaves the private space out keeps the others, and is turned away", async () => {
+    const left = SCOPE.split(" ").filter((each) => !each.startsWith(`space:${PRIVATE_SPACE}?`));
+    const m = await signedIn(SCOPE, left.join(" "));
+    expect(m.granted).not.toContain(PRIVATE_SPACE);
+    expect(await firstCard(m.space(AUDIENCE_SPACES.followers), m.did)).toMatchObject({ ok: true });
+    expect(await askForPrivateSpace(m.session, m.did)).toBe("not_allowed");
+    expect(await m.space(PRIVATE_SPACE).refuseLate(m.did)).toBe(false);
+    expect(await m.space(PRIVATE_SPACE).loadPage(m.did)).toEqual({ ok: false, failure: "scope_missing" });
+  }, 60_000);
+
+  test("whose member rewrites a permission instead of leaving it out does not get it", async () => {
+    const rewritten = SCOPE.replace(
+      /(space:sh\.unset\.space\.private\?\S*?)&collection=sh\.unset\.fence/,
+      (_all, before: string) => before,
+    );
+    expect(rewritten).not.toBe(SCOPE);
+    expect((await signedIn(SCOPE, rewritten)).granted).not.toContain(PRIVATE_SPACE);
+  }, 60_000);
 });
 
 /** `pdsCall`, whose writes wait until `count` of them are ready, so each has read before any has written. */
@@ -209,7 +148,7 @@ describe("a bookmark, the community's record type, with the grant a sign-in give
 
   test("is written, listed, removed, and taken with the account, in the private space", async () => {
     const m = await signedIn(SCOPE);
-    const own = createPrivateRecords(m.pdsCall);
+    const own = createFencedRecords(m.pdsCall);
     const listed = async () => {
       const held = await own.list(m.did, BOOKMARK);
       if (!held.ok) throw new Error(held.failure);
@@ -349,17 +288,6 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
   const NOTICE = "sh.unset.graph.notice";
   const REQUEST = "sh.unset.graph.followRequest";
 
-  /** What the member's repo in `space` holds, read with their password, which may read everything of theirs. */
-  async function held(did: Did, space: string): Promise<string[]> {
-    const query = new URLSearchParams({ space, repo: did, limit: "100" });
-    const answer = await agentOf(did).fetchHandler(`/xrpc/com.atproto.space.listRecords?${query.toString()}`, {
-      method: "GET",
-    });
-    const body = (await answer.json()) as { records?: { collection: string; rkey: string }[]; error?: string };
-    if (body.error === "RepoNotFound") return [];
-    if (body.records === undefined) throw new Error(body.error);
-    return body.records.map(({ collection, rkey }) => `${collection}/${rkey}`).sort();
-  }
   /** A write for the test's own sake, sent again when a busy PDS took too long. */
   const sent = async (write: () => Promise<{ readonly ok: boolean; readonly failure?: unknown }>) => {
     let answer = await write();
@@ -410,13 +338,13 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
         ["3jzfcijpj2z2c", "follower-removed"],
       ] as const)
         await sent(() => foreign.put(m.did, inbox, NOTICE, key, { $type: NOTICE, subject: did, kind, createdAt: AT }));
-      expect(await held(m.did, inbox)).toHaveLength(3);
+      expect(await recordsIn(m.did, inbox)).toHaveLength(3);
     }
     return { m, others };
   }
   const left = async ({ m, others }: Awaited<ReturnType<typeof withFriends>>) => {
     const spaces = [...TYPES.map((type) => `at:space/${m.did}/${type}/self`), ...others.map((did) => inboxOf(did))];
-    return (await Promise.all(spaces.map((space) => held(m.did, space)))).flat();
+    return (await Promise.all(spaces.map((space) => recordsIn(m.did, space)))).flat();
   };
 
   test(
@@ -461,7 +389,7 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
       const inbox = inboxOf(other);
       await sent(() => createForeignSpaceWrites(m.pdsCall).put(m.did, inbox, REQUEST, "self", request));
       expect(await cleaned(m)).toBe("refused");
-      expect(await held(m.did, inbox)).toEqual([`${REQUEST}/self`]);
+      expect(await recordsIn(m.did, inbox)).toEqual([`${REQUEST}/self`]);
     },
     SLOW,
   );
@@ -508,7 +436,7 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
         const own = `at:space/${m.did}/${PRIVATE_SPACE}/self`;
         for (const collection of stays) await written(m.did, collection, own);
         expect(await cleaned(m)).toEqual({ left: stays.length });
-        expect(await held(m.did, own)).toEqual(stays.map((collection) => `${collection}/${KEY}`).sort());
+        expect(await recordsIn(m.did, own)).toEqual(stays.map((collection) => `${collection}/${KEY}`).sort());
       },
       SLOW,
     );
@@ -524,7 +452,7 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
         await follows(m);
         for (const collection of [...RETIRED, BOOKMARK]) await written(m.did, collection, own);
         expect(await cleaned(m)).toBe("ok");
-        expect(await held(m.did, own)).toEqual([]);
+        expect(await recordsIn(m.did, own)).toEqual([]);
       },
       SLOW,
     );
@@ -538,7 +466,7 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
         expect(await cleaned(m)).toEqual({ left: 1 });
         const { data } = await agentOf(m.did).com.atproto.repo.describeRepo({ repo: m.did });
         expect(data.collections.filter((name) => name.startsWith("sh.unset."))).toEqual(["sh.unset.gallery"]);
-        expect(await held(m.did, `at:space/${m.did}/${PRIVATE_SPACE}/self`)).toEqual([]);
+        expect(await recordsIn(m.did, `at:space/${m.did}/${PRIVATE_SPACE}/self`)).toEqual([]);
       },
       SLOW,
     );
@@ -558,8 +486,8 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
         await sent(() => createPrivateRecords(m.pdsCall).put(m.did, DELIVERY, KEY, delivery));
         await written(m.did, "com.example.note", inbox);
         expect(await cleaned(m)).toEqual({ left: 1 });
-        expect(await held(m.did, inbox)).toEqual([`com.example.note/${KEY}`]);
-        expect(await held(m.did, `at:space/${m.did}/${PRIVATE_SPACE}/self`)).toEqual([]);
+        expect(await recordsIn(m.did, inbox)).toEqual([`com.example.note/${KEY}`]);
+        expect(await recordsIn(m.did, `at:space/${m.did}/${PRIVATE_SPACE}/self`)).toEqual([]);
       },
       SLOW,
     );
@@ -573,7 +501,7 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
       const own = `at:space/${m.did}/${PRIVATE_SPACE}/self`;
       await written(m.did, "sh.unset.graph.mute", own);
       expect(await cleaned(m)).toBe("refused");
-      expect(await held(m.did, own)).toContain(`sh.unset.graph.mute/${KEY}`);
+      expect(await recordsIn(m.did, own)).toContain(`sh.unset.graph.mute/${KEY}`);
     },
     SLOW,
   );
@@ -596,7 +524,7 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
         const own = `at:space/${m.did}/${PRIVATE_SPACE}/self`;
         for (const collection of PORTABLE) await written(m.did, collection, own);
         expect(await cleaned(m)).toEqual({ left: 2 });
-        expect(await held(m.did, own)).toEqual(stay);
+        expect(await recordsIn(m.did, own)).toEqual(stay);
       },
       SLOW,
     );
@@ -613,7 +541,7 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
         const inbox = inboxOf(await follows(m));
         for (const collection of PORTABLE) await written(m.did, collection, inbox);
         expect(await cleaned(m, today)).toEqual(outcome);
-        expect(await held(m.did, inbox)).toEqual([...stays]);
+        expect(await recordsIn(m.did, inbox)).toEqual([...stays]);
       },
       SLOW,
     );
@@ -681,7 +609,7 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
         late.deliver();
         await writing;
         expect(m.statuses[0]).toBe(revokedFirst ? 401 : 200);
-        expect(await held(m.did, inbox)).toEqual(revokedFirst ? [] : [`${NOTICE}/${KEY}`]);
+        expect(await recordsIn(m.did, inbox)).toEqual(revokedFirst ? [] : [`${NOTICE}/${KEY}`]);
       }
     },
     SLOW,
@@ -706,7 +634,7 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
         inbox,
       ]);
       expect(await cleaned(m)).toBe("ok");
-      expect(await held(m.did, inbox)).toEqual([`${NOTICE}/${KEY}`]);
+      expect(await recordsIn(m.did, inbox)).toEqual([`${NOTICE}/${KEY}`]);
     },
     SLOW,
   );

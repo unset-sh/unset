@@ -161,7 +161,10 @@ async function world() {
       ...event,
       collection: PAGE_COLLECTION,
       rkey: "self",
-      write: { action: "update", cid: await repo.recordCid(page.value as Json), value: page.value as Json },
+      write:
+        page.value === null
+          ? { action: "delete" }
+          : { action: "update", cid: await repo.recordCid(page.value as Json), value: page.value as Json },
     });
     for (const value of [PROFILE, STYLE])
       await writer.apply({
@@ -197,7 +200,6 @@ async function world() {
   const facts = {
     readingNow: () => levels.readingNow(),
     recordProfileVisibility: (...asked: Parameters<typeof levels.record>) => levels.record(...asked),
-    newestRevision: (did: Did) => levels.newestRevision(did),
     narrowProfileVisibility: (...level: Parameters<typeof levels.narrow>) => levels.narrow(...level),
   };
   const notFound = () => Promise.resolve({ ok: false, reason: "not_found" });
@@ -309,6 +311,29 @@ async function world() {
     remove: (cid: string | null) =>
       ask(owner, "/me/page/documents", "PATCH", { documents: [{ rkey: KEY, cid, delete: true }] }),
     own: async () => (await ask(owner, "/me/page")).body,
+    /** Another app deletes the page's record, or writes something else, and Tap says so. */
+    elsewhere: async (what: "deletes the page" | "writes the profile") => {
+      const { repo: records } = agentOf(owner).com.atproto;
+      if (what === "deletes the page")
+        await records.deleteRecord({ repo: owner, collection: PAGE_COLLECTION, rkey: "self" });
+      else
+        await records.putRecord({
+          repo: owner,
+          collection: PROFILE_COLLECTION,
+          rkey: "self",
+          record: { ...PROFILE, description: "Later" },
+          validate: false,
+        });
+      await index();
+    },
+    /** Whether the page answers everyone else, and says that it is kept from them. */
+    restricted: () =>
+      Promise.all(
+        [null, stranger, follower].map(async (viewer) => {
+          const { status, body } = await ask(viewer, `/users/${owner}/profile`);
+          return status === 200 && body.restricted === true;
+        }),
+      ),
     /** Puts a picture into the first card, beside its text; answers the picture's file. */
     addPicture: async () => {
       const agent = agentOf(owner);
@@ -450,4 +475,14 @@ test("a picture deleted while the PDS is stopped leaves its card at once, and is
   expect(await w.pictureAtPds()).toBe(0);
   expect(await w.pictured()).toBe(false);
   expect(await w.everyone()).toEqual({ visitor: BOTH, stranger: BOTH, follower: BOTH });
+}, 120_000);
+
+test("a page whose record another app deleted is kept from everyone else at once and for good, and no error", async () => {
+  const w = await world();
+  await w.elsewhere("deletes the page");
+  expect(await w.restricted()).toEqual([true, true, true]);
+  await w.work();
+  expect(await w.restricted()).toEqual([true, true, true]);
+  await w.elsewhere("writes the profile");
+  expect(await w.restricted()).toEqual([true, true, true]);
 }, 120_000);

@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AppError } from "#lib/errors/index.ts";
 import { actions, load } from "./+page.server.ts";
 
-const { setSafety, publicProfile, community, relationship, bookmarks } = vi.hoisted(() => ({
+const { consume, relate, setSafety, publicProfile, community, relationship, bookmarks } = vi.hoisted(() => ({
+  consume: vi.fn(),
+  relate: vi.fn(),
   setSafety: vi.fn(),
   publicProfile: vi.fn(),
   community: vi.fn(),
@@ -13,23 +15,23 @@ const { setSafety, publicProfile, community, relationship, bookmarks } = vi.hois
 vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
 vi.mock("#lib/server/seo.ts", () => ({ publicPageSeo: () => ({}) }));
 vi.mock("#lib/server/compose.ts", () => ({
-  services: () => ({ accounts: { setSafety, publicProfile, community, relationship, bookmarks } }),
+  services: () => ({
+    limiter: { consume },
+    accounts: { relate, setSafety, publicProfile, community, relationship, bookmarks },
+  }),
 }));
 vi.mock("$app/paths", () => ({
   resolve: (route: string, params: { actor: string }) =>
     route.replace("/(app)", "").replace("[actor=actor]", params.actor),
 }));
 
-const event = () =>
+const event = (fields: Record<string, string> = { on: "0" }) =>
   ({
     locals: { member: { token: "t" }, deadline: AbortSignal.timeout(5000) },
     cookies: {},
     request: new Request("https://unset.test/@a", {
       method: "POST",
-      body: new URLSearchParams({
-        did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
-        on: "0",
-      }),
+      body: new URLSearchParams({ did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", ...fields }),
     }),
   }) as Parameters<NonNullable<typeof actions.mute>>[0];
 
@@ -38,6 +40,30 @@ test("an unavailable backend fails the mute with a message and its kind", async 
   expect(await actions.mute?.(event())).toMatchObject({
     status: 503,
     data: { kind: "mute" },
+  });
+});
+
+test("the friendship the page showed goes along when it is ended, and a changed one ends nothing", async () => {
+  relate.mockResolvedValue({ ok: false, code: "graph.friendship_changed" });
+  expect(await actions.friend?.(event({ friendship: "3lzy2ji4nxx2k" }))).toMatchObject({
+    status: 409,
+    data: { kind: "friend", error: expect.stringContaining("nothing was done") as unknown },
+  });
+  expect(relate).toHaveBeenCalledWith("t", expect.any(String), "friend", false, expect.anything(), "3lzy2ji4nxx2k");
+  relate.mockClear();
+  for (const friendship of ["", "x".repeat(129)])
+    expect(await actions.friend?.(event({ friendship }))).toMatchObject({ status: 400 });
+  expect(relate).not.toHaveBeenCalled();
+});
+
+test("asking the same person to be friends too often says how long to wait", async () => {
+  consume.mockResolvedValue({ ok: false, retryAfterS: 40_000 });
+  expect(await actions.friend?.(event({ ask: "1" }))).toMatchObject({
+    status: 429,
+    data: {
+      kind: "friend",
+      error: "You've sent this person as many requests as you can for now. You can send another in 12 hours.",
+    },
   });
 });
 
@@ -122,7 +148,7 @@ describe("the viewer's bookmarks of someone's page", () => {
 
   beforeEach(() => {
     bookmarks.mockReset();
-    relationship.mockResolvedValue({ ok: false });
+    relationship.mockResolvedValue({ ok: true, blocked: false, muted: false, follow: "none", friend: "none" });
     page(CARDS);
   });
 

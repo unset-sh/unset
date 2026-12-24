@@ -4,6 +4,7 @@
 // leaves its part unavailable and the page drawn.
 import { bellOf, BELL_LIMIT, notificationsOf } from "#lib/server/bell.ts";
 import { shellFor } from "#lib/shell/nav.ts";
+import { only } from "#lib/server/only.ts";
 import { services } from "#lib/server/compose.ts";
 import { extrasDeadline } from "#lib/server/extras.ts";
 import { chatSetupOf } from "#lib/server/setup.ts";
@@ -24,7 +25,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, request, depends
       bell: null,
       chatUnread: null,
       chatSetup: null,
-      deletionRequest: null,
+      deletion: null,
     };
   const member = locals.member;
   // Asked first and awaited last, so they run beside the inbox; chatCount and chatSetup never throw.
@@ -32,10 +33,10 @@ export const load: LayoutServerLoad = async ({ locals, cookies, request, depends
     shell.chat === null ? Promise.resolve(null) : services().accounts.chatCount(member.token, locals.deadline);
   const settingUp = shell.chat === null ? Promise.resolve(null) : chatSetupOf(locals, member);
   // The avatar this browser just chose, so the top bar shows it before /avatars/<did>'s five-minute cache runs out.
-  // A pending deletion request, for the banner nothing can dismiss; a read that fails says so rather than showing none.
+  // A pending deletion request, or a deletion that has begun, for the banner nothing can dismiss; a read that fails says so rather than showing none.
   const deletion = services()
     .accounts.deletionState(member.token, locals.deadline)
-    .then((read) => (read.ok ? read.state.request : ("unavailable" as const)))
+    .then((read) => (read.ok ? only(read.state, "request", "begun") : ("unavailable" as const)))
     .catch(() => "unavailable" as const);
   const chosen = cookieValue(request.headers.get("cookie"), "avatar");
   const list = await notificationsOf(member, extrasDeadline(locals.deadline), cookies, BELL_LIMIT);
@@ -48,6 +49,6 @@ export const load: LayoutServerLoad = async ({ locals, cookies, request, depends
     bell: bellOf(list),
     chatUnread: await counting,
     chatSetup: await settingUp,
-    deletionRequest: await deletion,
+    deletion: await deletion,
   };
 };

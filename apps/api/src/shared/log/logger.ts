@@ -19,6 +19,8 @@ const EVENTS = [
   "index.corrected",
   "index.compare_failed",
   "index.records_missing",
+  // A pass over everyone is over: its ms, and as count the rows corrected and the records Tap was told to send meanwhile.
+  "index.pass_done",
   // The PDS has another version of records Tap sent, which stay unseen until Tap sends that or the index is compared.
   "index.record_changed",
   "index.repos_added",
@@ -218,6 +220,10 @@ const EVENTS = [
   // in how many places as count. No DID, collection or key.
   "account.records_left",
   "account.erasure_retry_failed",
+  // The hourly look for users without an atproto account (libs/auth/user-erasure.ts): how many it deleted, and a run
+  // that failed. More than none means that something wrote a user and their account apart. No DID or user id.
+  "account.accountless_deleted",
+  "account.accountless_sweep_failed",
   // The hourly removal of sign-ups that never agreed to the terms (libs/auth/user-erasure.ts): how many went, and a
   // run or one removal that failed (the step as reason). No DID or user id.
   "account.signup_abandoned",
@@ -286,7 +292,9 @@ const EVENTS = [
   // A follower or friend list past half of what one read takes (libs/atproto/listing.ts), its size in whole thousands.
   "graph.list_long",
   "notification.settings_watch_failed",
+  "notification.names_unread",
   "image.verdict_cache_failed",
+  "image.line_standing_unread",
   "image.screen_later_failed",
   "image.hashes_failed",
   "evidence.handle_failed",

@@ -29,7 +29,7 @@ const held = () => Response.json({ uri: `at://${DID}/sh.unset.actor.page/self`, 
 
 describe("a member's page their grant does not reach", () => {
   test("is read from their public repo once it has ended, with nothing there as no page", async () => {
-    expect((await read(ENDED, held)).loaded).toEqual({ ok: true, value: PAGE });
+    expect((await read(ENDED, held)).loaded).toEqual({ ok: true, value: PAGE, cid: CID });
     const none = () => Response.json({ error: "RecordNotFound" }, { status: 400 });
     expect((await read(ENDED, none)).loaded).toEqual({ ok: true, value: null });
   });
@@ -51,7 +51,7 @@ describe("a member's page their grant does not reach", () => {
   ] as const)(
     "is read from their public repo when it %s, and unread only when that fails as well",
     async (_why, grant, failure) => {
-      expect(await read(grant, held)).toEqual({ loaded: { ok: true, value: PAGE }, asked: [PDS.host] });
+      expect(await read(grant, held)).toEqual({ loaded: { ok: true, value: PAGE, cid: CID }, asked: [PDS.host] });
       const down = await read(grant, () => new Response(null, { status: 502 }));
       expect(down.loaded).toEqual({ ok: false, failure });
     },
@@ -59,6 +59,6 @@ describe("a member's page their grant does not reach", () => {
 
   test("is not looked for there once the grant has read it", async () => {
     const once = await read({ kind: "ok", value: { cid: CID, value: PAGE } as never }, held);
-    expect(once).toEqual({ loaded: { ok: true, value: PAGE }, asked: [] });
+    expect(once).toEqual({ loaded: { ok: true, value: PAGE, cid: CID }, asked: [] });
   });
 });

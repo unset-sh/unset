@@ -27,7 +27,13 @@ export { createDeletionRequests } from "./deletion-requests.ts";
 export { createFactorNotices } from "./factor-notices.ts";
 export { createPasskeys } from "./passkeys.ts";
 export { createSessionSweep } from "./session-sweep.ts";
-export { createErasureRetry, createSessionsEnd, createSignUpSweep, createUserErasure } from "./user-erasure.ts";
+export {
+  createAccountlessSweep,
+  createErasureRetry,
+  createSessionsEnd,
+  createSignUpSweep,
+  createUserErasure,
+} from "./user-erasure.ts";
 
 export type SignOutOutcome = "ok" | "no_session" | "failed";
 

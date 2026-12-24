@@ -27,6 +27,7 @@ import { createMemberExport } from "../libs/postgres/member-export.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import {
+  createAccountlessSweep,
   createErasureRetry,
   createSessionsEnd,
   createSignUpSweep,
@@ -39,7 +40,7 @@ import { createOAuthSessionStore, oauthSessionExists } from "../libs/postgres/oa
 import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
-import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { asRestored, startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { eraseMember } from "../modules/account/erasure.ts";
 import { exportMember, spacesOf } from "../modules/account/export.ts";
@@ -145,6 +146,10 @@ const facts = {
 const forgotten: Did[] = [];
 /** Whose PDS records `DELETE /me/account?records=delete` cleared: a stand-in, as no PDS runs here. */
 const recordsCleared: Did[] = [];
+/** How a clean-up ends that stops before it asks for anything to go, as when their PDS cannot be reached. */
+let stopsFirst: "session_ended" | "refused" | "failed" | undefined;
+/** Runs once a deletion has the account's turn, before it puts on record that it has begun. */
+let beforeItBegins: () => Promise<void> = () => Promise.resolve();
 /** How their PDS clears them. */
 let clearing = async (
   _leaving?: () => Promise<void>,
@@ -329,7 +334,7 @@ beforeAll(async () => {
     log,
   });
   const passkeys = createPasskeys(auth, {
-    alone: (_userId, work) => work(),
+    alone: (_userId, work) => work(async () => true),
     tell: async () => undefined,
   });
   // The door's side is its own test (apps/chat-door); here it answers yes, or nothing while `doorDown`.
@@ -349,7 +354,7 @@ beforeAll(async () => {
       sessions: routeSessions(sessions, idleFollowUps(), sessionEnds, log),
       passkeys,
       confirmations: createConfirmations(auth, undefined, createCodeAttempts(authDatabase), {
-        alone: (_userId, work) => work(),
+        alone: (_userId, work) => work(async () => true),
         tell: async () => undefined,
       }),
       accounts: createAccounts(auth, log, signInLock.exclusive),
@@ -367,9 +372,17 @@ beforeAll(async () => {
             () => work(new AbortController().signal),
             { keepAlive: true },
           ),
+        aloneWithWays: (_userId, work) => work(async () => true),
         leaving: (did) => erasedMembers.leaving(did),
       }),
-      clearRecords: async (did, _stop, leaving) => {
+      clearRecords: async (did, _stop, leaving, starting) => {
+        if (stopsFirst !== undefined) return stopsFirst;
+        await beforeItBegins();
+        try {
+          await starting?.();
+        } catch {
+          return "failed";
+        }
         recordsCleared.push(did);
         return clearing(leaving);
       },
@@ -1043,7 +1056,7 @@ describe("devices", () => {
     expect(await whoami(laptop)).toBe(DID_A);
     expect(await agentRows(alice)).toBe("2|2|2");
     await admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
-      VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(phone)}', '${alice}',
+      VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(phone)}', ${mailedCodeOf(alice)},
         now() + interval '5 minutes', now(), now())`);
     const others = [await sessionIdOf(laptop), await sessionIdOf(tablet)];
     doorEnded.length = 0;
@@ -1187,7 +1200,7 @@ describe("devices", () => {
   test("an export needs a sign-in within the day, and none without a session", async () => {
     const token = await signIn(DID_A);
     await admin(
-      `UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${String(token.split(".")[0])}'`,
+      `UPDATE auth.session SET "createdAt" = now() - interval '25 hours', arrived = true, browser = NULL WHERE token = '${String(token.split(".")[0])}'`,
     );
     const late = await call("GET", "/me/export", { headers: bearer(token) });
     expect([late.status, ((await late.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
@@ -1231,20 +1244,25 @@ describe("devices", () => {
     const confirm = (forSession: string, value: string, expires: string) =>
       admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%';
         INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
-        VALUES (gen_random_uuid(), 'passkey-step-up:${forSession}', '${value}', ${expires}, now(), now())`);
+        VALUES (gen_random_uuid(), 'passkey-step-up:${forSession}', ${value}, ${expires}, now(), now())`);
     const download = async () => {
       const response = await call("GET", "/me/export", { headers: bearer(token) });
       return response.status === 200 ? 200 : [response.status, ((await response.json()) as { code: string }).code];
     };
+    const mine = mailedCodeOf(userId);
     const refused = [403, "passkey_required"];
     expect(await download()).toEqual(refused);
-    await confirm(sessionId, userId, "now() - interval '1 second'");
+    await confirm(sessionId, mine, "now() - interval '1 second'");
     expect(await download()).toEqual(refused);
-    await confirm(otherSessionId, userId, "now() + interval '5 minutes'");
+    await confirm(otherSessionId, mine, "now() + interval '5 minutes'");
     expect(await download()).toEqual(refused);
-    await confirm(sessionId, "00000000-0000-4000-8000-000000000000", "now() + interval '5 minutes'");
+    await confirm(
+      sessionId,
+      `replace(${mine}, '${userId}', '00000000-0000-4000-8000-000000000000')`,
+      "now() + interval '5 minutes'",
+    );
     expect(await download()).toEqual(refused);
-    await confirm(sessionId, userId, "now() + interval '5 minutes'");
+    await confirm(sessionId, mine, "now() + interval '5 minutes'");
     expect(await download()).toBe(200);
     expect(await download()).toEqual(refused);
     await admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`);
@@ -1377,16 +1395,21 @@ const rowsOf = async (userId: string) =>
 const LOCAL = "c".repeat(24) as Localpart;
 
 const sessionIdOf = (token: string) => admin(`SELECT id FROM auth.session WHERE token = '${token.split(".")[0]}'`);
+/** A session signed in `interval` ago, and used since: one that never was ends after an hour. */
 const aged = (token: string, interval: string) =>
-  admin(`UPDATE auth.session SET "createdAt" = now() - interval '${interval}' WHERE token = '${token.split(".")[0]}'`);
+  admin(`UPDATE auth.session SET "createdAt" = now() - interval '${interval}', arrived = true, browser = NULL
+    WHERE token = '${token.split(".")[0]}'`);
 /** A proven address for codes, so the member has a way to confirm (confirmations.ts `hasMethod`). */
 const withMethod = (userId: string) =>
   admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
     WHERE id = '${userId}'`);
-/** A confirmation kept under the session, as a passkey or code keeps it (better-auth.ts `stepUpKey`). */
-const confirmedAs = async (token: string, userId: string) =>
+/** How a confirmation with a code mailed to the member's address is kept (better-auth.ts `confirmedBy`), as SQL. */
+const mailedCodeOf = (userId: string) => `(SELECT id || ' email ' ||
+  floor(extract(epoch FROM "securityEmailVerifiedAt") * 1000)::bigint FROM auth."user" WHERE id = '${userId}')`;
+/** One to delete, kept under the session. */
+const confirmedAs = async (token: string, userId: string, purpose = " for account_deletion") =>
   admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
-    VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(token)}', '${userId}',
+    VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(token)}', ${mailedCodeOf(userId)} || '${purpose}',
       now() + interval '5 minutes', now(), now())`);
 
 describe("deleting the account", () => {
@@ -1456,6 +1479,7 @@ describe("deleting the account", () => {
     const loseLock = (userId: string) => admin(endHolders(LockNamespace.deletionRequest, userId));
     afterEach(async () => {
       requestLocks = own;
+      stopsFirst = undefined;
       clearing = async () => "ok";
       forgotten.length = 0;
       ended.length = 0;
@@ -1499,7 +1523,7 @@ describe("deleting the account", () => {
       expect(await userIdOf(DID_C)).toBe(userId);
       expect(await cancel()).toEqual([409, "deletion_begun"]);
       const asked = await call("GET", "/me/account/deletion-request", { headers: bearer(token) });
-      expect(await asked.json()).toMatchObject({ request: { begun: true } });
+      expect(await asked.json()).toMatchObject({ request: null, begun: { signInUntil: expect.any(String) as string } });
       clearing = async () => "ok";
       expect(await remove(token, "?records=delete")).toEqual([204]);
       expect(await userIdOf(DID_C)).toBe("");
@@ -1508,36 +1532,111 @@ describe("deleting the account", () => {
       ).toBe("0");
     });
 
-    test.each(["?records=delete", ""])(
-      "one whose process stopped before anything was deleted stays begun, until a later sign-in finishes it with '%s'",
-      async (query) => {
+    test.each([
+      ["failed", 503, "records_failed"],
+      ["refused", 403, "records_refused"],
+      ["session_ended", 401, "session_ended"],
+    ] as const)(
+      "has not begun when the clean-up %s before the first delete: it can be cancelled, and lapses",
+      async (stop, status, code) => {
         const { token, userId, cancel } = await mayDelete();
-        clearing = async () => {
-          await loseLock(userId);
-          throw new Error("the process stopped");
-        };
-        expect(await remove(token, "?records=delete")).toEqual([503, "failed"]);
-        clearing = async () => "ok";
-        recordsCleared.length = 0;
-        const erasures = `SELECT count(*) FROM app.erasure_pending WHERE did = '${DID_C}'`;
-        expect([await admin(erasures), await userIdOf(DID_C)]).toEqual(["0", userId]);
-        // Long past the days a request that has not begun can be used, and nobody is signed in any more.
-        await admin(`UPDATE auth.verification SET value = to_char((now() - interval '60 days') AT TIME ZONE 'UTC',
-          'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') || substr(value, strpos(value, ' ')),
-          "expiresAt" = "expiresAt" - interval '60 days'
-          WHERE identifier = 'account-delete-request:${userId}'`);
-        await signOutEverywhere(DID_C);
-        expect(await retryErasures()).toBe(0);
-        const later = await signIn(DID_C);
+        stopsFirst = stop;
+        expect(await remove(token, "?records=delete")).toEqual([status, code]);
+        const asked = await call("GET", "/me/account/deletion-request", { headers: bearer(token) });
+        expect(await asked.json()).toMatchObject({ request: {}, begun: null });
+        expect(
+          await admin(`SELECT "expiresAt" < now() + interval '30 days' FROM auth.verification
+          WHERE identifier = 'account-delete-request:${userId}'`),
+        ).toBe("t");
+        expect(await cancel()).toEqual([204]);
+        expect(await remove(token, "?records=delete")).toEqual([403, "passkey_required"]);
         expect(await userIdOf(DID_C)).toBe(userId);
+      },
+    );
+
+    /** A deletion by request whose process stopped as the first delete was on its way, `ago`, and nobody signed in since. */
+    async function stopped(ago: string) {
+      const { token, userId, cancel } = await mayDelete();
+      clearing = async () => {
+        await loseLock(userId);
+        throw new Error("the process stopped");
+      };
+      expect(await remove(token, "?records=delete")).toEqual([503, "failed"]);
+      clearing = async () => "ok";
+      recordsCleared.length = 0;
+      const erasures = `SELECT count(*) FROM app.erasure_pending WHERE did = '${DID_C}'`;
+      expect([await admin(erasures), await userIdOf(DID_C)]).toEqual(["0", userId]);
+      await admin(`UPDATE auth.verification SET value = split_part(value, ' ', 1) || ' ' || split_part(value, ' ', 2)
+          || ' begun ' || to_char((now() - interval '${ago}') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+          || ' ' || split_part(value, ' ', 5)
+        WHERE identifier = 'account-delete-request:${userId}'`);
+      await signOutEverywhere(DID_C);
+      expect(await retryErasures()).toBe(0);
+      const later = await signIn(DID_C);
+      expect(await userIdOf(DID_C)).toBe(userId);
+      const state = async () => {
         const asked = await call("GET", "/me/account/deletion-request", { headers: bearer(later) });
-        expect(await asked.json()).toMatchObject({ request: { begun: true } });
+        return (await asked.json()) as { request: unknown; begun: { signInUntil: string | null } | null };
+      };
+      return { later, userId, cancel, state };
+    }
+
+    test.each([
+      ["?records=delete", [DID_C]],
+      ["", [DID_C]],
+      ["?records=keep", []],
+    ])(
+      "one whose process stopped stays begun, until a sign-in within 30 days finishes it, with '%s'",
+      async (query, cleared) => {
+        const { later, cancel, state } = await stopped("29 days");
+        expect(await state()).toMatchObject({ request: null, begun: { signInUntil: expect.any(String) as string } });
         expect(await cancel(later)).toEqual([409, "deletion_begun"]);
         expect(await remove(later, query)).toEqual([204]);
-        expect(recordsCleared).toEqual(query === "" ? [] : [DID_C]);
+        expect(recordsCleared).toEqual(cleared);
         expect(await userIdOf(DID_C)).toBe("");
       },
     );
+
+    test.each<[string, string, (userId: string) => Promise<unknown>]>([
+      ["30 days on", "30 days", async () => undefined],
+      [
+        "with another security email",
+        "1 day",
+        (userId) => admin(`UPDATE auth."user" SET "securityEmail" = 'new@example.invalid' WHERE id = '${userId}'`),
+      ],
+      [
+        "with a passkey more",
+        "1 day",
+        (userId) =>
+          admin(`INSERT INTO auth.passkey (id, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp")
+            VALUES (gen_random_uuid(), 'k', '${userId}', 'c', 0, 'singleDevice', false)`),
+      ],
+    ])("%s it is still begun, and takes a confirmation to finish, with its records", async (_what, ago, change) => {
+      const { later, userId, cancel, state } = await stopped(ago);
+      await change(userId);
+      expect(await state()).toMatchObject({ request: null, begun: { signInUntil: null } });
+      expect(await cancel(later)).toEqual([409, "deletion_begun"]);
+      expect(await remove(later)).toEqual([403, "passkey_required"]);
+      expect(recordsCleared).toEqual([]);
+      await confirmedAs(later, userId);
+      expect(await remove(later)).toEqual([204]);
+      expect(recordsCleared).toEqual([DID_C]);
+      expect(await userIdOf(DID_C)).toBe("");
+    });
+
+    test("one in a restored backup is still begun, and takes a confirmation to finish", async () => {
+      const { userId } = await stopped("1 day");
+      await asRestored(database);
+      const token = await signIn(DID_C);
+      const asked = await call("GET", "/me/account/deletion-request", { headers: bearer(token) });
+      expect(await asked.json()).toMatchObject({ request: null, begun: { signInUntil: null } });
+      expect(await remove(token)).toEqual([403, "passkey_required"]);
+      expect(recordsCleared).toEqual([]);
+      await confirmedAs(token, userId);
+      expect(await remove(token)).toEqual([204]);
+      expect(recordsCleared).toEqual([DID_C]);
+      expect(await userIdOf(DID_C)).toBe("");
+    });
 
     test("once begun, tells the cancel so, and goes on", async () => {
       const { token, userId, cancel } = await mayDelete();
@@ -1566,7 +1665,12 @@ describe("deleting the account", () => {
     await aged(token, "11 minutes");
     await withMethod(await userIdOf(DID_C));
     const other = await signIn(DID_D);
-    await confirmedAs(token, await userIdOf(DID_D));
+    const theirs = await userIdOf(DID_D);
+    await withMethod(theirs);
+    await confirmedAs(token, theirs);
+    await admin(
+      `UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL WHERE id = '${theirs}'`,
+    );
     expect(await remove(token, "?records=delete")).toEqual([403, "passkey_required"]);
     expect(recordsCleared).toEqual([]);
     expect(await whoami(token)).toBe(DID_C);
@@ -1591,6 +1695,49 @@ describe("deleting the account", () => {
     expect(await whoami(token)).toBe(401);
     forgotten.length = 0;
     ended.length = 0;
+  });
+
+  test("one confirmed to delete that stops at the first record is begun from then on, and goes on with a new confirmation", async () => {
+    recordsCleared.length = 0;
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    await confirmedAs(token, userId);
+    const kept = () =>
+      admin(`SELECT value FROM auth.verification WHERE identifier = 'account-delete-request:${userId}'`);
+    let before = "";
+    clearing = async () => {
+      before = await kept();
+      throw new Error("the process stopped");
+    };
+    expect(await remove(token, "?records=delete")).toEqual([503, "failed"]);
+    clearing = async () => "ok";
+    expect(before).toEndWith(" confirmed");
+    await signOutEverywhere(DID_C);
+    const later = await signIn(DID_C);
+    const asked = await call("GET", "/me/account/deletion-request", { headers: bearer(later) });
+    expect(await asked.json()).toMatchObject({ request: null, begun: { signInUntil: null } });
+    recordsCleared.length = 0;
+    expect(await remove(later)).toEqual([403, "passkey_required"]);
+    await confirmedAs(later, userId);
+    expect(await remove(later)).toEqual([204]);
+    expect(recordsCleared).toEqual([DID_C]);
+    expect([await userIdOf(DID_C), await kept()]).toEqual(["", ""]);
+    forgotten.length = 0;
+    ended.length = 0;
+  });
+
+  test("a confirmation made for something else does not delete, and stays for what it was made for", async () => {
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    await confirmedAs(token, userId, "");
+    expect(await remove(token)).toEqual([403, "passkey_required"]);
+    expect(await userIdOf(DID_C)).toBe(userId);
+    expect(await admin(`SELECT value FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`)).toStartWith(
+      `${userId} email `,
+    );
+    await signOutEverywhere(DID_C);
   });
 
   test("a chat account the homeserver cannot deactivate stops it, and the retry finishes the job", async () => {
@@ -1771,6 +1918,76 @@ describe("deleting the account", () => {
     expect(await erasedRow()).toBe("1");
     expect(await pendingRow(DID_C)).toBe("0");
     expect(await retryIn(3 * 60)()).toBe(0);
+  });
+
+  describe("stopped between the account row and the user row", () => {
+    /** Runs `work` while the database refuses `event` on `table`, as when the process stops right before it. */
+    async function refusing(event: "INSERT" | "DELETE", table: string, work: () => Promise<unknown>) {
+      await admin(`
+        CREATE FUNCTION public.stopped() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'stopped'; END $$;
+        CREATE TRIGGER stopped BEFORE ${event} ON ${table} FOR EACH ROW EXECUTE FUNCTION public.stopped()`);
+      try {
+        await work();
+      } finally {
+        await admin(`DROP TRIGGER stopped ON ${table}; DROP FUNCTION public.stopped()`);
+      }
+    }
+    const usersOf = (did: Did) => admin(`SELECT count(*) FROM auth."user" WHERE email = '${placeholderEmail(did)}'`);
+    /** What a copy of the API that wrote the two one by one left behind. */
+    const loseAccount = (userId: string) => admin(`DELETE FROM auth.account WHERE "userId" = '${userId}'`);
+    afterEach(() => signOutEverywhere(DID_C));
+
+    test("a deletion keeps both, and the retry deletes them; then the member can sign up again", async () => {
+      const token = await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      await refusing("DELETE", 'auth."user"', () => remove(token));
+      expect(await userIdOf(DID_C)).toBe(userId);
+      expect(await retryErasures()).toBe(1);
+      expect(await usersOf(DID_C)).toBe("0");
+      expect(await pendingRow(DID_C)).toBe("0");
+      await signIn(DID_C);
+      expect(await userIdOf(DID_C)).not.toBe(userId);
+    });
+
+    test("a sign-up keeps neither, and the next sign-in makes the account", async () => {
+      expect(await usersOf(DID_C)).toBe("0");
+      await refusing("INSERT", "auth.account", () => refusedSignIn(DID_C));
+      expect(await usersOf(DID_C)).toBe("0");
+      expect(await whoami(await signIn(DID_C))).toBe(DID_C);
+    });
+
+    test("the retry deletes the user its erasure names, also when the account row is gone, and is done only then", async () => {
+      const token = await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      await refusing("DELETE", 'auth."user"', () => remove(token));
+      await loseAccount(userId);
+      await refusing("DELETE", 'auth."user"', async () => expect(await retryErasures()).toBe(0));
+      expect([await usersOf(DID_C), await pendingRow(DID_C)]).toEqual(["1", "1"]);
+      expect(await retryIn(3 * 60)()).toBe(1);
+      expect([await usersOf(DID_C), await pendingRow(DID_C)]).toEqual(["0", "0"]);
+    });
+
+    test("a user nothing else names is found and deleted with all that hangs on it; one with an account, a new one and one an erasure names stay", async () => {
+      await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      await admin(`INSERT INTO auth."twoFactor" ("userId", secret, "backupCodes") VALUES ('${userId}', 's', 'b')`);
+      const sweep = createAccountlessSweep({ database: authDatabaseOf(), erased: erasedMembers });
+      const aged = () =>
+        admin(`UPDATE auth."user" SET "createdAt" = now() - interval '2 hours' WHERE id = '${userId}'`);
+      await aged();
+      expect(await sweep()).toBe(0);
+      await loseAccount(userId);
+      await admin(`UPDATE auth."user" SET "createdAt" = now() WHERE id = '${userId}'`);
+      expect(await sweep()).toBe(0);
+      await aged();
+      await admin(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${DID_C}', now())`);
+      expect(await sweep()).toBe(0);
+      await admin(`DELETE FROM app.erasure_pending WHERE did = '${DID_C}'`);
+      expect(await usersOf(DID_C)).toBe("1");
+      expect(await sweep()).toBe(1);
+      expect(await admin(`SELECT count(*) FROM auth."twoFactor" WHERE "userId" = '${userId}'`)).toBe("0");
+      expect(await whoami(await signIn(DID_C))).toBe(DID_C);
+    });
   });
 
   test("the retry never erases a member who signed up again after a finished erasure", async () => {
@@ -2130,6 +2347,28 @@ describe("deleting the account", () => {
       expect(recordsCleared).toEqual([DID_C]);
       expect(await remove(await signIn(DID_C))).toEqual([204]);
       expect(recordsCleared).toEqual([DID_C]);
+    });
+
+    test("a second deletion that would leave the records stops when the first took some and did not finish", async () => {
+      const [reached, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const [phone, laptop] = [await signIn(DID_C), await signIn(DID_C)];
+      beforeItBegins = async () => {
+        reached.resolve();
+        await released.promise;
+      };
+      clearing = async () => "failed";
+      const removing = remove(phone, "?records=delete");
+      await reached.promise;
+      const asked = Promise.withResolvers<void>();
+      askedForTurn = asked.resolve;
+      const second = remove(laptop, "?begun=no");
+      await asked.promise;
+      askedForTurn = () => undefined;
+      beforeItBegins = () => Promise.resolve();
+      released.resolve();
+      expect(await removing).toEqual([503, "records_failed"]);
+      expect(await second).toEqual([409, "deletion_changed"]);
+      expect(await whoami(laptop)).toBe(DID_C);
     });
 
     test("a sign-in and a second deletion wait: only the account there was is deleted, and the next sign-in makes a new one", async () => {
@@ -2557,11 +2796,14 @@ describe("sign-in and session", () => {
   describe("in a browser that is signed in already", () => {
     /** The callback's answer for `did` in a browser that holds `held`. */
     const signInHolding = async (did: Did, held: string) => {
+      const nonce = b64url(crypto.getRandomValues(new Uint8Array(32)));
       const response = await call("POST", "/auth/sign-in/atproto/callback", {
-        body: { query: `code=c&state=s&sub=${did}`, nonce: NONCE },
+        body: { query: `code=c&state=${nonce}&sub=${did}`, nonce },
         headers: bearer(held),
       });
       const { code, sessionToken } = (await response.json()) as { code?: string; sessionToken?: string };
+      // One that was kept is still its own browser's.
+      if (sessionToken !== undefined && !browsers.has(sessionToken)) browsers.set(sessionToken, nonce);
       return { status: response.status, code, sessionToken };
     };
     const sessionsOf = (did: Did) => admin(`SELECT count(*) FROM auth.session WHERE did = '${did}'`);
@@ -3006,7 +3248,8 @@ describe("reconnecting a member whose grant ended", () => {
     await start(laptop);
     expect(await finish(laptop)).toEqual([200, laptop]);
     expect(await remove(laptop)).toEqual([403, "passkey_required"]);
-    await admin(`UPDATE auth.session SET "createdAt" = now() - interval '2 days' WHERE did = '${DID_C}'`);
+    await admin(`UPDATE auth.session SET "createdAt" = now() - interval '2 days', arrived = true, browser = NULL
+      WHERE did = '${DID_C}'`);
     await start(phone);
     expect(await finish(phone)).toEqual([200, phone]);
     const listed = await call("GET", "/me/sessions", { headers: bearer(phone) });

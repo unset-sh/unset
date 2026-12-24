@@ -1,6 +1,7 @@
 // A member's data export and the end of their account while this API runs no plugins, through the wiring the API really
 // builds, over real Postgres. The object store, the PDS and the communities' hosts stand in. Fails, never skips, without
 // Postgres.
+import { confirmedClaim } from "../modules/account/test-claim.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { Secret } from "@unset-sh/server-kit";
@@ -264,7 +265,7 @@ test.each(PLACES)("a deletion takes what a plugin %s stored, and another member'
   await signedIn.signIn(OTHER);
   await has(MEMBER, "notes");
   await has(OTHER, "notes");
-  expect(await api(settings()).routes.accounts.delete(headers)).toBe("ok");
+  expect(await api(settings()).routes.accounts.delete(headers, undefined, confirmedClaim)).toBe("ok");
   expect([objects.has(pathOf(MEMBER, "notes")), await rowsOf(MEMBER), await usersOf(MEMBER)]).toEqual([false, 0, 0]);
   expect([objects.has(pathOf(OTHER, "notes")), await rowsOf(OTHER)]).toEqual([true, 1]);
 });
@@ -279,7 +280,7 @@ test.each([
     await has(MEMBER, "notes");
     storeDown = down;
     await expect(exported(settings, headers)).rejects.toThrow(/plugin data/);
-    expect(await api(settings).routes.accounts.delete(headers)).toBe("unfinished");
+    expect(await api(settings).routes.accounts.delete(headers, undefined, confirmedClaim)).toBe("unfinished");
     // What names the values stays with them, for the try that can reach the store.
     expect([objects.has(pathOf(MEMBER, "notes")), await rowsOf(MEMBER), await usersOf(MEMBER)]).toEqual([true, 1, 1]);
     storeDown = false;
@@ -298,7 +299,7 @@ test.each([
   expect(await on.plugins?.remove(asUser(MEMBER), "notes")).toBe("removed");
   expect(objects.has(pathOf(MEMBER, "notes"))).toBe(false);
   expect(await exported(settings, headers)).toEqual([]);
-  expect(await api(settings).routes.accounts.delete(headers)).toBe("ok");
+  expect(await api(settings).routes.accounts.delete(headers, undefined, confirmedClaim)).toBe("ok");
 });
 
 test("a removal that stopped before the values were deleted is still in the export, and a deletion finishes it", async () => {
@@ -309,6 +310,6 @@ test("a removal that stopped before the values were deleted is still in the expo
   expect(await on.plugins?.remove(asUser(MEMBER), "notes")).toBe("data_unavailable");
   storeDown = false;
   expect(await exported(OFF, headers)).toHaveLength(1);
-  expect(await api(OFF).routes.accounts.delete(headers)).toBe("ok");
+  expect(await api(OFF).routes.accounts.delete(headers, undefined, confirmedClaim)).toBe("ok");
   expect(objects.has(pathOf(MEMBER, "notes"))).toBe(false);
 });

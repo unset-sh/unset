@@ -11,7 +11,7 @@ import { isSent } from "../../shared/documents/own-pictures.ts";
 import { fileOf } from "./pictures.ts";
 import { mayPass, type OwnedStores, readOwnedDocuments } from "../../shared/documents/own-documents.ts";
 import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "../../shared/documents/public-page.ts";
-import { commitProfileAsIs } from "../../shared/documents/repo-head.ts";
+import { endLateWrites, moveHead } from "../../shared/documents/repo-head.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import {
   changeUnread,
@@ -45,11 +45,13 @@ export type Stores = { readonly public: CardRepo; readonly private: CardRepo };
 
 /**
  * A picture's file, read from the store holding library image record `rkey` at `cid`: the very file the record names, or
- * undefined. From the public repo it is the file as it is kept there, so that the space stores it under the same CID.
+ * undefined. `unfit`: the repo's server gave that file, and unset cannot keep it: too large, or no WebP. Any other
+ * answer, such as a page in its place or something too long to be the file, says nothing of it. From the public repo it
+ * is the file as it is kept there, so that the space stores it under the same CID.
  * From the space it comes without its metadata, which may say where a photo was taken: what is made public is that file.
  */
 export type PictureFiles = {
-  read(store: keyof Stores, did: Did, rkey: string, cid: string): Promise<Uint8Array | undefined>;
+  read(store: keyof Stores, did: Did, rkey: string, cid: string): Promise<Uint8Array | "unfit" | undefined>;
 };
 
 type ReadFile = (
@@ -57,13 +59,14 @@ type ReadFile = (
   rkey: string,
   cid: string,
   viewer: Did,
-) => Promise<{ readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false }>;
+) => Promise<{ readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false; readonly unfit?: true }>;
 
 /** PictureFiles over a reader for each store: the public library's and the member's personal space's, read as them. */
 export const pictureFiles = (read: { readonly public: ReadFile; readonly private: ReadFile }): PictureFiles => ({
   async read(store, did, rkey, cid) {
     const file = await read[store](did, rkey, cid, did);
-    return file.ok ? file.bytes : undefined;
+    if (file.ok) return file.bytes;
+    return file.unfit === true ? "unfit" : undefined;
   },
 });
 
@@ -101,9 +104,10 @@ export type VisibilityChange =
       readonly ok: false;
       /**
        * `two_versions`: the copies differ, a picture is no longer the one the card names, or only the member may open the
-       * card; each waits for them.
+       * card; each waits for them. `page_gone`: as `endLateWrites` says.
        */
-      readonly reason: StoreFailure | "not_found" | "conflict" | "two_versions" | "unconfirmed" | "page_invalid";
+      readonly reason:
+        StoreFailure | "not_found" | "conflict" | "two_versions" | "unconfirmed" | "page_invalid" | "page_gone";
       /** The change on record holds others to the level asked for, and cannot be called saved: see `recordUnread`. */
       readonly unsure?: true;
     };
@@ -204,7 +208,7 @@ async function carriedImages(stores: Stores, from: keyof Stores, did: Did, value
  * Card `value` as written to `to`: each picture it names in `from` is named by a record of the same file in `to`, the
  * one already there or a copy made here, under the key it has if that is free. A private picture is only made public as
  * the version the card names. A public one replaced meanwhile goes along as it is: everyone could see it already, and
- * it must not keep a card from closing. A card
+ * it must not keep a card from closing; nor does one whose file unset cannot keep, which stays where it is. A card
  * the new addresses would break, such as a text too long by them, is refused before anything is written.
  */
 async function carryPictures(
@@ -222,7 +226,8 @@ async function carryPictures(
   const free = (uri: string) => ![...found.moved.values()].some((each) => each.uri === uri);
   for (const { uri, record, file, taken } of found.missing) {
     const bytes = await files.read(from, did, record.rkey, record.cid);
-    if (bytes === undefined) return { ok: false, reason: "failed" };
+    if (bytes === "unfit" && from === "public") continue;
+    if (bytes === undefined || bytes === "unfit") return { ok: false, reason: "failed" };
     const sent = await to.uploadPicture(did, bytes);
     if (!sent.ok) return { ok: false, reason: "failure" in sent ? sent.failure : "failed" };
     const kept = sent.file.ref.$link;
@@ -251,6 +256,8 @@ type Side = {
   readonly name: keyof Stores;
   readonly repo: CardRepo;
   readonly head: string;
+  /** The public repo's revision at that head. */
+  readonly rev: string | undefined;
   readonly page: unknown;
   readonly entries: readonly Entry[];
   readonly copy: Copy | undefined;
@@ -269,7 +276,7 @@ async function sideOf(
   const [page, card] = await Promise.all([repo.loadPage(did), repo.loadCard(did, rkey)]);
   if (!page.ok) return { ok: false, reason: page.failure };
   const { entries, at } = entriesOf(did, page.value, rkey);
-  const found = { name, repo, head: head.cid, page: page.value, entries };
+  const found = { name, repo, head: head.cid, rev: head.rev, page: page.value, entries };
   if (!card.ok && card.failure !== "not_found") return { ok: false, reason: card.failure };
   const entry = at === undefined ? { uri: `at://${did}/${CARD_COLLECTION}/${rkey}` } : (entries[at] as Entry);
   const copy = card.ok ? { at: at ?? UNLISTED, entry, value: card.value, cid: card.cid } : undefined;
@@ -299,7 +306,7 @@ async function isOpened(stores: Stores, files: PictureFiles, did: Did, open: Ent
     if (original === undefined || file === undefined || made === undefined) return false;
     if (made !== file) {
       const bytes = await files.read("private", did, original.rkey, original.cid);
-      if (bytes === undefined || !(await isSent(made, file, bytes))) return false;
+      if (bytes === undefined || bytes === "unfit" || !(await isSent(made, file, bytes))) return false;
     }
     moved.set(use.uri, to);
   }
@@ -394,21 +401,6 @@ async function copyInto(
     cid: written.records.find((each) => each.rkey === rkey)?.cid ?? null,
     value: carried.value,
   };
-}
-
-/**
- * Commits the repo's page as it is: that moves the head, so a card an older change still publishes is refused. Without a
- * page it is the member's profile, as it is. With neither there is nothing to commit, nor to refuse: a change publishes a
- * card only over a page it has read, and the head moved when that page went.
- */
-async function moveHead(did: Did, side: Side, now: string) {
-  if (side.page === null) {
-    const written = await commitProfileAsIs(side.repo, did, side.head);
-    return written?.ok === false ? { ok: false as const, reason: written.failure } : { ok: true as const };
-  }
-  const record = withEntries(side.page, side.entries, now);
-  if (record === null) return { ok: false as const, reason: "page_invalid" as const };
-  return commit(side.repo, did, side.head, [pageWrite(side, record)]);
 }
 
 const PUT_BACK_TRIES = 3;
@@ -538,7 +530,7 @@ export async function setCardVisibility(
   const open = openSide.side;
   const closed: Side = closedSide.ok
     ? closedSide.side
-    : { name: "private", repo: stores.private, head: "", page: null, entries: [], copy: undefined };
+    : { name: "private", repo: stores.private, head: "", rev: undefined, page: null, entries: [], copy: undefined };
 
   const [to, from] = asked === "public" ? [open, closed] : [closed, open];
   const both = open.copy !== undefined && closed.copy !== undefined;
@@ -613,6 +605,16 @@ export async function setCardVisibility(
   const before = held === undefined ? recordLevel : stricter(recordLevel, held.level);
   // The level it already has counts too: a wider one asked for before it may still be on its way.
   const narrowing = asked !== "public" && (open.copy !== undefined || !narrows(asked, before));
+  // An opening the member gave up, that got no answer, may still land while the repo's head is the one it was built on.
+  // Nothing they choose for fewer people is saved before that is over, and till then nobody else is shown the card.
+  const mayLand = asked !== "public" && open.copy === undefined && (await narrowings.sentOn(did)) === open.head;
+  if (mayLand && !narrowing) {
+    if (held === undefined) await narrowings.update(did, await record({ level: before }), { state: "conflict" });
+    const moved = await moveHead(open.repo, did, open);
+    if (moved.ok && moved.nothing === true) return { ok: false, reason: "page_gone" };
+    if (!moved.ok && moved.reason !== "conflict") return moved;
+    return setCardVisibility(moves, did, rkey, cid, level, by);
+  }
   let change: Narrowing | null | undefined;
   if (narrowing && by === "retry" && held !== undefined) {
     const source = open.copy?.cid ?? held.sourceCid;
@@ -622,6 +624,8 @@ export async function setCardVisibility(
   // Asking for more people: until that is done the card stays as it was, and a failure leaves it to the member.
   // A card that only follows its page goes on with it, or back, on the next try.
   else if (by === "page" && (row === undefined || row.state === "finished" || row.withPage)) change = row;
+  // Everyone is shown it already, so there is nothing to hold them to.
+  else if (row?.state === "finished" && before === "public" && open.copy !== undefined) change = row;
   // So does one the member left as open as the page. `moving`, so that the next try goes on with it: a change that only
   // waits to be seen (`settling`) would take the card's public copy for somebody else's.
   else if (by === "page" && row !== undefined && row.state !== "conflict" && asOpenAsPage(row)) {
@@ -665,13 +669,14 @@ export async function setCardVisibility(
       }
     }
   } else if (narrowing) {
-    const moved = await moveHead(did, open, now);
+    const moved = await moveHead(open.repo, did, open);
     if (!moved.ok) return moved;
+    if (moved.nothing === true && mayLand) return { ok: false, reason: "page_gone" };
   }
   if (!narrowing && change !== undefined) {
-    // The index may still hold a public version from before; it stays hidden.
+    // The index may still hold another public version, or hear of one; that stays hidden.
     if (asked === "public") {
-      await narrowings.clear(did, change);
+      await narrowings.clear(did, change, { upTo: open.rev, opened: placed.cid ?? undefined });
       change = undefined;
     } else change = await record({ level: asked });
   }
@@ -766,6 +771,8 @@ export async function finishDelete(moves: CardMoves, did: Did, row: Narrowing): 
   const { stores, narrowings } = moves;
   const ask = async () => (await narrowings.update(did, row, { state: "conflict" })) !== null;
   const later = (reason: string): Promise<boolean> => (mayPass(reason) ? Promise.resolve(false) : ask());
+  // First, or an opening that lands after this looked brings the card back.
+  if (!(await endLateWrites(stores.public, narrowings, did)).ok) return false;
   const open = await sideOf(stores, "public", did, row.card);
   if (!open.ok) return later(open.reason);
   const closed = await sideOf(stores, "private", did, row.card);

@@ -60,7 +60,7 @@ it still says. It then writes the page record.
 
 **A change made in another app.** The indexer queues the page when it sees its visibility change on the network, each
 sign-in of someone who has agreed to the terms reads the page again, as does agreeing. What Tap missed is found once a
-day, after Tap was away and once it read a repo afresh, by comparing the index with each PDS; a page that cannot be compared, or that the index does
+day, after the API's channel to Tap opened again and once Tap read a repo afresh, by comparing the index with each PDS; a page that cannot be compared, or that the index does
 not have, is read from its PDS instead. Until then unset goes by what it last read. Someone another app took off a space's list, or out of a community, is still given the answer under way, for
 30 seconds at most, and is refused with their next request. The API holds to that with one time for the whole read of a page, a picture
 or what only a community's members may see: 22 seconds from before the first credential is asked for to the last look (`apps/api/src/shared/change-time.ts`
@@ -167,7 +167,9 @@ and database.
 through the egress guard (`apps/api/src/libs/egress/`), which vets the resolved address. Link previews and
 agents' client metadata, whose addresses a member or an agent picks, use a guard without the `INTERNAL_HOSTS`
 exception, so they never reach unset's own PDS. The API reads four previews at once and one for each member, since each
-holds a page and a picture in memory.
+holds a page and a picture in memory. A private picture is held whole too, so a process reads at most 48 at once,
+16 from one server and 6 of one member's; its answer may be as large as the largest picture unset makes, and any other answer to a member's
+session at most 1 MiB (`apps/api/docs/libs.md`, Answers from AT Protocol servers).
 
 **Account status.** An inactive event hides an account at once. Only its PDS's own answer shows it again, because a
 replayed or late event could otherwise lift a restriction (`apps/api/docs/libs.md`, AppView indexer).

@@ -161,7 +161,9 @@ async function start(reader: (typeof READERS)[number]["reader"], looks = SOON): 
   const config = { INTERNAL_HOSTS: ["127.0.0.1"], ...(reader === "the API" ? reads : {}) };
   const identity = { pdsOf: () => Promise.resolve(pds.url) };
   const passes = withPasses(jobs);
-  const index = wirePublicIndex({ config, log: silent, guard, pool: backend, identity } as never, passes.jobs, looks);
+  const index = wirePublicIndex({ config, log: silent, guard, pool: backend, identity } as never, passes.jobs, {
+    looks,
+  });
   ends.push(async () => index?.stop());
   if (reader === "the indexer") {
     const lockPool = await postgres.connectAs(database, "indexer", 1);

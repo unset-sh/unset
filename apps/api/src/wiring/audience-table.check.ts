@@ -4,6 +4,7 @@
 //   bun run check:audiences
 // It starts its own containers and removes them. It fails, not skips, without Docker and that Postgres. The page is
 // read from the PDS and not from the index, which pds-away.check.ts has.
+import { confirmedClaim } from "../modules/account/test-claim.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
@@ -86,7 +87,6 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
   const facts = {
     readingNow: () => levels.readingNow(),
     recordProfileVisibility: (...level: Parameters<typeof levels.record>) => levels.record(...level),
-    newestRevision: (did: Did) => levels.newestRevision(did),
     narrowProfileVisibility: (...level: Parameters<typeof levels.narrow>) => levels.narrow(...level),
   };
   const images = { libraryImages: noPicture, privateImages: noPicture };
@@ -251,7 +251,7 @@ async function everyone() {
   await api.must(owner, "DELETE", `/me/followers/${one("removed follower")}`);
   for (const person of ["blocked", "blocked the owner", "removed follower"] as const) await visits(one(person));
   const erased = new Headers({ authorization: `Bearer ${tokens.get(one("erased reader"))}` });
-  await members.accounts.delete(erased, () => Promise.resolve("ok"));
+  await members.accounts.delete(erased, () => Promise.resolve("ok"), confirmedClaim);
   return { api, owner, didOf, before };
 }
 

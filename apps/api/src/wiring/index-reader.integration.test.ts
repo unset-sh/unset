@@ -151,12 +151,19 @@ test("a stop while another process reads does not wait for its turn", async () =
   expect(first.reader.reading()).toBe(true);
 });
 
-test("everyone is to be compared when it begins to read, not after a short drop; one account once its repo was read again", async () => {
-  const asked: string[] = [];
-  await start({
-    onReturn: () => void asked.push("everyone"),
-    quietMs: 1_000,
-  });
+test("everyone is to be compared each time the channel opens, however short it was away", async () => {
+  let asked = 0;
+  await start({ onReturn: () => void (asked += 1) });
+  await until(() => tap.open() === 1);
+  expect(asked).toBe(1);
+  for (const connection of [2, 3]) {
+    tap.drop();
+    await until(() => tap.connections() === connection && asked === connection);
+  }
+});
+
+test("an account is to be compared once its repo was read again", async () => {
+  await start({ quietMs: 1_000 });
   await until(() => tap.open() === 1);
   tap.write(DID, KEYS[0], REV, CARD, CID);
   await until(() => tap.waiting() === 0);
@@ -172,7 +179,6 @@ test("everyone is to be compared when it begins to read, not after a short drop;
   // However much of the repo is still coming in, the time stays.
   expect(Number(await dueAt())).toBe(first);
   await until(async () => (await due()) === DID);
-  expect(asked).toEqual(["everyone"]);
 });
 
 /** Keeps the one connection of `of`, or the card `rkey`, busy until `release`. */
@@ -389,6 +395,26 @@ test("how much Tap still holds is counted, and left out when Tap does not say", 
   } finally {
     await postgres.sql(database, "ALTER TABLE appview.record DROP CONSTRAINT mistake");
   }
+});
+
+test("how long what waits has not become fewer is told by the one that reads alone, also when nobody asks", async () => {
+  tap.holdBack(4_000);
+  const first = await start({ countEveryMs: 50 });
+  const { reader } = first;
+  await until(() => reader.reading() && tap.open() === 1);
+  const second = await start({ waitMs: 60_000 });
+  await Bun.sleep(1_200);
+  expect(await reader.counts()).toMatchObject({ indexWaiting: 4_000, indexBehindS: 1 });
+  expect(await second.reader.counts()).toMatchObject({ indexReader: 0, indexBehindS: 0 });
+  // It shrank for a while between two questions, which is what counts.
+  tap.holdBack(3_000);
+  await Bun.sleep(300);
+  tap.holdBack(3_900);
+  expect(await reader.counts()).toMatchObject({ indexWaiting: 3_900, indexBehindS: 0 });
+  // The next one counts from when its turn began, not from when it began to wait for it.
+  await first.stop();
+  await until(() => second.reader.reading());
+  expect(await second.reader.counts()).toMatchObject({ indexWaiting: 3_900, indexBehindS: 0 });
 });
 
 test("an account is compared though its event is sent again without a pause and fails each time, and that is one line", async () => {

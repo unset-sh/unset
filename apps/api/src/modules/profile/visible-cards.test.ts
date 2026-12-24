@@ -525,6 +525,8 @@ describe("the last look at a page that was read", () => {
     ["there is a change the page was read without", { changes: ["known", "new"], owner, reader }, "yes"],
     ["the owner's page closed", { changes: [], owner: "closed", reader }, "yes"],
     ["the owner's account is inactive", { changes: [], owner: "inactive", reader }, "yes"],
+    ["the reader's account is being erased", { changes: [], owner, reader: "leaving" }, "yes"],
+    ["only the reader's own page is closed", { changes: [], owner, reader: "closed" }, "no"],
     ["the reader's account is inactive", { changes: [], owner, reader: "inactive" }, "yes"],
     ["the owner was not read", { changes: [], owner: undefined, reader }, "unavailable"],
     ["the reader was not read", { changes: [], owner, reader: undefined }, "unavailable"],

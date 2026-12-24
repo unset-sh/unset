@@ -6,6 +6,7 @@ import {
   heldLevels,
   holds,
   type Narrowing,
+  isCurrent,
   outsideRead,
   pictureFile,
   WHOLE_PAGE,
@@ -16,6 +17,7 @@ import {
   cardRefs,
   forEveryone,
   type PublicCard,
+  type RepoKnown,
   publicMember,
   publicPage,
   type PublicRecordRead,
@@ -96,19 +98,20 @@ export function createPublicProfiles(options: PublicProfileOptions) {
   /**
    * One visit's reader of `did`'s records at `standing`: the index, then the PDS `service` finds for a record the index
    * has not got. `known` is what the index already said of some of them. An account with no recorded status is read there only once the PDS says it is active. `hidden` is true
-   * once any answer said the account is hidden, whatever the reads before it gave. A main page that waits to be confirmed
-   * is read only from a PDS that is not behind what the index knows: an older state may have none, which reads as
-   * public, or one for more people.
+   * once any answer said the account is hidden, whatever the reads before it gave.
    */
   function recordReader(
     did: string,
     standing: Standing,
     service: () => Promise<URL>,
     known: ReadonlyMap<string, IndexRead> = new Map(),
+    owner = false,
   ) {
     let hidden = standing === "erased" || standing === "inactive";
     let status: ReturnType<typeof readHostStatus> | undefined;
-    const fromPds = async (collection: string, rkey: string, since?: string): Promise<PublicRecordRead> => {
+    /** Asked for once a visit, and before the records it is for: they are never older than it. */
+    let latest: ReturnType<typeof readLatestCommit> | undefined;
+    const fromPds = async (collection: string, rkey: string, known?: RepoKnown): Promise<PublicRecordRead> => {
       let host: URL;
       try {
         host = await service();
@@ -123,16 +126,19 @@ export function createPublicProfiles(options: PublicProfileOptions) {
           return { ok: false, reason: "not_found" };
         }
       }
-      if (since !== undefined && collection === PAGE_COLLECTION && rkey === MAIN_PAGE) {
-        const rev = (await readLatestCommit(fetch, host, did))?.rev;
-        if (rev === undefined || rev < since) return { ok: false, reason: "unavailable" };
-      }
-      return readPublicRecord(fetch, host, did, collection, rkey);
+      // Whether it is a page or card as it is now is told from the revision (narrowing.ts `isCurrent`).
+      if (known === undefined) return readPublicRecord(fetch, host, did, collection, rkey);
+      const head = (await (latest ??= readLatestCommit(fetch, host, did)))?.rev;
+      const record = await readPublicRecord(fetch, host, did, collection, rkey);
+      if (record.ok) return { ...record, head, known };
+      // No page reads as a public one, so it is believed only from a PDS that is not behind.
+      const noPage = collection === PAGE_COLLECTION && rkey === MAIN_PAGE && record.reason === "not_found";
+      return noPage && !isCurrent([], WHOLE_PAGE, { head, known }) ? { ok: false, reason: "unavailable" } : record;
     };
     const ahead = new Map<string, IndexRead>();
     /** Asks the index for the page's cards at once; `read` answers each from it, for this visit only. */
     const cardsAhead = async (rkeys: readonly string[]): Promise<void> => {
-      const found = (await options.index?.readAll(did, CARD_COLLECTION, rkeys)) ?? [];
+      const found = (await options.index?.readAll(did, CARD_COLLECTION, rkeys, owner)) ?? [];
       for (const [place, card] of found.entries()) ahead.set(rkeys[place] as string, card);
     };
     const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
@@ -140,12 +146,12 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const indexed =
         (collection === CARD_COLLECTION ? ahead.get(rkey) : undefined) ??
         (rkey === MAIN_PAGE ? known.get(collection) : undefined) ??
-        (await options.index.read(did, collection, rkey));
+        (await options.index.read(did, collection, rkey, owner));
       switch (indexed.state) {
         case "found":
-          return { ok: true, value: indexed.value, rev: indexed.rev };
+          return { ok: true, value: indexed.value, cid: indexed.cid, indexed };
         case "missing":
-          return fromPds(collection, rkey, indexed.since);
+          return fromPds(collection, rkey, indexed.known);
         case "hidden":
           hidden = true;
           return { ok: false, reason: "not_found" };
@@ -200,6 +206,19 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       return cardVisibility(readVisibility(stored), ref.visibility);
     },
 
+    /**
+     * The display name `did` chose, from their profile record alone; undefined when they have none, their account is
+     * erased or not served, or it could not be read. It is public whatever level the page has.
+     */
+    async displayName(did: Did): Promise<string | undefined> {
+      const standing = await standingOf(did);
+      if (standing === "erased" || standing === "inactive" || standing === "unavailable") return undefined;
+      const records = recordReader(did, standing, () => options.identity.pdsOf(did));
+      const profile = await records.read(PROFILE_COLLECTION, MAIN_PAGE);
+      if (records.hidden() || !profile.ok) return undefined;
+      return readField("displayName", profile.value)?.trim() || undefined;
+    },
+
     /** The CID of a record's current version in the DID's public repo, from its PDS; undefined when there is none or it could not be read. */
     async recordVersion(did: Did, collection: string, rkey: string): Promise<string | undefined> {
       try {
@@ -229,7 +248,12 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const narrowings = own ? [] : await narrowingsOf(resolved.did);
       if (narrowings === undefined) return { ok: false, reason: "unavailable" };
       // Neither an erased member nor an inactive account has a page here, although its PDS may still answer for it.
-      const { standing, records: indexed } = (await options.index?.open(resolved.did, MAIN_PAGE, MAIN_RECORDS)) ?? {
+      const { standing, records: indexed } = (await options.index?.open(
+        resolved.did,
+        MAIN_PAGE,
+        MAIN_RECORDS,
+        own,
+      )) ?? {
         standing: "active",
         records: [],
       };
@@ -242,13 +266,8 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         resolved.did,
         own && standing === "unrecorded" ? "active" : standing,
         () => Promise.resolve(service),
-        new Map(
-          indexed.map((record, place) => [
-            MAIN_RECORDS[place] as string,
-            // Its owner sees what their PDS has, however old.
-            own && record.state === "missing" ? { state: "missing" } : record,
-          ]),
-        ),
+        new Map(indexed.map((record, place) => [MAIN_RECORDS[place] as string, record])),
+        own,
       );
       const stored: typeof records.read = standing === "inactive" ? records.fromPds : records.read;
       const ahead = standing === "inactive" ? undefined : records.cardsAhead;
@@ -263,7 +282,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const [member, style] = await Promise.all([
         own
           ? publicMember(resolved.did, record, undefined, ahead)
-          : publicMember(resolved.did, withoutPicturesIn(gone, outside), forEveryone, ahead),
+          : publicMember(resolved.did, withoutPicturesIn(gone, outside, "public repo"), forEveryone, ahead),
         publicStyle(record),
       ]);
       if (records.hidden() && !own) return { ok: false, reason: "not_found" };

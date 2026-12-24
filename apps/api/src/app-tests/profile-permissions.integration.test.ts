@@ -290,11 +290,15 @@ let deciding: Record<"up" | "no decision" | "down", Deciding>;
 const tokens = new Map<Did, string>();
 /** The records a member's PDS serves, by path; it answers for no other member. */
 const served = new Map<Did, ReadonlyMap<string, unknown>>();
+/** The revision the index has every record from, and the one a member's PDS is at, unless `heads` says another. */
+const REV = "3n3pfgfshrz2d";
+const COMMIT = "bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq";
+const heads = new Map<Did, string>();
 const sql = { run: async (_text: string): Promise<unknown> => undefined };
 
 const indexed = (owner: Did, collection: string, value: unknown, rkey = MAIN_PAGE) =>
   sql.run(`INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
-    VALUES ('${owner}', '${collection}', '${rkey}', 'bafy', '3n3pfgfshrz2d', '${JSON.stringify(value)}')`);
+    VALUES ('${owner}', '${collection}', '${rkey}', 'bafy', '${REV}', '${JSON.stringify(value)}')`);
 
 const PROFILE = { $type: "sh.unset.actor.profile", displayName: "Owner" };
 
@@ -349,6 +353,12 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
             const url = new URL(input instanceof Request ? input.url : String(input));
             if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus")
               return Response.json({ did: url.searchParams.get("did"), active: true });
+            if (url.pathname === "/xrpc/com.atproto.sync.getLatestCommit") {
+              const head = heads.get(url.searchParams.get("did") as Did) ?? REV;
+              return head === "no answer"
+                ? Response.json({ error: "InternalServerError" }, { status: 503 })
+                : Response.json({ cid: COMMIT, rev: head });
+            }
             if (url.host !== "plc.test") {
               const [repo, path] = [
                 url.searchParams.get("repo"),
@@ -653,6 +663,23 @@ describe("a page with something missing", () => {
     },
   );
 
+  test.each([
+    ["at a later revision than the index knows", "3n3pfgfshrz2e", NOTHING],
+    ["behind what the index knows", "3n3pfgfshrz2c", "503 pds_unreachable"],
+    ["not saying where it is", "no answer", "503 pds_unreachable"],
+  ])("a page that is not there, with its member's server %s", async (_where, head, answer) => {
+    // Only a server that is not behind can say that there is no page: an older state may be from before it was made.
+    for (const owner of [NO_PAGE, ...Object.values(DELETED)]) {
+      heads.set(owner, head);
+      try {
+        for (const viewer of [null, VIEWERS.stranger, VIEWERS.follower]) expect(await seen(owner, viewer)).toBe(answer);
+        expect(await seen(owner, owner)).toEqual(owner === NO_PAGE ? [] : sorted(CARDS));
+      } finally {
+        heads.delete(owner);
+      }
+    }
+  });
+
   test.each([...Object.entries(REMADE), ["no one in particular", NO_LEVEL]] as const)(
     "a page for %s, made again with no level, shows others only the cards in its public repo",
     async (_level, owner) => {
@@ -843,6 +870,47 @@ describe("a page with something missing", () => {
     await Bun.sleep(400);
     expect(asked).toHaveLength(sent);
     expect(sent).toBeLessThan(all);
+  });
+
+  test("a reader whose account's deletion begins while the page is read gets nothing of it", async () => {
+    const owner = OWNERS.followers;
+    const viewer = did("leaving");
+    tokens.set(viewer, await members.signIn(viewer));
+    const follows = {
+      ...testDeps().graph,
+      safety: async () => ({ ok: true as const, value: { blocked: false, muted: false } }),
+      side: async () => ({ ok: true as const, value: "accepted" as const }),
+    };
+    const uri = `at://${owner}/${CARD_COLLECTION}/one`;
+    const records = new Map<string, object>([
+      [
+        `${PAGE_COLLECTION}/${MAIN_PAGE}`,
+        { $type: PAGE_COLLECTION, visibility: "followers", cards: [{ uri, visibility: "followers" }] },
+      ],
+      [
+        `${CARD_COLLECTION}/one`,
+        { $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text: "one" } },
+      ],
+    ]);
+    let leaves = false;
+    const { reading } = await hostWithList(viewer, records, async () => {
+      if (!leaves) return;
+      await sql.run(`INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${viewer}', now(), 'deletion')
+        ON CONFLICT DO NOTHING`);
+    });
+    const listed = [{ uri, rkey: "one", visibility: "followers" }] as unknown as CardRef[];
+    const read = () =>
+      seen(owner, viewer, {}, "", {
+        narrowings: createPageNarrowings(pool),
+        graph: follows,
+        audiencePages: createAudiencePages(() => createSpaceReader(reading)),
+        privatePages: {
+          read: async (_owner, keep) => ({ ok: true, cards: [], listed: listed.filter((ref) => keep(ref) || true) }),
+        },
+      });
+    expect(await read()).toEqual(["one"]);
+    leaves = true;
+    expect(await read()).toBe(NOTHING);
   });
 
   test("a caller whose session ended with their account, or ran out, sees what a visitor sees", async () => {
@@ -1241,7 +1309,7 @@ const OPERATIONS: Parameters<typeof testDeps>[0] = {
     list: forSession({ ok: true, list: { entries: [], count: 0, next: null, waiting: false } }),
     markSeen: forSession({ ok: true }),
   },
-  deletionRequests: { ...testDeps().deletionRequests, current: forSession(null) },
+  deletionRequests: { ...testDeps().deletionRequests, current: forSession({ request: null, begun: null }) },
   exportOf: forMember("sign_in_again" as const),
 };
 

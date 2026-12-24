@@ -26,6 +26,7 @@ export function wirePages(
     pageLease,
     levelTurns,
     leasedCall,
+    mayWriteOther,
     pageCards,
     pageChanges,
     finishPage,
@@ -73,7 +74,6 @@ export function wirePages(
   /** What fails here stays owed to the audiences, and the page job publishes it. */
   const publishAudiences = async (did: Did): Promise<boolean> => {
     const published = await copies.publish(did);
-    // ast-grep-ignore: no-silent-catch
     if (!published || (await copies.owed(did).catch(() => true))) await queuePageChange(did);
     return published;
   };
@@ -90,7 +90,11 @@ export function wirePages(
       profiles: {
         ...profiles,
         edit: async (...args: Parameters<typeof profiles.edit>) => {
-          const edited = await pageLease.within(args[0], () => profiles.edit(...args));
+          const edited = await pageLease.within(args[0], async () =>
+            (await mayWriteOther(args[0]))
+              ? profiles.edit(...args)
+              : ({ ok: false, reason: "pds_unreachable" } as const),
+          );
           if (edited.ok) profileChanged(args[0]);
           return edited;
         },
@@ -105,7 +109,8 @@ export function wirePages(
         publish: publishAudiences,
         withdraw: copies.withdraw,
         expect: copies.expect,
-        picturesPublic: copies.picturesPublic,
+        picturesLeft: copies.picturesLeft,
+        lastTry: copies.lastTry,
         ...levelTurns,
       },
       // Choosing a look writes to the page, so it waits its turn as every other change to it does. The look and the

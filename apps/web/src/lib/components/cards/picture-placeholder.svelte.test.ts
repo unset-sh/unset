@@ -1,7 +1,7 @@
 // picture-placeholder.svelte rendered: a library image is drawn as an <img> named by its description, and the tile
 // stops being an image itself; without a drawing the tile is the image. The drop of a failed drawing is
 // picture-drawing.test.ts's, and the Chromium pass's.
-import { render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { SelfLabel, SensitivePictures } from "#lib/image-library/sensitive.ts";
 import PicturePlaceholder from "./picture-placeholder.svelte";
@@ -94,4 +94,20 @@ describe("PicturePlaceholder", () => {
     drawn({ alt: "Dunes at noon", src: SRC });
     expect(screen.getByAltText("Dunes at noon")).toBeInTheDocument();
   });
+});
+
+test("a drawing that fails is asked for once more, at the same address, and then left", async () => {
+  vi.useFakeTimers();
+  const { container } = drawn({ alt: "Dunes at noon", src: SRC });
+  const first = container.querySelector("img") as HTMLImageElement;
+  await fireEvent.error(first);
+  expect(container.querySelector("img")).toBeNull();
+  expect(screen.getByRole("img", { name: "Dunes at noon" })).toHaveAttribute("data-picture");
+  await vi.advanceTimersByTimeAsync(10_000);
+  const again = container.querySelector("img") as HTMLImageElement;
+  expect(again.getAttribute("src")).toBe(first.getAttribute("src"));
+  await fireEvent.error(again);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(container.querySelector("img")).toBeNull();
+  vi.useRealTimers();
 });

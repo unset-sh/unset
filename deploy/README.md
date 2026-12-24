@@ -315,6 +315,6 @@ certain order, so do this by hand:
 
 On K3s stop them with `./cluster.sh kubectl -n unset delete deployment/api deployment/indexer --cascade=foreground --wait`
 (the first alone on the way forward). `deploy.sh` stops the API by itself only when its plugins or locks are of another
-kind, and never the indexer. On Compose stop the services `api` and `indexer`.
+kind, and the indexer with it only for a new `unset.sh/schema`. On Compose stop the services `api` and `indexer`.
 
 A new system starts with an empty index and this release, so there is nothing from an earlier one to mark or to repair.
