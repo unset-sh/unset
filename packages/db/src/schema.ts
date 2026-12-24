@@ -958,6 +958,11 @@ export const appviewRecord = appview.table(
       .default(sql`now()`),
     /** It may be deleted: Tap sent it after a newer delete (`deletion`), so nobody is shown it before its PDS was asked. */
     unconfirmed: boolean().notNull().default(false),
+    /**
+     * The revision of the commit in which Tap saw this version written. Null for one it read with the whole repo: that can
+     * be older than its revision, as in a repo that was put back.
+     */
+    writtenRev: text("written_rev"),
   },
   (table) => [
     primaryKey({
