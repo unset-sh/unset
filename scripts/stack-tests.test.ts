@@ -1,5 +1,5 @@
-// .github/scripts/stack-tests.sh with a `bun` that only prints an end: the script passes when every file in deploy/test
-// ran and no test was skipped, and never otherwise.
+// .github/scripts/stack-tests.sh with a `bun` that only prints an end: the script passes when every file in the
+// folders of deploy/test it was given ran and no test was skipped, and never otherwise.
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,21 +14,29 @@ afterAll(() => {
   rmSync(bin, { recursive: true, force: true });
 });
 
-const files = [...new Bun.Glob("deploy/test/**/*.test.ts").scanSync({ cwd: repo })].length;
-function run(out: string, code = 0, env: Record<string, string> = { HEALTH_API_IMAGE: "api:tested" }) {
-  const done = Bun.spawnSync(["bash", ".github/scripts/stack-tests.sh"], {
+const IMAGE = { HEALTH_API_IMAGE: "api:tested" };
+const count = (folders: string) =>
+  [...new Bun.Glob(`deploy/test/${folders}/**/*.test.ts`).scanSync({ cwd: repo })].length;
+const files = count("{edge,image-worker}");
+function run(out: string, code = 0, env: Record<string, string> = IMAGE, folders = ["edge image-worker"]) {
+  const done = Bun.spawnSync(["bash", ".github/scripts/stack-tests.sh", ...folders], {
     cwd: repo,
     env: { PATH: `${bin}:${process.env["PATH"]}`, OUT: out, CODE: String(code), ...env },
     stderr: "pipe",
   });
   return { code: done.exitCode, out: done.stdout.toString() };
 }
-const ran = (count: number) => `Ran 60 tests across ${count} files. [9.00s]`;
+const ran = (many: number) => `Ran 60 tests across ${many} file${many === 1 ? "" : "s"}. [9.00s]`;
 
 test("passes when every file ran and nothing was skipped", () => {
   const done = run(` 60 pass\n 0 fail\n${ran(files)}`);
   expect(done.code).toBe(0);
-  expect(done.out).toContain("test ./deploy/test --timeout 900000 stack=1\n");
+  expect(done.out).toContain("test ./deploy/test/edge ./deploy/test/image-worker --timeout 900000 stack=1\n");
+});
+
+test("takes a folder with one file", () => {
+  expect(count("atproto")).toBe(1);
+  expect(run(` 60 pass\n${ran(1)}`, 0, IMAGE, ["atproto"]).code).toBe(0);
 });
 
 test.each([
@@ -41,8 +49,12 @@ test.each([
   expect(run(out, code).code).not.toBe(0);
 });
 
-test("fails when no API image is named, before any test", () => {
-  const done = run(` 60 pass\n${ran(files)}`, 0, {});
+test.each([
+  ["no API image", {}, ["edge image-worker"]],
+  ["no folder", IMAGE, []],
+  ["an empty folder name", IMAGE, [""]],
+])("fails when it is given %s, before any test", (_, env, folders) => {
+  const done = run(` 60 pass\n${ran(files)}`, 0, env, folders);
   expect(done.code).not.toBe(0);
   expect(done.out).toBe("");
 });

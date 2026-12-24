@@ -198,9 +198,10 @@ since it runs no Bluesky app view.
 `bun run check` is `bun run check:repo`, then each workspace's own `check`, then every test (`bun run test --strict`).
 The `root` job runs `bun run check:repo`, the repository-wide half: format, brand drift, the root typecheck (`tsc -p
 tsconfig.json` over `scripts/`, `deploy/` and the chat policy tests), lint, boundaries, unused code, advisories, release
-age, lexicon compatibility, generated tables and contracts, the staging Coolify copy, the SearXNG plugin's Python tests and the root `scripts/` tests (`bun
-test ./scripts`, a path; a bare `scripts` is a substring filter that also matches `apps/*/scripts`). The other half runs
-per workspace:
+age, lexicon compatibility, generated tables and contracts, the staging Coolify copy, the SearXNG plugin's Python tests
+and the root `scripts/` tests (`bun test ./scripts`, a path; a bare `scripts` is a substring filter that also matches
+`apps/*/scripts`). Among those, `compose-files.test.ts` has Docker Compose read each stack's compose file without starting
+it. The other half runs per workspace:
 
 Each workspace is one row of the `workspaces` matrix job in `ci.yml`, built from its entry in
 `.github/ci-workspaces.json`: the services it starts, its command, its time
@@ -209,9 +210,10 @@ limit and its coverage floor. Services are named once there, each image pinned b
 `PGDATABASE`; Valkey: `VALKEY_URL`, `VALKEY_PASSWORD`). The `changes` job reads the
 changed files and prints the affected rows (`scripts/affected-workspaces.ts`), and whether a pull
 request runs the Docker tests in `deploy/test` (`stack-tests`): for a change under `deploy/`, to the API or to the image
-worker. A staging push runs them in `health-stack`, which `ci` does not wait for. The `ci` gate requires `changes`, `root`,
-`scan` and `traefik`, and `workspaces` and `stack-tests` where they were selected. A row first runs `generate` in the workspace's dependencies
-(`bun run --if-present --filter '<package name>^...' generate`), so it lists none. To match CI locally, start the same
+worker. A staging push runs them in `health-stack`, which `ci` does not wait for. Both run the folders there in three jobs
+side by side; a new folder with tests has to be named in both, which the root `scripts/` tests check. The `ci` gate
+requires `changes`, `root`, `scan` and `traefik`, and `workspaces` and `stack-tests` where they were selected. A row first
+runs `generate` in the workspace's dependencies (`bun run --if-present --filter '<package name>^...' generate`), so it lists none. To match CI locally, start the same
 services and run that first:
 
 - `api`: services `postgres`, `valkey`
