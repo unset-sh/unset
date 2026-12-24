@@ -238,6 +238,45 @@ test("more grants that never end than a run takes keep no other waiting", async 
   expect([reached.has(GONE), reached.has(unnamed)]).toEqual([true, true]);
 });
 
+test("more last sessions than a run takes: their grants come first, never more than its share, and the rest next", async () => {
+  const [mine, others] = [await unusedGrants(60, "m"), await unusedGrants(10, "q")];
+  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
+    SELECT now() - interval '1 day', 'old ' || did, now(), u.id, did
+      FROM auth."user" u, unnest('{${mine.join(",")}}'::text[]) AS did`);
+  const reached: string[] = [];
+  const stop = new AbortController();
+  /** Ends each grant; the first run is cut short after its 20th. */
+  const run = createSessionSweep(
+    authDatabase,
+    {
+      async endIfLast(did) {
+        reached.push(did);
+        await admin(`DELETE FROM app.oauth_session WHERE did = '${did}'`);
+        if (reached.length === 20) stop.abort();
+      },
+    },
+    noGrantsDue,
+    log,
+  );
+  await run({ signal: stop.signal });
+  expect(reached).toHaveLength(20);
+  expect(reached.filter((did) => others.includes(did))).toEqual([]);
+  await run();
+  expect(reached).toHaveLength(70);
+  await run();
+  expect(reached.toSorted()).toEqual([GONE, ...mine, ...others].toSorted());
+});
+
+test("a run that finds more last sessions than its share ends no more than that", async () => {
+  const mine = await unusedGrants(60, "m");
+  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
+    SELECT now() - interval '1 day', 'old ' || did, now(), u.id, did
+      FROM auth."user" u, unnest('{${mine.join(",")}}'::text[]) AS did`);
+  const { run, reached } = startedWhileAway();
+  await expect(run()).rejects.toThrow("50 grants not ended");
+  expect(reached).toHaveLength(50);
+});
+
 test("a live session's sign-in address is cleared once it is 30 days old, and a younger one keeps its", async () => {
   const E = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
   await admin(
