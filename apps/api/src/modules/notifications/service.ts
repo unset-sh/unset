@@ -26,15 +26,25 @@ export function createNotifications(
   handleOf: (did: Did) => Promise<HandleVerdict>,
   /** Whether which senders the member hides is known, read now if it is due. */
   choicesKnown: (member: { readonly did: Did; readonly userId: string }) => Promise<boolean>,
+  nameOf: (did: Did) => Promise<string | undefined> = () => Promise.resolve(undefined),
 ): NotificationsPort {
   /**
    * An entry about a member names them as they are called now, or by their DID: the handle they had when it was sent
    * can be someone else's since. It says who did something, so the last known handle does not serve either.
+   * Anyone may choose any display name, so it is told only beside a handle that is proven.
    */
-  const named = async (entry: Entry): Promise<Entry> => {
-    if (entry.about === null) return entry;
-    const verdict = await within(handleOf(entry.about), NAME_PATIENCE_MS, { status: "unavailable" });
-    return { ...entry, topic: verdict.status === "verified" ? verdict.handle : entry.about };
+  const whoIs = async (did: Did) => {
+    const [verdict, name] = await Promise.all([
+      within(handleOf(did), NAME_PATIENCE_MS, { status: "unavailable" }),
+      within(nameOf(did), NAME_PATIENCE_MS, undefined).catch(() => undefined),
+    ]);
+    if (verdict.status !== "verified") return { topic: did };
+    return { topic: verdict.handle, ...(name === undefined ? {} : { name }) };
+  };
+  const allNamed = async (entries: readonly Entry[]): Promise<Entry[]> => {
+    const abouts = new Set(entries.flatMap(({ about }) => about ?? []));
+    const who = new Map(await Promise.all([...abouts].map(async (did) => [did, await whoIs(did)] as const)));
+    return entries.map((entry) => ({ ...entry, ...(entry.about === null ? {} : who.get(entry.about)) }));
   };
   return {
     async list(headers, limit, after) {
@@ -44,10 +54,7 @@ export function createNotifications(
       const from = after === undefined ? undefined : (parseCursor(after) ?? undefined);
       const list = listOf(await store.list(viewer, readSize(limit), from), limit);
       const last = list.more ? list.entries.at(-1) : undefined;
-      const [entries, waiting] = await Promise.all([
-        Promise.all(list.entries.map(named)),
-        known ? false : store.hasWaiting(viewer),
-      ]);
+      const [entries, waiting] = await Promise.all([allNamed(list.entries), known ? false : store.hasWaiting(viewer)]);
       return {
         ok: true,
         list: { entries, count: list.count, next: last === undefined ? null : cursorOf(last.position), waiting },
