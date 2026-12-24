@@ -7,6 +7,7 @@ import { routeAuthz, routeWhileInactive } from "./shared/http/route-guards.ts";
 import { internalApi } from "./app.ts";
 import { createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./app-tests/test-deps/index.ts";
+import { PUBLIC_ROUTES } from "./app-tests/test-deps/public-routes.ts";
 import { NONCE, problemOf, post } from "./app-tests/test-deps/requests.ts";
 import { sampleOf } from "./app-tests/test-deps/route-samples.ts";
 
@@ -275,52 +276,67 @@ describe("route access", () => {
     expect(undeclared).toEqual([]);
   });
 
-  test("a throwing check is no decision: 503, and nothing after it runs", async () => {
-    // testDeps leaves the PDS, the page store, passkeys and the session list unset, so one of them being reached
-    // throws and the answer would be 500. The message must not leave the process either.
-    const leaked = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  /** The refusal `route` answers in `app`, and the one its guard gives. */
+  const refusalOf = async (app: ReturnType<typeof internalApi>, route: string) => {
+    const response = await call(app, route);
+    return { route, type: response.headers.get("content-type"), body: await response.text() };
+  };
+  const refusal = (route: string, status: number, title: string, code: string) => ({
+    route,
+    type: "application/problem+json",
+    body: JSON.stringify({ type: "about:blank", title, status, code }),
+  });
+
+  // In the walks below testDeps leaves every operation unset, so a handler that is reached throws and the answer would
+  // be 500. A route whose sample its schema refuses answers 422, so a new one cannot pass unasked.
+  test("without a session every route but the public ones named is 401, and the authorizer is never asked", async () => {
+    const asked: string[] = [];
     const app = internalApi(
       testDeps({
-        sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+        sessions: { current: async () => null },
         authorizer: {
-          may: async () => {
-            throw new Error(`no answer ${leaked}`);
+          may: async (_principal, action, resource) => {
+            asked.push(`${resource.kind} ${action}`);
+            return "allow";
           },
         },
       }),
     );
     for (const route of Object.keys(ROUTE_AUTHZ)) {
+      if (PUBLIC_ROUTES.includes(route)) continue;
+      expect(await refusalOf(app, route)).toEqual(refusal(route, 401, "Unauthorized", "no_session"));
+      expect({ route, asked }).toEqual({ route, asked: [] });
+    }
+  });
+
+  test.each([
+    [
+      "throws",
+      async () => {
+        // The message must not leave the process: the whole body is compared.
+        throw new Error("no answer did:plc:bbbbbbbbbbbbbbbbbbbbbbbb");
+      },
+    ],
+    ["answers unavailable", async () => "unavailable" as const],
+  ])("a check that %s is no decision: 503, and nothing after it runs", async (_how, may) => {
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: { may } }));
+    for (const route of Object.keys(ROUTE_AUTHZ)) {
       if (needsOf(route).length === 0) continue;
-      const response = await call(app, route);
-      expect(response.headers.get("content-type")).toBe("application/problem+json");
-      const text = await response.text();
-      expect(text).not.toContain(leaked);
-      expect({
-        route,
-        status: response.status,
-        body: JSON.parse(text) as unknown,
-      }).toEqual({
-        route,
-        status: 503,
-        body: {
-          type: "about:blank",
-          title: "Service Unavailable",
-          status: 503,
-          code: "authorization_unavailable",
-        },
-      });
+      expect(await refusalOf(app, route)).toEqual(
+        refusal(route, 503, "Service Unavailable", "authorization_unavailable"),
+      );
     }
   });
 
   test("each handler asks for what its entry declares and for an active member, and a public or worker route never asks", async () => {
-    const asked: string[] = [];
+    const asked: unknown[] = [];
     const app = internalApi(
       testDeps({
-        sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+        sessions: signedIn,
         authorizer: {
-          may: async (_principal, action, resource) => {
-            expect(resource.id).toBe(ME);
-            asked.push(`${resource.kind} ${action}`);
+          may: async (principal, action, resource) => {
+            asked.push({ principal, need: `${resource.kind} ${action}`, of: resource.id });
             return "deny";
           },
         },
@@ -328,10 +344,11 @@ describe("route access", () => {
     );
     for (const route of Object.keys(ROUTE_AUTHZ)) {
       asked.length = 0;
-      const response = await call(app, route);
+      const answer = await refusalOf(app, route);
       const needs = needsOf(route);
-      expect({ route, asked }).toEqual({ route, asked: needs });
-      if (needs.length > 0) expect({ route, status: response.status }).toEqual({ route, status: 403 });
+      const own = needs.map((need) => ({ principal: { kind: "member", did: ME }, need, of: ME }));
+      expect({ route, asked }).toEqual({ route, asked: own });
+      if (needs.length > 0) expect(answer).toEqual(refusal(route, 403, "Forbidden", "forbidden"));
     }
   });
 
