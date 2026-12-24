@@ -3,9 +3,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Ask } from "../../shared/documents/narrowing.ts";
+import { holdingAccounts } from "./access-ended.ts";
 import { createPageChanges } from "./page-changes.ts";
 import { createPageNarrowings, recordLevel } from "./page-narrowings.ts";
-import type { Pool } from "./pool.ts";
+import { createDb, type Pool } from "./pool.ts";
 import { signUp } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
@@ -222,6 +223,33 @@ describe("a choice for the whole page, recorded outside its turn", () => {
     await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${DID}')`);
     await expect(recordLevel(pool, DID, "only-me", null)).rejects.toThrow("account erased");
     expect(await createPageNarrowings(pool).of(DID)).toEqual([]);
+  });
+
+  test("waits for what holds the account, sees what that did, and holds no other account up", async () => {
+    const holder = await pool.reserve();
+    const waiting = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted";
+    try {
+      await holder.unsafe("BEGIN");
+      const { sql: text, params } = createDb(pool)
+        .execute(holdingAccounts([DID]))
+        .getQuery();
+      await holder.unsafe(text, params);
+      const recording = recordLevel(pool, DID, "only-me", null).then(
+        () => "recorded",
+        (error: Error) => error.message,
+      );
+      while ((await postgres.sql(database, waiting)) !== "1") await Bun.sleep(5);
+      expect(await recordLevel(pool, OTHER, "only-me", null)).toMatchObject({ level: "only-me" });
+      await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${DID}')`);
+      await holder.unsafe("COMMIT");
+      expect(await recording).toBe("page narrowing: account erased");
+    } finally {
+      await holder.unsafe("ROLLBACK");
+      holder.release();
+    }
+    expect(await createPageNarrowings(pool).of(DID)).toEqual([]);
+    // Nobody holds the account any more.
+    expect(await postgres.sql(database, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'")).toBe("0");
   });
 });
 

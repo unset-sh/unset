@@ -5,9 +5,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import type { Did } from "../../shared/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
-import { createOAuthSessionStore, createOAuthStateStore, oauthSessionExists } from "./oauth-stores.ts";
+import {
+  createOAuthSessionStore,
+  createOAuthStateStore,
+  grantsOlderThan,
+  grantTried,
+  oauthSessionExists,
+} from "./oauth-stores.ts";
 import { createErasedMembers } from "./erased-members.ts";
-import type { Pool } from "./pool.ts";
+import { type Pool, sqlstateOf } from "./pool.ts";
 import { createReplacedGrantStore } from "./replaced-grants.ts";
 import { signedInAs, signUp } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
@@ -327,6 +333,94 @@ describe("oauth stores", () => {
     expect(await oauthSessionExists(backend, DID_A.replace(/a$/, "z"))).toBe(false);
     await session.del(did);
     expect(await oauthSessionExists(backend, did)).toBe(false);
+  });
+});
+
+/** What `work` failed with. */
+const failureOf = (work: () => Promise<unknown>): Promise<unknown> =>
+  work().then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+
+describe("a started sign-in", () => {
+  beforeEach(() => postgres.empty(database));
+  const times = () => admin("SELECT key, round(extract(epoch FROM expires_at - now())) FROM app.oauth_state");
+
+  test("stored again takes the new value and its full time", async () => {
+    const { state } = setup();
+    await state.set("again", { verifier: "one" });
+    await admin("UPDATE app.oauth_state SET expires_at = now() + interval '1 minute'");
+    await state.set("again", { verifier: "two" });
+    expect(await times()).toMatch(/^again\|(599|600)$/);
+    expect(await state.take("again")).toEqual({ verifier: "two" });
+  });
+
+  test("is taken alone, and one nobody started is not there", async () => {
+    const { state } = setup();
+    await state.set("mine", { verifier: "mine" });
+    await state.set("other", { verifier: "other" });
+    expect(await state.take("nobody's")).toBeUndefined();
+    expect(await state.take("mine")).toEqual({ verifier: "mine" });
+    expect(await admin("SELECT key FROM app.oauth_state")).toBe("other");
+  });
+
+  test("whose value came from another one does not open, and is over", async () => {
+    const { state } = setup();
+    await state.set("mine", { verifier: "mine" });
+    await state.set("other", { verifier: "other" });
+    await admin("UPDATE app.oauth_state SET jwe = (SELECT jwe FROM app.oauth_state WHERE key = 'other')");
+    await expect(state.take("mine")).rejects.toMatchObject({ code: "store.unavailable" });
+    expect(await admin("SELECT key FROM app.oauth_state")).toBe("other");
+  });
+
+  test("that Postgres refuses to store or take fails as unavailable, with its reason, and changes nothing", async () => {
+    await setup().state.set("kept", { verifier: "v" });
+    const refused = setup(await postgres.connectAs(database, "indexer", 1)).state;
+    for (const work of [() => refused.set("kept", { verifier: "w" }), () => refused.take("kept")]) {
+      const error = await failureOf(work);
+      expect(error).toMatchObject({ code: "store.unavailable" });
+      expect(sqlstateOf(error)).toBe("42501");
+    }
+    expect(await setup().state.get("kept")).toEqual({ verifier: "v" });
+  });
+});
+
+describe("the grants the hourly cleanup looks through", () => {
+  const did = (letter: string) => `did:plc:${letter.repeat(24)}`;
+  beforeEach(async () => {
+    await postgres.empty(database);
+    await admin(`INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at, tried_at) VALUES
+      ('${did("a")}', 's1.k1.x', 'k1', now() - interval '3 hours', now() - interval '2 hours'),
+      ('${did("b")}', 's1.k1.x', 'k1', now() - interval '5 hours', NULL),
+      ('${did("c")}', 's1.k1.x', 'k1', now() - interval '4 hours', NULL),
+      ('${did("d")}', 's1.k1.x', 'k1', now() - interval '10 minutes', NULL)`);
+  });
+  const tried = () => admin("SELECT did FROM app.oauth_session WHERE tried_at > now() - interval '1 minute'");
+
+  test("are those stored long enough ago, the longest without a try first", async () => {
+    expect(await grantsOlderThan(backend, 3600)).toEqual([did("b"), did("c"), did("a")]);
+    expect(await grantsOlderThan(backend, 24 * 3600)).toEqual([]);
+  });
+
+  test("go behind the others once tried, alone; a try at one that is gone changes nothing", async () => {
+    await grantTried(backend, did("b"));
+    expect(await tried()).toBe(did("b"));
+    expect(await grantsOlderThan(backend, 3600)).toEqual([did("c"), did("a"), did("b")]);
+    await grantTried(backend, did("e"));
+    expect(await tried()).toBe(did("b"));
+    expect(await admin("SELECT count(*) FROM app.oauth_session")).toBe("4");
+  });
+
+  test("are not read or marked by a role that may not, and Postgres's reason is kept", async () => {
+    const indexer = await postgres.connectAs(database, "indexer", 1);
+    for (const work of [
+      () => grantsOlderThan(indexer, 0),
+      () => grantTried(indexer, did("a")),
+      () => oauthSessionExists(indexer, did("a")),
+    ])
+      expect(sqlstateOf(await failureOf(work))).toBe("42501");
+    expect(await tried()).toBe("");
   });
 });
 
