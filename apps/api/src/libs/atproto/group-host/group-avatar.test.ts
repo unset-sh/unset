@@ -88,6 +88,14 @@ describe("a community's avatar", () => {
     expect(await refused.read(GROUP, undefined)).toEqual({ ok: false, reason: "not_found" });
   });
 
+  test("a closed community has none, and its file is not fetched", async () => {
+    const group = { did: GROUP, displayName: "Riders", avatar: WEBP_CID, deactivated: true };
+    const { read, asked, screened } = avatars({ group: () => Response.json({ group }) });
+    expect(await read(GROUP, WEBP_CID)).toEqual({ ok: false, reason: "not_found" });
+    expect(asked.map(({ lxm }) => lxm)).toEqual(["org.atgrp.internal.getGroup"]);
+    expect(screened).toEqual([]);
+  });
+
   test("a host that is down is unavailable; one that does not know the group is not_found", async () => {
     expect(await avatars({ group: () => new Response("", { status: 502 }) }).read(GROUP, undefined)).toEqual({
       ok: false,
