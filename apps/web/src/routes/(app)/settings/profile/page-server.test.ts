@@ -40,6 +40,24 @@ describe("a profile save sends only the fields the member changed", () => {
     expect(edits()).toEqual([{ displayName: "Bea", cid: "" }]);
   });
 
+  test("a text of several lines is unchanged whichever line ends either side has, and a changed one is sent", async () => {
+    // A browser sends every field's line ends as CRLF, the hidden ones too; a record another app wrote may hold any.
+    for (const descriptionWas of ["One\r\nTwo", "One\nTwo", "One\rTwo"])
+      expect(await actions.default?.(event({ cidWas: "a", description: "One\r\nTwo", descriptionWas }))).toEqual({
+        saved: true,
+      });
+    expect(edits()).toEqual([]);
+    await actions.default?.(event({ cidWas: "a", description: "One\r\n\r\nTwo", descriptionWas: "One\r\nTwo" }));
+    expect(edits()).toEqual([{ description: "One\n\nTwo", cid: "a" }]);
+  });
+
+  test("a form that does not say what it showed sends the field, though it is empty", async () => {
+    await actions.default?.(event({ cidWas: "a", description: "", descriptionWas: "" }));
+    expect(edits()).toEqual([]);
+    await actions.default?.(event({ cidWas: "a", description: "" }));
+    expect(edits()).toEqual([{ description: "", cid: "a" }]);
+  });
+
   test("an unchanged field is not judged, a changed one is", async () => {
     const long = "a".repeat(65);
     await actions.default?.(

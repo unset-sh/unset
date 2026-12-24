@@ -35,6 +35,19 @@ test("a profile read again takes the opened one's place, unless it holds other w
   expect(sent()).toMatchObject({ displayName: "Mine", displayNameWas: "Bea", cidWas: "third" });
 });
 
+test("after a refused save of a text of several lines, a new avatar alone still moves the version on", async () => {
+  const lines = { ...opened, description: "One\nTwo" };
+  const refused = {
+    error: "Too long",
+    field: "displayName",
+    values: { displayName: "Long", description: "One\nTwo" },
+    opened: { displayName: "Alice", description: "One\r\nTwo", cid: "opened" },
+  };
+  const view = render(Page, { props: props(lines, refused) });
+  await view.rerender(props({ ...lines, cid: "second", avatar: "picture" }, refused));
+  expect(sent()).toMatchObject({ displayName: "Long", cidWas: "second" });
+});
+
 test("an avatar chosen over an older profile says so, and the next try is made over the one shown", async () => {
   const view = render(Page, { props: props({ ...opened, avatar: "picture" }) });
   const asked: unknown[] = [];
