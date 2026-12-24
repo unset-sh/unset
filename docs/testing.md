@@ -112,7 +112,8 @@ A failed run keeps the Playwright results and the stack's logs as the `full-stac
 
 `bun run e2e:built-web` (`e2e/built-web/`, a Playwright configuration of its own) needs no stack: it runs the built web
 server with a stand-in API, signs in as two accounts from two tabs of one browser, signs out in one tab while others
-are open, and looks that nothing moves for a member who asked for less motion.
+are open, and looks that nothing moves for a member who asked for less motion and that nothing lies over a button on a
+card in the page editor.
 
 `--project` picks one. Adding another Playwright suite needs Alex's approval. `.github/workflows/real-phones.yml` opens
 staging's signed-out pages nightly in Chrome on an Android emulator and Safari on an iOS Simulator
