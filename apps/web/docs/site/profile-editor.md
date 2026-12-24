@@ -167,7 +167,7 @@ A pictures card is drawn in the editor as readers see it: one picture, a carouse
 a button: click it, or press Enter or Space, to edit its description or take it off the card with **Remove picture**, or
 right-click it (Shift+F10) to move or remove it. A removed picture stays in your library. A picture with no description says "No description". The pictures the display leaves out stay in reach: a carousel,
 or one picture of several, keeps its count and arrows, and a mosaic's **+N** tile turns its second tile to the next
-picture. A picture you add, move or keep after a removal is turned to, so it shows. While the card is selected, its
+picture. Readers have the same arrows and the same **+N**. A picture you add, move or keep after a removal is turned to, so it shows. While the card is selected, its
 **Add picture** button sits along the bottom with the arrows.
 
 ### Adding pictures
