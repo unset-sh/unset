@@ -6,7 +6,8 @@ import { expect, test } from "bun:test";
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../shared/identity/index.ts";
 import { asUser } from "../shared/identity/test-user.ts";
-import { createSpaceValues, type PluginDeletions, spaceKeyOf } from "../modules/plugins/space-values.ts";
+import { createSpaceValues, spaceKeyOf } from "../modules/plugins/space-values.ts";
+import { memoryDeletions } from "../modules/plugins/test-ports.ts";
 import { newAccount, PDS, pdsCall } from "../libs/atproto/accounts.check.ts";
 import { PLUGIN_SPACE } from "../libs/atproto/oauth/scopes.ts";
 import { memberClient } from "../libs/atproto/pds/repo-client.ts";
@@ -49,15 +50,10 @@ async function interruptedErasure(did: Did) {
   return { ended, deletes };
 }
 
-function valuesOf() {
-  const marked = new Set<string>();
-  const deletions: PluginDeletions = {
-    begin: (_who, key) => Promise.resolve(marked.add(key)).then(() => key),
-    end: (_did, key) => Promise.resolve(void marked.delete(key)),
-    keys: () => Promise.resolve(new Set(marked)),
-  };
+function valuesOf(ports = spaces) {
+  const { marked, deletions } = memoryDeletions();
   const installations = { list: () => Promise.resolve(new Map()) };
-  return { marked, ...createSpaceValues({ spaces, deletions, installations, countWrite: always }) };
+  return { marked, ...createSpaceValues({ spaces: ports, deletions, installations, countWrite: always }) };
 }
 
 const recordsOf = (did: Did, key: string, collection: string) =>
@@ -256,3 +252,25 @@ test.each(Object.entries(OTHER_WAYS))(
   },
   60_000,
 );
+
+test("a deletion that a later one overtook leaves what the plugin stored since", async () => {
+  const { did } = await newAccount();
+  let overtake: (() => Promise<void>) | undefined;
+  const values = valuesOf({
+    ...spaces,
+    change: async (...args) => {
+      const first = overtake;
+      overtake = undefined;
+      await first?.();
+      return spaces.change(...args);
+    },
+  });
+  await values.store.write(did, NOTES, "k", { n: 1 }, always);
+  overtake = async () => {
+    expect(await values.delete(asUser(did), keyOf(NOTES))).toBe("deleted");
+    expect(await values.store.write(did, NOTES, "new", { n: 2 }, always)).toBe("ok");
+  };
+  expect(await values.delete(asUser(did), keyOf(NOTES))).toBe("deleted");
+  expect(values.marked.size).toBe(0);
+  expect((await values.kept(did)).kept.map((kept) => kept.values)).toEqual([{ "k.new": { n: 2 } }]);
+}, 60_000);

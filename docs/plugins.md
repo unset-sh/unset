@@ -280,7 +280,8 @@ member removes the plugin or their account ends. With it on:
 - A deletion goes on for a minute at most, and is on record in `app.plugin_deletion` until nothing is left. Until then the plugin stores and reads nothing and
   cannot be added, and Settings says that not all of it is deleted. That holds also when an erasure that stopped, or
   another app, took the values or the whole space meanwhile: Settings still lists the deletion, and asking again makes
-  the fence anew, passes it and ends the deletion. A try ends only the deletion it began, never one begun after it.
+  the fence anew, passes it and ends the deletion. A try goes on only while the deletion it began is the one on record,
+  so one that a later try overtook leaves what the plugin stored since.
 - Deleting the account takes a space's fence before its values. When that stops in between, the values left count as a
   deletion that is unfinished: they are in the export, no plugin reads or adds to them, and the next try of the erasure
   or the member's own button in Settings deletes them.

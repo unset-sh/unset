@@ -127,6 +127,10 @@ export function memoryDeletions() {
       marked.set(`${did}/${key}`, begun);
       return Promise.resolve(begun);
     },
+    stands: ({ did }, key, begun) => {
+      const now = marked.get(`${did}/${key}`);
+      return Promise.resolve(now === undefined ? "ended" : now === begun ? "own" : "newer");
+    },
     end: (member, key, begun) => {
       if (marked.get(`${member}/${key}`) === begun) marked.delete(`${member}/${key}`);
       return Promise.resolve();

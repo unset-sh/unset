@@ -48,6 +48,11 @@ export type PluginSpaces<Fence = unknown> = {
 export type PluginDeletions = {
   /** Answers which one it is, for its end. Throws when the account is gone or being erased. */
   readonly begin: (who: AccountUser, key: string) => Promise<string>;
+  /**
+   * Whether the one that `begin` answered with is still on record, one that began after it is, or none: then a later one
+   * has ended. Throws when there is none because the account is gone or being erased.
+   */
+  readonly stands: (who: AccountUser, key: string, begun: string) => Promise<"own" | "newer" | "ended">;
   /** Leaves one that began after it on record. */
   readonly end: (member: Did, key: string, begun: string) => Promise<void>;
   readonly keys: (member: Did) => Promise<ReadonlySet<string>>;
@@ -249,6 +254,10 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
      * record. It is on record before the first delete and until nothing is left, and no plugin writes there meanwhile, so
      * one that stopped half way is finished by asking again, also when an erasure or another app took the rest since.
      * Throws then, and once `goOn` says no, asked before it begins and before each batch.
+     *
+     * A later deletion of the same may overtake it, finish, and let the plugin store something new. So whatever it reads,
+     * it acts on only while its own is still the one on record. When the later one has ended, all this one was asked to
+     * delete is gone: `deleted`. While that is still on record this throws, as nothing says yet that all is.
      */
     delete: async (
       who: AccountUser,
@@ -263,6 +272,11 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
       for (let attempt = 0; attempt < DELETION_TRIES; attempt += 1) {
         const held = await spaces.read(member, key);
         if (!(await goOn())) throw new Error("plugin space: not deleted in time");
+        // Asked after the read. A later deletion passes the fence after it is on record and before it ends, so when this
+        // one still stood, the fence read above refuses every change once anything new can be stored.
+        const stands = await deletions.stands(who, key, begun);
+        if (stands === "ended") return "deleted";
+        if (stands === "newer") throw new Error("plugin space: a later deletion goes on with it");
         // Emptied by something else. A new fence, passed as any other, shows that the data server takes writes and has
         // nothing left, and refuses a first value that is still on its way.
         if (held === null) {
