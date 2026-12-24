@@ -225,6 +225,7 @@ export const actions = {
       late: saved.late === true,
       picturesPublic: saved.picturesPublic === true,
       picturesStay: saved.picturesStay,
+      picturesRetried: saved.picturesRetried === true,
     };
   },
 

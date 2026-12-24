@@ -4,28 +4,31 @@
 // job publishes the page again (modules/page/finish-narrowings.ts), without the member.
 import { isDeepStrictEqual } from "node:util";
 import type { Did } from "../../shared/identity/index.ts";
-import type { LooseMoved, loosePictures, PicturesStay } from "./loose-pictures.ts";
+import type { LastTry, LooseMoved, loosePictures, PicturesStay } from "./loose-pictures.ts";
 
 /**
  * What the member is told of pictures no public card shows that anyone can still open. `picturesPublic`: unset makes them
  * private when it can. `picturesStay`: unset cannot keep them, so they stay; where the member can delete them.
+ * `picturesRetried`: the last try could not read one of those, so what is said of it is older, and may change yet.
  */
-export type PicturesLeft = { readonly picturesPublic?: true; readonly picturesStay?: PicturesStay };
+export type PicturesLeft = {
+  readonly picturesPublic?: true;
+  readonly picturesStay?: PicturesStay;
+  readonly picturesRetried?: true;
+};
 
 export type Unpublished = {
   /** Records that `did`'s copies may differ from their page from now on. Answers the record's version. */
   expect(did: Did): Promise<string>;
   /**
-   * The record that stands, null when nothing is owed; `waits`: it needs the member's next sign-in first. `unfit`: the
-   * files the last try could not keep (loose-pictures.ts).
+   * The record that stands, null when nothing is owed; `waits`: it needs the member's next sign-in first. With
+   * what the last try found of the pictures it could not keep (loose-pictures.ts).
    */
-  owed(
-    did: Did,
-  ): Promise<{ readonly version: string; readonly waits: boolean; readonly unfit: readonly string[] } | null>;
+  owed(did: Did): Promise<(LastTry & { readonly version: string; readonly waits: boolean }) | null>;
   /** Leaves the record to the member's next sign-in, unless a later change wrote it again. */
   wait(did: Did, version: string): Promise<void>;
-  /** Notes `files` as the ones no try can keep, on any record that stands. */
-  found(did: Did, files: readonly string[]): Promise<void>;
+  /** Notes what a try found of the pictures none can keep, on any record that stands. */
+  found(did: Did, last: LastTry): Promise<void>;
   /** Ends the record, unless a later change wrote it again. */
   clear(did: Did, version: string): Promise<void>;
   /** Ends the record of someone who has no page here any more. */
@@ -47,9 +50,9 @@ export function recordedCopies({
   readonly withdraw: (did: Did) => Promise<boolean>;
   readonly publish: (did: Did) => Promise<boolean>;
   /** Takes the pictures the change left on no public card out of the repo (loose-pictures.ts). */
-  readonly moveLoose: (did: Did, known: readonly string[]) => Promise<Pick<LooseMoved, "ended" | "unfit">>;
+  readonly moveLoose: (did: Did, known: readonly string[]) => Promise<LastTry & Pick<LooseMoved, "ended">>;
   /** Whether the repo has such pictures; undefined when that cannot be told now (loose-pictures.ts). */
-  readonly loose: (did: Did, unfit: readonly string[]) => ReturnType<typeof loosePictures>;
+  readonly loose: (did: Did, last: LastTry) => ReturnType<typeof loosePictures>;
 }) {
   /** Undefined when it could not be recorded, and then nothing may change: the caller refuses, and says so. */
   // ast-grep-ignore: no-silent-catch
@@ -66,11 +69,12 @@ export function recordedCopies({
       const version = standing === null || standing.waits ? await expected(did) : standing.version;
       if (version === undefined || !(await active(did))) return false;
       // Before the copies, as it can change a private card; what stays keeps nobody from their copy.
-      const known = standing?.unfit ?? [];
-      const { ended: moved, unfit } = await moveLoose(did, known);
+      const known = { unfit: standing?.unfit ?? [], unread: standing?.unread ?? [] };
+      const { ended: moved, unfit, unread } = await moveLoose(did, known.unfit);
+      const last = { unfit, unread };
       // Not noted, the member is told once more that these are still on their way.
       // ast-grep-ignore: no-silent-catch
-      if (!isDeepStrictEqual(unfit, known)) await unpublished.found(did, unfit).catch(() => undefined);
+      if (!isDeepStrictEqual(last, known)) await unpublished.found(did, last).catch(() => undefined);
       const published = await publish(did);
       // The copies are made from the space too, so neither can be finished before the next sign-in. A record left as it was
       // costs one more try.
@@ -87,11 +91,15 @@ export function recordedCopies({
     picturesLeft: async (did: Did): Promise<PicturesLeft> => {
       const standing = await unpublished.owed(did);
       if (standing === null) return {};
-      const { moves, stays } = (await loose(did, standing.unfit)) ?? { moves: true };
-      return { ...(moves ? { picturesPublic: true } : {}), ...(stays === undefined ? {} : { picturesStay: stays }) };
+      const { moves, stays, retried } = (await loose(did, standing)) ?? { moves: true };
+      return {
+        ...(moves ? { picturesPublic: true } : {}),
+        ...(stays === undefined ? {} : { picturesStay: stays }),
+        ...(retried === undefined ? {} : { picturesRetried: retried }),
+      };
     },
-    /** The files of the pictures that stay, as far as the member's pictures list them. */
-    unfit: async (did: Did): Promise<readonly string[]> => (await unpublished.owed(did))?.unfit ?? [],
+    /** What the last try found of the pictures that stay, as far as the member's pictures list them. */
+    lastTry: async (did: Did): Promise<LastTry> => (await unpublished.owed(did)) ?? { unfit: [], unread: [] },
     /** Whether something is owed that can be tried now. */
     owed: async (did: Did): Promise<boolean> => (await unpublished.owed(did))?.waits === false,
   };

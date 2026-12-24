@@ -180,7 +180,7 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
       withdraw: async () => true,
       expect: async () => true,
       picturesLeft: async () => ({}),
-      unfit: async () => [],
+      lastTry: async () => ({ unfit: [], unread: [] }),
       now: () => new Date().toISOString(),
       held: lease.held,
     },

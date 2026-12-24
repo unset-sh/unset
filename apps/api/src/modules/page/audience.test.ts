@@ -34,7 +34,7 @@ function world(closedCards?: ReturnType<typeof storeOf>) {
         },
         expect: async () => true,
         picturesLeft: async () => ({}),
-        unfit: async () => [],
+        lastTry: async () => ({ unfit: [], unread: [] }),
         held: () => true,
         withdraw: async () => {
           events.push("withdraw");

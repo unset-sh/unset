@@ -142,12 +142,12 @@ export function wirePageCards(
     },
     moveLoose: async (did, known) => {
       const moved = await moveLoosePictures({ stores: pageCards, files, narrowings }, did, known);
-      const { ended, unproven, stays, unfit } = moved;
+      const { ended, unproven, stays, unfit, unread } = moved;
       if (unproven > 0) log.warn("page.pictures_public", { reason: ended, count: unproven });
       if (stays > 0) log.warn("page.pictures_public", { reason: "stays", count: stays });
-      return { ended: pageLease.held() ? ended : "later", unfit };
+      return { ended: pageLease.held() ? ended : "later", unfit, unread };
     },
-    loose: (did, unfit) => loosePictures({ stores: pageCards, narrowings }, did, unfit),
+    loose: (did, last) => loosePictures({ stores: pageCards, narrowings }, did, last),
   });
   const moves: CardMoves = {
     stores: pageCards,

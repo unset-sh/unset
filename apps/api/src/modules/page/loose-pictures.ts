@@ -24,14 +24,15 @@ const cardOf = (value: unknown): Card | undefined =>
  * known to have them or a card this version does not know may show them. `stays`: how many no try can move, as unset
  * cannot keep them: another app stored them larger than the largest picture, or in another form. Every later try finds
  * them again, so that the member is told of them for as long as they are there. `unfit`: the files of those whose record
- * did not say so, by blob CID, for `loosePictures` to know them without reading them.
+ * did not say so, by blob CID, for `loosePictures` to know them without reading them. `unread`: those of them that this
+ * try could not read. The verdict is the last thing we really saw, and the next good read ends it.
  */
-export type LooseMoved = {
+export type LooseMoved = LastTry & {
   readonly ended: "done" | "later" | "permission";
   readonly unproven: number;
   readonly stays: number;
-  readonly unfit: readonly string[];
 };
+export type LastTry = { readonly unfit: readonly string[]; readonly unread: readonly string[] };
 
 /** Where the member can delete the pictures that stay: in their pictures, only with the app that added them, or some each. */
 export type PicturesStay = "listed" | "unlisted" | "both";
@@ -132,13 +133,14 @@ async function looseIn(narrowings: Narrowed, did: Did, open: Pick<Stored, "image
 /**
  * Whether the repo has pictures no public card is known to show: `moves` for those a try takes out of it, `stays` for
  * those none can, `unfit` among them as the last try found them, and whether the member's pictures list them: a record
- * that itself says it is none unset can keep is left out there. Undefined when that cannot be told now.
+ * that itself says it is none unset can keep is left out there. `retried`: one of those that stay was not read by the last
+ * try. Undefined when that cannot be told now.
  */
 export async function loosePictures(
   { stores, narrowings }: { readonly stores: Pick<Stores, "public">; readonly narrowings: Narrowed },
   did: Did,
-  unfit: readonly string[] = [],
-): Promise<{ readonly moves: boolean; readonly stays?: PicturesStay } | undefined> {
+  { unfit, unread }: LastTry = { unfit: [], unread: [] },
+): Promise<{ readonly moves: boolean; readonly stays?: PicturesStay; readonly retried?: true } | undefined> {
   const open = await readStore(stores.public, did);
   const loose = open.ok ? await looseIn(narrowings, did, open) : undefined;
   if (loose === undefined) return undefined;
@@ -147,6 +149,7 @@ export async function loosePictures(
   return {
     moves: moving.length + loose.unsure.length > 0,
     ...(listed || unlisted ? { stays: listed && unlisted ? "both" : listed ? "listed" : "unlisted" } : {}),
+    ...(loose.found.some(({ file }) => unread.includes(file)) ? { retried: true } : {}),
   };
 }
 
@@ -213,12 +216,16 @@ export async function moveLoosePictures(
   const read = new Set<string>();
   let stays = 0;
   let unread = known;
-  const end = (ended: LooseMoved["ended"]): LooseMoved => ({
-    ended,
-    unproven: unproven.size,
-    stays: stays + unfit.size,
-    unfit: [...new Set([...unfit.values(), ...unread.filter((file) => !read.has(file))])],
-  });
+  const end = (ended: LooseMoved["ended"]): LooseMoved => {
+    const old = unread.filter((file) => !read.has(file));
+    return {
+      ended,
+      unproven: unproven.size,
+      stays: stays + unfit.size,
+      unfit: [...new Set([...unfit.values(), ...old])],
+      unread: old,
+    };
+  };
   /** Whether nothing is left once this try did all it could. */
   const rest = () => end(unproven.size + unfit.size + stays > 0 ? "later" : "done");
   const stopped = (failure: string) => {

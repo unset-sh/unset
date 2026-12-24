@@ -130,6 +130,7 @@
         versions={data.versions ?? []}
         picturesPublic={left.picturesPublic === true}
         picturesStay={left.picturesStay}
+        picturesRetried={left.picturesRetried === true}
         owner={target.owner}
         {member}
         announce={board.announce}

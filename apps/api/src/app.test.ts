@@ -46,7 +46,7 @@ describe("every refusal is an RFC 9457 problem document", () => {
             withdraw: yes,
             expect: yes,
             picturesLeft: async () => ({}),
-            unfit: async () => [],
+            lastTry: async () => ({ unfit: [], unread: [] }),
             run: () => Promise.reject(error),
             choose: () => Promise.reject(error),
             held: () => true,

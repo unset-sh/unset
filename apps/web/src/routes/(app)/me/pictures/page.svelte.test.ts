@@ -110,10 +110,18 @@ test("the avatar is public anyway, so nothing is said of its picture", () => {
 
 test("a picture unset cannot make private is said to stay public, with no promise", () => {
   state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
-  const pictures = [{ ...PICTURE, uses: [], stays: true }];
+  const pictures = [{ ...PICTURE, uses: [], stays: "read" }];
   render(Page, { props: { data: { ...data, pictures }, form: null } as unknown as Props });
   expect(screen.getByRole("alert")).toHaveTextContent(
     /^\s*Stays public Another app added this picture\..*delete it\.\s*$/,
   );
   expect(screen.queryByText(/as soon as it can/)).toBeNull();
+});
+
+test("a picture the last try could not read is said to be tried again, and not to be deleted", () => {
+  state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
+  const pictures = [{ ...PICTURE, uses: [], stays: "retried" }];
+  render(Page, { props: { data: { ...data, pictures }, form: null } as unknown as Props });
+  expect(screen.getByRole("alert")).toHaveTextContent(/^\s*Not private yet .*so it keeps trying\./);
+  expect(screen.getByRole("alert")).not.toHaveTextContent(/delete/);
 });

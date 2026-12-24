@@ -35,6 +35,7 @@ export function createPageUnpublished(pool: Pool): Unpublished & {
           version: pageUnpublished.version,
           waits: sql<boolean>`${pageUnpublished.since} = ${WAITING}`,
           unfit: pageUnpublished.unfit,
+          unread: pageUnpublished.unread,
         })
         .from(pageUnpublished)
         .where(eq(pageUnpublished.did, did));
@@ -46,10 +47,10 @@ export function createPageUnpublished(pool: Pool): Unpublished & {
         .set({ since: sql`${WAITING}` })
         .where(and(eq(pageUnpublished.did, did), eq(pageUnpublished.version, version)));
     },
-    async found(did, files) {
+    async found(did, { unfit, unread }) {
       await db
         .update(pageUnpublished)
-        .set({ unfit: [...files] })
+        .set({ unfit: [...unfit], unread: [...unread] })
         .where(eq(pageUnpublished.did, did));
     },
     async clear(did, version) {

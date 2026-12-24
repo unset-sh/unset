@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "a34d6dd2-7929-4365-ac6b-6980a70adbb1",
+  "id": "afc0c589-fcbc-4527-bc50-6aeba64fccb1",
   "prevIds": [
     "9d47c79c-59e9-4b1d-86fc-346e4ea7e79f",
     "e12bb320-8ff0-4382-976d-0852b194d7a5",
@@ -26,6 +26,24 @@
         "n|tbl|app.page_unpublished",
         "n|sch|app"
       ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "page_unpublished",
+        "unread"
+      ],
+      "writes": [
+        "s|col|app.page_unpublished.unread",
+        "n|col|app.page_unpublished.unread",
+        "e|col|app.page_unpublished.unread"
+      ],
+      "reads": [
+        "n|tbl|app.page_unpublished",
+        "n|sch|app"
+      ]
     }
   ],
   "deltas": [
@@ -35,6 +53,22 @@
         "schema": "app",
         "table": "page_unpublished",
         "name": "unfit",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "page_unpublished",
+        "name": "unread",
         "type": "text",
         "typeSchema": null,
         "notNull": true,

@@ -94,10 +94,12 @@ export const CardLevel = t.UnionEnum(VISIBILITIES);
  * change is saved, and the server makes them private when it can. `picturesStay`: it cannot make some of them private,
  * as another app stored them larger than it reads or in another form, so they stay until they are deleted: in the
  * caller's pictures (`listed`), with that app (`unlisted`), or some each way (`both`).
+ * `picturesRetried`: the last try could not read one of those, so it may yet be made private.
  */
 export const PicturesLeft = {
   picturesPublic: t.Optional(t.Literal(true)),
   picturesStay: t.Optional(t.UnionEnum(["listed", "unlisted", "both"])),
+  picturesRetried: t.Optional(t.Literal(true)),
 };
 
 const Owned = {

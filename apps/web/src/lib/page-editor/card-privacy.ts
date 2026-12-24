@@ -39,6 +39,7 @@ export async function setPrivacy(
         late?: true;
         picturesPublic?: true;
         picturesStay?: PicturesStay;
+        picturesRetried?: true;
       } | null)
     : null;
   if (card !== null) {

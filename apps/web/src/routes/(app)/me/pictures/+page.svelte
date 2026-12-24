@@ -317,11 +317,18 @@
           {/if}
           {#if leftPublic(selected)}
             <Alert.Root>
-              {#if selected.stays === true}
+              {#if selected.stays === "read"}
                 <Alert.Title>Stays public</Alert.Title>
                 <Alert.Description>
                   Another app added this picture. It is larger than unset can move, or in a form it can't read, so unset
                   can't make it private, and anyone can still open it outside unset. If you don't want that, delete it.
+                </Alert.Description>
+              {:else if selected.stays === "retried"}
+                <Alert.Title>Not private yet</Alert.Title>
+                <Alert.Description>
+                  Another app added this picture. When unset last read it, it was larger than unset can move, or in a
+                  form it can't read. unset couldn't read it on its last try, so it keeps trying. Until then, anyone can
+                  still open it outside unset.
                 </Alert.Description>
               {:else}
                 <Alert.Title>Not private yet</Alert.Title>

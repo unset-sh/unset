@@ -51,7 +51,7 @@ function world() {
     unpublished: {
       expect: async () => (owed = `v${(version += 1)}`),
       found: async () => undefined,
-      owed: async () => (owed === null ? null : { version: owed, waits: false, unfit: [] }),
+      owed: async () => (owed === null ? null : { version: owed, waits: false, unfit: [], unread: [] }),
       wait: async () => undefined,
       clear: async (_did, ended) => {
         if (owed === ended) owed = null;
@@ -59,7 +59,7 @@ function world() {
       forget: async () => undefined,
     },
     withdraw: (did) => withdrawAudience(did, audiences),
-    moveLoose: async () => ({ ended: "done", unfit: [] }),
+    moveLoose: async () => ({ ended: "done", unfit: [], unread: [] }),
     loose: async () => ({ moves: false }),
     publish: (did) =>
       publishPage(did, {

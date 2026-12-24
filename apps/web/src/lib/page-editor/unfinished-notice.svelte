@@ -22,6 +22,7 @@
     versions,
     picturesPublic = false,
     picturesStay,
+    picturesRetried = false,
     owner,
     member,
     announce,
@@ -35,6 +36,8 @@
     picturesPublic?: boolean;
     /** Some of those are another app's that unset cannot make private, and where the member can delete them. */
     picturesStay?: PicturesStay | undefined;
+    /** The last try could not read one of those. */
+    picturesRetried?: boolean;
     owner: string;
     /** Whom the editor was opened by. */
     member: string | null;
@@ -76,7 +79,7 @@
 {#if picturesStay !== undefined}
   <Alert.Root role="status">
     <Alert.Title>Some pictures stay public</Alert.Title>
-    <Alert.Description>{picturesStayText(picturesStay)}</Alert.Description>
+    <Alert.Description>{picturesStayText(picturesStay, picturesRetried)}</Alert.Description>
   </Alert.Root>
 {/if}
 {#each moving as draft (draft.id)}

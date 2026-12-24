@@ -416,12 +416,14 @@ never deletes the public one: the card closes, and the picture stays. Some recor
 file tells it when it is read, whatever the record says, and `app.page_unpublished.unfit` keeps those files' CIDs. The
 same answers say that apart (`picturesStay`, logged with the reason `stays`), and the member is told that it stays, why,
 and where to delete it: in Your pictures when they list it (`listed`), as they do unless the record itself breaks the
-lexicon, else with that app (`unlisted`), or some each way (`both`). Each later try reads such a file again, so one its
-server gives rightly by then still leaves, and the notice ends once the picture is gone. A file that could not be read
-is none of these: its card keeps `moving` and is tried again. So it is when the server answers a failure of any length,
-an address elsewhere, or bytes the record's CID does not name, such as a page that stands before it. A picture unset
-stored has the CID of a good file, so a wrong answer is never taken for it. One case cannot be told: a good answer
-longer than a picture is not read to its end, so it counts as a file too large. The next try reads it again.
+lexicon, else with that app (`unlisted`), or some each way (`both`). Each later try reads such a file again. The verdict
+is the last thing we really saw, and the next good read ends it: the picture then leaves, and the notice with it. While
+the last try could not read the file (`unread`), the member is told that unset keeps trying (`picturesRetried`), before
+how to delete it. A file that could not be read is none of these: its card keeps `moving` and is tried again. So it is
+when the server answers a failure of any length, an address elsewhere, or bytes the record's CID does not name, such as
+a page that stands before it. A picture unset stored has the CID of a good file, so a wrong answer is never taken for
+it. One case cannot be told: a good answer longer than a picture is not read to its end, so it counts as a file too
+large. The next try reads it again.
 
 Unset never changes or deletes a record of another app outside its cards, and does not look for one that uses the
 picture: Unset's own picture record leaves the repo all the same. A record that names the file itself keeps it: the PDS

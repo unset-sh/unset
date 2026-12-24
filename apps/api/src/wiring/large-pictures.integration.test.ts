@@ -261,12 +261,12 @@ async function world(bytes: Uint8Array<ArrayBuffer>, size = bytes.length) {
       own("PATCH", "/me/page/documents", { documents: [{ rkey: CARD, cid: await cid(), delete: true }] }),
     /** What the member is told of pictures that are public without a card. */
     told: async () => {
-      const { picturesPublic, picturesStay } = await own("GET", "/me/page/documents");
-      return { picturesPublic, picturesStay };
+      const { picturesPublic, picturesStay, picturesRetried } = await own("GET", "/me/page/documents");
+      return { picturesPublic, picturesStay, ...(picturesRetried === undefined ? {} : { picturesRetried }) };
     },
     /** The member's pictures, as far as each says that it stays public. */
     listed: async () =>
-      ((await own("GET", "/me/pictures")) as { data: { stays?: true }[] }).data.map(({ stays }) => ({ stays })),
+      ((await own("GET", "/me/pictures")) as { data: { stays?: string }[] }).data.map(({ stays }) => ({ stays })),
     /** What `viewer` gets for the picture on the member's page: its file, named, or the status. */
     picture: async (viewer: Did | null) => {
       const answer = await ask(viewer, "GET", `/users/${did}/images/${PICTURE}/${version}`);
@@ -333,7 +333,7 @@ test.each([
     await closed.work();
     expect(await closed.told()).toEqual(told);
     expect(await closed.fileIsPublic()).toBe(true);
-    expect(await closed.listed()).toEqual(where === "listed" ? [{ stays: true }] : []);
+    expect(await closed.listed()).toEqual(where === "listed" ? [{ stays: "read" }] : []);
     // Opened again, the card shows as much as before, and nothing is left without one.
     expect(await closed.show(null)).not.toHaveProperty("unfinished");
     expect(await closed.told()).toEqual(NOTHING);
@@ -371,3 +371,18 @@ test.each([
   },
   60_000,
 );
+
+test("a picture unset cannot keep is said to be tried again while its server does not give it", async () => {
+  const w = await world(NO_PICTURE);
+  await w.show("only-me");
+  const stays = { picturesPublic: undefined, picturesStay: "listed" };
+  expect(await w.told()).toEqual(stays);
+  pds.refuse("com.atproto.sync.getBlob", "InternalServerError", 503);
+  await w.work();
+  expect(await w.told()).toEqual({ ...stays, picturesRetried: true });
+  expect(await w.listed()).toEqual([{ stays: "retried" }]);
+  pds.allow("com.atproto.sync.getBlob");
+  await w.work();
+  expect(await w.told()).toEqual(stays);
+  expect(await w.listed()).toEqual([{ stays: "read" }]);
+}, 60_000);

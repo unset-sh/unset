@@ -97,8 +97,11 @@ export const PicturesBody = closed({
       uses: t.Array(closed({ store: Store, card: Rkey, kind: t.String({ maxLength: 64 }) })),
       /** Deleted, and not gone yet: nobody else sees it. The server tries `again`, or `asks` the member. */
       deleting: t.Optional(t.UnionEnum(["again", "asks"])),
-      /** The server cannot make it private once no public card shows it: its file is none it can keep. */
-      stays: t.Optional(t.Literal(true)),
+      /**
+       * The server cannot make it private once no public card shows it: its file is none it can keep, as the last try
+       * `read` it. `retried`: that try could not read it, so this is what an earlier one saw.
+       */
+      stays: t.Optional(t.UnionEnum(["read", "retried"])),
     }),
   ),
 });

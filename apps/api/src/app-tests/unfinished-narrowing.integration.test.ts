@@ -792,10 +792,14 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     withdraw: (member) => withdrawAudience(member, audiences),
     moveLoose: async (member, known) => {
       const files = pictureFiles({ public: open.image, private: closed.image });
-      const { ended, unfit } = await moveLoosePictures({ stores: cardStores, files, narrowings }, member, known);
-      return { ended: lease.held() ? ended : "later", unfit };
+      const { ended, unfit, unread } = await moveLoosePictures(
+        { stores: cardStores, files, narrowings },
+        member,
+        known,
+      );
+      return { ended: lease.held() ? ended : "later", unfit, unread };
     },
-    loose: (member, unfit) => loosePictures({ stores: cardStores, narrowings }, member, unfit),
+    loose: (member, last) => loosePictures({ stores: cardStores, narrowings }, member, last),
   });
   const { publish, withdraw } = copies;
   if (!(await lease.run(owner, () => publish(owner)))) throw new Error("not published");

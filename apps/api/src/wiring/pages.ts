@@ -106,7 +106,7 @@ export function wirePages(
         withdraw: copies.withdraw,
         expect: copies.expect,
         picturesLeft: copies.picturesLeft,
-        unfit: copies.unfit,
+        lastTry: copies.lastTry,
         ...levelTurns,
       },
       // Choosing a look writes to the page, so it waits its turn as every other change to it does. The look and the

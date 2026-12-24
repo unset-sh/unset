@@ -39,6 +39,17 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
       throw cause;
     });
   return result.ok
-    ? Response.json(only(result.card, "cid", "visibility", "unfinished", "late", "picturesPublic", "picturesStay"))
+    ? Response.json(
+        only(
+          result.card,
+          "cid",
+          "visibility",
+          "unfinished",
+          "late",
+          "picturesPublic",
+          "picturesStay",
+          "picturesRetried",
+        ),
+      )
     : refused(result.code);
 };

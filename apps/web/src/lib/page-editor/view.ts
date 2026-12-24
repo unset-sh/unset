@@ -17,6 +17,8 @@ export type EditorView = {
     readonly picturesPublic?: boolean;
     /** Some of those are another app's that unset cannot make private. */
     readonly picturesStay?: PicturesStay | undefined;
+    /** The last try to do so could not read one of those. */
+    readonly picturesRetried?: boolean;
     /** The page shows an audience's read instead of the editor. */
     readonly asPublic: boolean;
     /** Whose page it is; null when it could not be read, and nothing is edited. */
