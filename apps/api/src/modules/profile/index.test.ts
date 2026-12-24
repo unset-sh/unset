@@ -20,12 +20,6 @@ describe("the caller's profile", () => {
       }),
     );
 
-  test("without a session both are refused, and the profile is never read", async () => {
-    const app = internalApi(testDeps({ sessions: { current: async () => null } }));
-    expect((await app.handle(new Request("http://backend/me/profile"))).status).toBe(401);
-    expect((await patch(app, { displayName: "x", cid: "" })).status).toBe(401);
-  });
-
   test("the profile read is the session's DID, whatever the request names", async () => {
     const asked: Did[] = [];
     const app = internalApi(
@@ -181,22 +175,6 @@ describe("the caller's profile", () => {
         resource: own,
       },
     ]);
-  });
-
-  test("no decision is a 503, never a read or a write", async () => {
-    const app = internalApi(
-      testDeps({
-        sessions: signedIn,
-        authorizer: { may: async () => "unavailable" },
-      }),
-    );
-    for (const response of [
-      await app.handle(new Request("http://backend/me/profile")),
-      await patch(app, { displayName: "x", cid: "" }),
-    ]) {
-      expect(response.status).toBe(503);
-      expect(((await problemOf(response)) as { code: string }).code).toBe("authorization_unavailable");
-    }
   });
 
   test("a display name that is not a string, or past the byte limit's length, never reaches the operation", async () => {

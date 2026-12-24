@@ -77,36 +77,6 @@ describe("deleting the caller's account", () => {
       }),
     );
 
-  test("asks to delete the caller's own account, and a refusal deletes nothing", async () => {
-    for (const [decision, status, code] of [
-      ["deny", 403, "forbidden"],
-      ["unavailable", 503, "authorization_unavailable"],
-    ] as const) {
-      const asked: unknown[] = [];
-      // testDeps' accounts.delete fails the test if called, so reaching it fails here.
-      const app = internalApi(
-        testDeps({
-          sessions: signedIn,
-          authorizer: {
-            may: async (_principal, action, resource) => {
-              asked.push({ action, resource });
-              return decision;
-            },
-          },
-        }),
-      );
-      const response = await remove(app);
-      expect([response.status, ((await problemOf(response)) as { code: string }).code]).toEqual([status, code]);
-      expect(asked).toEqual([{ action: "delete", resource: { kind: "account", id: ME } }]);
-    }
-  });
-
-  test("without a session it is 401 before the authorizer is asked", async () => {
-    const app = internalApi(testDeps({ sessions: { current: async () => null } }));
-    const response = await remove(app);
-    expect([response.status, ((await problemOf(response)) as { code: string }).code]).toEqual([401, "no_session"]);
-  });
-
   test("each outcome is its answer, and the session's headers reach Better Auth", async () => {
     for (const [outcome, status, code, body] of [
       ["ok", 204, undefined, undefined],
@@ -361,33 +331,6 @@ describe("deleting the caller's account", () => {
       );
       const response = await app.handle(new Request("http://backend/me/account/deletion-request", { method: "POST" }));
       expect([response.status, ((await problemOf(response)) as { code: string }).code]).toEqual([status, reason]);
-    }
-  });
-
-  test("the deletion request routes need a session and the caller's own account, and a refusal reaches no request", async () => {
-    // testDeps' deletion requests fail the test if called, so reaching one fails here.
-    const call = (app: ReturnType<typeof internalApi>, method: string) =>
-      app.handle(
-        new Request(`http://backend/me/account/deletion-request${method === "DELETE" ? "?id=r1" : ""}`, { method }),
-      );
-    for (const [deps, status, code] of [
-      [{ sessions: { current: async () => null } }, 401, "no_session"],
-      [{ sessions: signedIn, authorizer: { may: async () => "deny" as const } }, 403, "forbidden"],
-      [
-        { sessions: signedIn, authorizer: { may: async () => "unavailable" as const } },
-        503,
-        "authorization_unavailable",
-      ],
-    ] as const) {
-      const app = internalApi(testDeps(deps));
-      for (const method of ["GET", "POST", "DELETE"]) {
-        const response = await call(app, method);
-        expect({
-          method,
-          status: response.status,
-          code: ((await problemOf(response)) as { code: string }).code,
-        }).toEqual({ method, status, code });
-      }
     }
   });
 

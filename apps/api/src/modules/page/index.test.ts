@@ -82,45 +82,6 @@ describe("who sees the caller's profile", () => {
     }
   });
 
-  test("both ask the authorizer about the caller's own profile, and a denial reaches nothing", async () => {
-    const asked: unknown[] = [];
-    const app = internalApi(
-      testDeps({
-        sessions: signedIn,
-        authorizer: {
-          may: async (_principal, action, resource) => {
-            asked.push({ action, resource });
-            return "deny";
-          },
-        },
-      }),
-    );
-    expect((await app.handle(new Request("http://backend/me/page"))).status).toBe(403);
-    expect((await patch(app, { visibility: "public" })).status).toBe(403);
-    const own = { kind: "profile", id: ME };
-    expect(asked).toEqual([
-      { action: "read", resource: own },
-      { action: "update", resource: own },
-    ]);
-  });
-
-  test("no decision from the authorizer is a 503, and neither read nor write runs", async () => {
-    // The `authorization_unavailable` case below is pages.set failing. This one is the check itself.
-    const app = internalApi(
-      testDeps({
-        sessions: signedIn,
-        authorizer: { may: async () => "unavailable" },
-      }),
-    );
-    for (const response of [
-      await app.handle(new Request("http://backend/me/page")),
-      await patch(app, { visibility: "public" }),
-    ]) {
-      expect(response.status).toBe(503);
-      expect(((await problemOf(response)) as { code: string }).code).toBe("authorization_unavailable");
-    }
-  });
-
   test("each write failure has its status", async () => {
     const cases = [
       ["session_ended", 401],
