@@ -43,7 +43,7 @@ const sql = (text: string) => postgres.sql(database, text);
 const sessions = async (of: Did = did) =>
   (await sql(`SELECT token FROM auth."session" WHERE did = '${of}' ORDER BY token`)).split("\n").filter(Boolean);
 
-/** Stands before each write of a grant, the way a failing or dying Postgres connection would. */
+/** Stands before each write or read of a grant, the way a failing or dying Postgres connection would. */
 type Write = (send: () => Promise<unknown>) => Promise<unknown>;
 
 /** One API process. */
@@ -57,7 +57,7 @@ async function replica(write: Write = (send) => send(), read: Write = (send) => 
     unsafe: (text: string, params: unknown[]) =>
       /^\s*(insert|update|with).*oauth_session/is.test(text)
         ? write(async () => pool.unsafe(text, params))
-        : /^\s*select.*oauth_session/is.test(text)
+        : /^\s*select "sealed".*oauth_session/is.test(text)
           ? read(async () => pool.unsafe(text, params))
           : pool.unsafe(text, params),
     options: pool.options,

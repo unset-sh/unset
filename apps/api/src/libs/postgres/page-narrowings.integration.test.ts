@@ -245,7 +245,7 @@ describe("a choice for the whole page, recorded outside its turn", () => {
       expect(await recording).toBe("page narrowing: account erased");
     } finally {
       await holder.unsafe("ROLLBACK");
-      holder.release();
+      await holder.release();
     }
     expect(await createPageNarrowings(pool).of(DID)).toEqual([]);
     // Nobody holds the account any more.

@@ -4,7 +4,7 @@
 // its own row here, not to the row it came from. One that did not open is kept as it was, sealed to that row, and may
 // open later: with the key ring corrected, or in a copy that has the key.
 // A grant is asked for until KEPT_DAYS are over and never after. It is deleted by the first hourly pass from then on.
-import { and, asc, count, desc, eq, isNotNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, lte, sql } from "drizzle-orm";
 import { compile, createDb, replacedGrant } from "@unset-sh/db";
 import type { JweSealer } from "@unset-sh/seal";
 import type { Did } from "../../shared/identity/index.ts";
@@ -48,7 +48,7 @@ export function createReplacedGrantStore<V>(options: {
   const asStored = createJweRows<V>({ kind: "session", sealer, log });
   type Row = {
     readonly id: string;
-    readonly did: Did;
+    readonly did: string;
     readonly jwe: string | null;
     readonly stored_jwe: string | null;
   };
@@ -62,7 +62,7 @@ export function createReplacedGrantStore<V>(options: {
   const inTime = sql`${replacedGrant.replacedAt} > ${over}`;
   const grantOf = ({ id, did, jwe, stored_jwe }: Row): ReplacedGrant<V> => ({
     id,
-    did,
+    did: did as Did,
     async open() {
       if (jwe !== null && stored_jwe === null) return values.openJwe(ownedKey(did, id), jwe);
       if (jwe === null && stored_jwe !== null) return asStored.openJwe(did, stored_jwe);
@@ -77,7 +77,7 @@ export function createReplacedGrantStore<V>(options: {
         .from(replacedGrant)
         .where(and(eq(replacedGrant.did, did), inTime))
         .orderBy(desc(replacedGrant.replacedAt), asc(replacedGrant.id));
-      return (await compile<Row[]>(pool, limit === undefined ? mine : mine.limit(limit))).map(grantOf);
+      return (await (limit === undefined ? mine : mine.limit(limit))).map(grantOf);
     },
     async due(limit) {
       const waiting = and(sql`${replacedGrant.replacedAt} < now() - interval '1 minute'`, inTime);
@@ -131,24 +131,17 @@ export function createReplacedGrantStore<V>(options: {
       return rows.map(grantOf);
     },
     async ended(id) {
-      await compile(pool, db.delete(replacedGrant).where(eq(replacedGrant.id, id)));
+      await db.delete(replacedGrant).where(eq(replacedGrant.id, id));
     },
     async giveUp() {
-      const gone = await compile<{ count: number }>(
-        pool,
-        db.delete(replacedGrant).where(lte(replacedGrant.replacedAt, over)),
-      );
-      return gone.count;
+      const gone = await db
+        .delete(replacedGrant)
+        .where(lte(replacedGrant.replacedAt, over))
+        .returning({ id: replacedGrant.id });
+      return gone.length;
     },
     async unopened() {
-      const [row] = await compile<{ count: number }[]>(
-        pool,
-        db
-          .select({ count: sql<number>`${count()}::int`.as("count") })
-          .from(replacedGrant)
-          .where(isNotNull(replacedGrant.storedJwe)),
-      );
-      return row?.count ?? 0;
+      return db.$count(replacedGrant, isNotNull(replacedGrant.storedJwe));
     },
   } satisfies ReplacedGrantStore<V>);
 }

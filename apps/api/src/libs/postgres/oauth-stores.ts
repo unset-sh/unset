@@ -81,17 +81,14 @@ export function createOAuthStateStore<V>(options: Options): OAuthStateStore<V> {
       return openedState(key, row);
     },
     async take(key) {
-      const [row] = await compile<JweRow[]>(
-        pool,
-        db
-          .delete(oauthState)
-          .where(and(eq(oauthState.key, key), sql`${oauthState.expiresAt} > now()`))
-          .returning({ sealed: oauthState.sealed, jwe: oauthState.jwe }),
-      );
+      const [row] = await db
+        .delete(oauthState)
+        .where(and(eq(oauthState.key, key), sql`${oauthState.expiresAt} > now()`))
+        .returning({ sealed: oauthState.sealed, jwe: oauthState.jwe });
       return openedState(key, row);
     },
     async set(key, value) {
-      await compile(pool, stateUpsert(db, key, await rows.seal(key, value)));
+      await stateUpsert(db, key, await rows.seal(key, value));
     },
     del,
     /**
@@ -414,11 +411,7 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
 
 /** Whether a token set is stored for `did`. It reads no sealed value, so it takes no sealer. */
 export async function oauthSessionExists(pool: Pool, did: string): Promise<boolean> {
-  const rows = await compile<unknown[]>(
-    pool,
-    createDb(pool).select({ did: oauthSession.did }).from(oauthSession).where(eq(oauthSession.did, did)),
-  );
-  return rows.length === 1;
+  return (await createDb(pool).$count(oauthSession, eq(oauthSession.did, did))) === 1;
 }
 
 /** Every member with a stored token set. */
@@ -435,13 +428,10 @@ const longestUntried = sql`greatest(${oauthSession.triedAt}, ${oauthSession.upda
 
 /** Puts `did`'s grant behind the others for the cleanup's next runs, in any process. */
 export async function grantTried(pool: Pool, did: string): Promise<void> {
-  await compile(
-    pool,
-    createDb(pool)
-      .update(oauthSession)
-      .set({ triedAt: sql`now()` })
-      .where(eq(oauthSession.did, did)),
-  );
+  await createDb(pool)
+    .update(oauthSession)
+    .set({ triedAt: sql`now()` })
+    .where(eq(oauthSession.did, did));
 }
 
 /** Those of `dids` whose token set was last stored more than `olderThanS` seconds ago, the longest untried first. */
@@ -471,13 +461,10 @@ export async function grantsNotRefreshedSince(
 
 /** The accounts whose token set was last stored more than `ageS` seconds ago, the longest untried first. */
 export async function grantsOlderThan(pool: Pool, ageS: number): Promise<string[]> {
-  const rows = await compile<{ did: string }[]>(
-    pool,
-    createDb(pool)
-      .select({ did: oauthSession.did })
-      .from(oauthSession)
-      .where(sql`${oauthSession.updatedAt} < now() - make_interval(secs => ${ageS}::int)`)
-      .orderBy(longestUntried),
-  );
+  const rows = await createDb(pool)
+    .select({ did: oauthSession.did })
+    .from(oauthSession)
+    .where(sql`${oauthSession.updatedAt} < now() - make_interval(secs => ${ageS}::int)`)
+    .orderBy(longestUntried);
   return rows.map((row) => row.did);
 }

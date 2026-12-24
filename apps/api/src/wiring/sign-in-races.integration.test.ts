@@ -82,9 +82,11 @@ async function replica(beforeStoring: () => Promise<void> = () => Promise.resolv
   });
   closing.push(() => Promise.all([auth.close(), ...pools.map((each) => each.close())]));
   const watched = Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => pool(strings, ...values), {
-    async unsafe(text: string, params: unknown[]) {
-      if (/^\s*(insert into|with.*update) "app"\."oauth_session"/is.test(text)) await beforeStoring();
-      return (await pool.unsafe(text, params)) as unknown;
+    // Any other statement goes as it is: Drizzle asks more of what `unsafe` gives than a promise has.
+    unsafe(text: string, params: unknown[]) {
+      const send = () => pool.unsafe(text, params);
+      const stores = /^\s*(insert into|with.*update) "app"\."oauth_session"/is.test(text);
+      return stores ? beforeStoring().then(send) : send();
     },
     begin: pool.begin.bind(pool),
     options: pool.options,
