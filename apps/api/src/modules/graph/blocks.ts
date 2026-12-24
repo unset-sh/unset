@@ -66,20 +66,18 @@ export function createBlocks(
   }
 
   /**
-   * Brings the records in line with a block: keeps it in the member's private space, bars `other` from the inbox, takes
-   * them out of the member's followers, friends and people chosen, and what either was told about the other out of their
-   * notifications. The member's own follow and friendship with them are ended beside it (./graph.ts). The notice that
-   * tells a follower is best effort: an account that blocked the member first refuses it, and has ended its side.
+   * Brings the records in line with a block: bars `other` from the inbox, takes them out of the member's followers,
+   * friends and people chosen, keeps the block in the member's private space, and takes what either was told about the
+   * other out of their notifications. The record comes after the lists, as a private space that is open to others takes
+   * none (docs/protocol/spaces.md); until it is there, what they asked for holds (./ended.ts). The member's own follow
+   * and friendship with them are ended beside it (./graph.ts). The notice that tells a follower is best effort: an
+   * account that blocked the member first refuses it, and has ended its side.
    *
    * Only the member's own server is asked until `other` is off every list. What comes after asks others too: leaving
    * the notice, and looking up the handle that notifications name `other` by.
    */
   async function finishBlock(each: Ended): Promise<Outcome<Finished>> {
     const { actor: me, other, askedAt, version, attempt } = each;
-    const kept = await own.put(me, BLOCK, other, { $type: BLOCK, subject: other, createdAt: askedAt });
-    if (!kept.ok) return fail(kept.failure);
-    const barred = await members.bar(me, [other]);
-    if (!barred.ok) return fail(barred.failure);
     // Only a follower is told: anyone else would learn of the block from a notice about nothing. That they were one is
     // noted before they are off the list, or a try cut off in between would leave nobody to tell.
     const followers = await members.list(me, "sh.unset.space.followers");
@@ -87,7 +85,11 @@ export function createBlocks(
     // The same block asked for again meanwhile takes over, and finds them off the list, so the note is for that one. Not
     // noted, they are told all the same unless this try is cut off; that must not keep them on the lists.
     if (followed) await ended.tellLater(each).catch(() => false);
+    const barred = await members.bar(me, [other]);
     const off = await takeOff(me, other);
+    if (!barred.ok) return fail(barred.failure);
+    const kept = await own.put(me, BLOCK, other, { $type: BLOCK, subject: other, createdAt: askedAt });
+    if (!kept.ok) return fail(kept.failure);
     const untold = await askElsewhere(() => untellBoth(me, other), false);
     if (!off.ok) return off;
     if (followed) await notify(me, other, "follower-removed", askedAt, version);

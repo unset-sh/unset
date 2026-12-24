@@ -74,6 +74,11 @@ delete what is in it. The host's
 account pages (`@atproto/pds` 0.6.0) can remove an app but not change a space, so only an app with that permission, or
 the host, can close it. Nobody is told when they do: unset then finds the space in order and saves again.
 
+**What a member ends holds in an open private space too.** A block, the end of a friendship, a no and an unfollow first
+take the person off the lists (and bar them from the inbox, for a block), which are spaces of their own. The records of it
+come after that. An open private space takes none, so they wait, and the member is told that unset is still updating their
+data server. The visits of the graph job write them once the space is closed, and only then is the other person told.
+
 For members who write nothing, the graph job looks at their spaces on its first visit of each day. It looks at every space
 of these five types. One that unset does not use, that others can read, and that holds a record of the member's other than
 a fence is told of, and never changed: nobody can say whose it is.

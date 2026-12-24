@@ -659,8 +659,8 @@ export function createInbox(
   }
 
   /**
-   * Takes anyone the member blocked off their followers, friends and people chosen, ends their friendship, and bars them
-   * from the inbox: a block may have stopped before it got that far, or another app made it. Answers whether anything was repaired.
+   * Takes anyone the member blocked off their followers, friends and people chosen, bars them from the inbox, and ends
+   * their friendship: a block may have stopped before it got that far, or another app made it. Answers whether anything was repaired.
    */
   async function repairLists(me: Did): Promise<Outcome<boolean>> {
     const shut = await hidden(me);
@@ -676,6 +676,15 @@ export function createInbox(
       if (!removed.ok) return fail(removed.failure);
       moved = true;
     }
+    const barred = await members.barred(me);
+    if (!barred.ok) return fail(barred.failure);
+    const unbarred = [...shut.value.blocked].filter((did) => !barred.value.includes(did));
+    if (unbarred.length > 0) {
+      const bar = await members.bar(me, unbarred);
+      if (!bar.ok) return fail(bar.failure);
+      moved = true;
+    }
+    // After all that keeps them out: a private space that is open to others takes no record of it.
     const friends = await own.list(me, FRIEND);
     if (!friends.ok) return fail(friends.failure);
     for (const { rkey, value } of friends.value) {
@@ -684,12 +693,7 @@ export function createInbox(
       if (!over.ok) return over;
       moved = true;
     }
-    const barred = await members.barred(me);
-    if (!barred.ok) return fail(barred.failure);
-    const unbarred = [...shut.value.blocked].filter((did) => !barred.value.includes(did));
-    if (unbarred.length === 0) return { ok: true, value: moved };
-    const bar = await members.bar(me, unbarred);
-    return bar.ok ? { ok: true, value: true } : fail(bar.failure);
+    return { ok: true, value: moved };
   }
 
   /**

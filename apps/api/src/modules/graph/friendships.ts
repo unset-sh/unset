@@ -294,8 +294,9 @@ export function createFriendships({
         ...version(requestId),
         ...resting(...(await restsOn(me, did, current))),
       });
-      if (!ended.ok) return { local: fail(ended.failure), delivered: false };
+      // Whether or not it was taken: a private space that is open to others takes none.
       const dropped = await members.remove(me, "sh.unset.space.friends", [did]);
+      if (!ended.ok) return { local: fail(ended.failure), delivered: false };
       if (!dropped.ok) return { local: fail(dropped.failure), delivered: false };
     }
     // Ended since it was accepted: finishing that takes this out of the journal.
@@ -770,7 +771,8 @@ export function createFriendships({
   }
 
   /**
-   * Withdraws a request or ends a friendship the member ended: their own records first, which tells the other account.
+   * Withdraws a request or ends a friendship the member ended: `other` off the list, then their own records, which tells
+   * the other account. The list first, as a private space that is open to others takes no record (docs/protocol/spaces.md).
    * `other` still has it as accepted until they read that, so it stands (`settling`) until their records say the same
    * (`settleEnd`). One another app made since is not ended.
    */
@@ -780,6 +782,11 @@ export function createFriendships({
     // As in `finishUnfollow`: an acceptance on its way would otherwise land after this found none.
     const settled = await own.refuseLate(me);
     if (!settled.ok) return fail(settled.failure);
+    // A no to a request takes off only whom a yes let in (`finishNo`).
+    if (!declined || ended.record?.at !== "") {
+      const off = await members.remove(me, FRIENDS, [other]);
+      if (!off.ok) return fail(off.failure);
+    }
     const said = declined ? await finishNo(ended) : OK;
     if (!said.ok) return said;
     const held = await own.get(me, FRIEND, other);
@@ -822,6 +829,10 @@ export function createFriendships({
       ({ value }) => isYesTo(value, other) && !madeSince(field(value, "createdAt"), askedAt),
     );
     const ends = jobs.filter(({ value }) => field(value, "kind") === "friend-ended");
+    if (approvals.length > 0) {
+      const off = await members.remove(me, FRIENDS, [other]);
+      if (!off.ok) return fail(off.failure);
+    }
     const noted = await own.get(me, ANSWER, `friend:${other}`);
     if (!noted.ok) return fail(noted.failure);
     const last = field(noted.value?.value, "createdAt");
@@ -866,8 +877,6 @@ export function createFriendships({
     if (!job.ok) return job;
     const said = await settle(me, job.key, job.value);
     if (!said.ok) return said;
-    const off = await members.remove(me, FRIENDS, [other]);
-    if (!off.ok) return fail(off.failure);
     const over = await own.remove(me, DELIVERY, approval.rkey);
     return over.ok ? OK : fail(over.failure);
   }
@@ -1176,8 +1185,9 @@ export function createFriendships({
         ...peerOf(current),
         ...resting(...(await restsOn(me, from, current))),
       });
-      if (!ended.ok) return fail(ended.failure);
+      // As in `deliver`, whether or not it was taken.
       const dropped = await members.remove(me, "sh.unset.space.friends", [from]);
+      if (!ended.ok) return fail(ended.failure);
       return dropped.ok ? { ok: true, value: true } : fail(dropped.failure);
     }
     if (field(current, "state") === "ended" || (await endedMeanwhile(me, from, requestId, watching)))
