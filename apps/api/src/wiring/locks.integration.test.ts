@@ -1,6 +1,7 @@
 // Work that takes one lock while it holds another, through the pools and locks the API really builds: it must always
 // end, however many members do it at once. Fails, never skips, without Postgres.
 import { confirmedClaim } from "../modules/account/test-claim.ts";
+import { spaceAnswer } from "../libs/atproto/test-space-rules.ts";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { Secret } from "@unset-sh/server-kit";
@@ -253,11 +254,12 @@ test("a page save that finds its lock gone while it looks at the space writes no
   const { pdsCall } = createPdsCall({
     client: {
       restore: async () =>
-        sessionOver(async ({ pathname }, init) => {
+        sessionOver(async ({ pathname, searchParams }, init) => {
           if (init.method === "POST") {
             writes.push(pathname);
             return Response.json({ results: [] });
           }
+          if (pathname.endsWith("getSpace")) return spaceAnswer(searchParams.get("space"));
           if (pathname.endsWith("listSpaces"))
             return Response.json({ spaces: [{ space: `at:space/${did}/sh.unset.space.private/self` }] });
           if (loses) held = false;

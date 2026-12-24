@@ -13,7 +13,16 @@ import type { PluginSpaces, SpaceContents } from "../../../modules/plugins/contr
 import { PLUGIN_SPACE } from "../oauth/scopes.ts";
 import type { PdsCall } from "./repo-record.ts";
 import { isRefusal } from "./pds-errors.ts";
-import { allSpaces, ALREADY_THERE, applyWrites, context, createSpace, PERSONAL, spaceRecords } from "./space-client.ts";
+import {
+  allSpaces,
+  ALREADY_THERE,
+  applyWrites,
+  context,
+  createSpace,
+  PERSONAL,
+  spaceRecords,
+  underOurRules,
+} from "./space-client.ts";
 import { type Fence, type FenceWrite, passFence, readFence } from "./space-fence.ts";
 import { REFUSED_FENCE, spaceWrite } from "./space-repo.ts";
 
@@ -104,7 +113,12 @@ export function createPluginSpaces(pdsCall: PdsCall): PluginSpaces<Fence> {
       const result = await pdsCall(
         context(),
         did,
-        (_agent, client) => applyWrites(client, prefixOf(did) + skey, all.map(spaceWrite)),
+        async (_agent, client) => {
+          const space = prefixOf(did) + skey;
+          // Another app may have made or opened it. Deleting values and ending late writes leave no more to read there.
+          if (writes.some(({ op }) => op === "put")) await underOurRules(client, space, PLUGIN_SPACE);
+          return applyWrites(client, space, all.map(spaceWrite));
+        },
         { idempotent: false },
       );
       if (result.kind === "ok") return "made";

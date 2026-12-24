@@ -92,6 +92,21 @@ describe("lockedPackages", () => {
     });
   }
 
+  test("returns a package from another registry as non-registry, with the address it comes from", () => {
+    const other = `{ "packages": {
+      "svelte": ["svelte@5.0.0", "", {}, "sha512-x"],
+      "esrap": ["esrap@2.1.0", "https://packages.example.com/esrap-2.1.0.tgz", {}, "sha512-y"],
+    } }`;
+    expect(lockedPackages(other)).toEqual({
+      registry: [{ name: "svelte", version: "5.0.0" }],
+      nonRegistry: [{ name: "esrap", version: "2.1.0 from https://packages.example.com/esrap-2.1.0.tgz" }],
+    });
+  });
+
+  test("fails on a registry package whose entry does not say where it comes from", () => {
+    expect(() => lockedPackages(`{ "packages": { "svelte": ["svelte@5.0.0"] } }`)).toThrow("svelte");
+  });
+
   test("fails on a lockfile it cannot read", () => {
     expect(() => lockedPackages("{}")).toThrow();
     expect(() => lockedPackages('{ "packages": { "a": ["noversion"] } }')).toThrow();
@@ -173,7 +188,7 @@ describe("nonRegistryProblems", () => {
   });
 
   test("a workspace member is not reported", () => {
-    const text = `{ "packages": { "svelte": ["svelte@5.0.0"], "@unset-sh/api": ["@unset-sh/api@workspace:apps/api"] } }`;
+    const text = `{ "packages": { "svelte": ["svelte@5.0.0", "", {}, "sha512-x"], "@unset-sh/api": ["@unset-sh/api@workspace:apps/api"] } }`;
     expect(nonRegistryProblems(lockedPackages(text).nonRegistry, exceptions([]))).toEqual([]);
   });
 });

@@ -117,7 +117,7 @@
     "limit": "default",
     "writeLimit": "profile",
     "maxBody": 30065536,
-    "deadlineMs": 111000,
+    "deadlineMs": 121000,
     "session": "required"
   },
   "/(app)/me/link-previews": {

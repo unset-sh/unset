@@ -14,7 +14,7 @@ import { type Logger, warnOf } from "../../../shared/log/index.ts";
 import { viewMemo } from "../../../shared/one-view.ts";
 import { StoreError } from "../../../shared/store-error.ts";
 import { askingToWrite } from "../write-check.ts";
-import { className, opFailure, restoreOutcome, statusOf, wroteNothing } from "./pds-errors.ts";
+import { className, opFailure, restoreOutcome, SpaceRulesError, statusOf, wroteNothing } from "./pds-errors.ts";
 import { memberClient } from "./repo-client.ts";
 import type { PdsCall, PdsOperation } from "./repo-record.ts";
 
@@ -78,6 +78,11 @@ export type PdsCallDeps<S extends SessionFetch> = {
    * session here that an old request must not use. Without it, nobody asks.
    */
   readonly sameAccount?: (did: Did) => Promise<boolean>;
+  /**
+   * Tells the member that others could read their space of `spaceType`: `open` before unset tries to close it, `closed`
+   * once it has. Until the first is kept, nothing is changed or written.
+   */
+  readonly spaceOpen?: (did: Did, spaceType: string, state: "open" | "closed") => Promise<void>;
   /**
    * `session`, restored just now inside `attempt`, for the requests of one view that only read: they share the turn of
    * the lock the restore took (oauth/view-session.ts). Without it, each request takes its own.
@@ -278,6 +283,30 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
     });
   }
 
+  /** Has the space `found` put right, or throws it again: nothing may be written there. */
+  async function correctSpace(did: Did, found: SpaceRulesError): Promise<void> {
+    if (found.open) await deps.spaceOpen?.(did, found.spaceType, "open");
+    if (!(await found.correct())) {
+      deps.log.warn("pds.space_open");
+      throw found;
+    }
+    // It is closed, and they were told that it was open.
+    if (found.open) await deps.spaceOpen?.(did, found.spaceType, "closed").catch(warnOf(deps.log, "pds.space_untold"));
+  }
+
+  /** `op`, once more from its start when it met a space that had to be put right first. */
+  const withSpaceRules =
+    <T>(did: Did, op: PdsOperation<T>): PdsOperation<T> =>
+    async (agent, client) => {
+      try {
+        return await op(agent, client);
+      } catch (error: unknown) {
+        if (!(error instanceof SpaceRulesError)) throw error;
+        await correctSpace(did, error);
+        return op(agent, client);
+      }
+    };
+
   async function pdsCall<T>(
     given: PdsContext | null,
     did: Did,
@@ -326,7 +355,7 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       try {
         const agent = stoppable(xrpc, signal, opts.readsOnly === true);
         const client = memberClient(agent.sessionManager, did);
-        return { kind: "ok", value: await untilAbort(op(agent, client), signal) };
+        return { kind: "ok", value: await untilAbort(withSpaceRules(did, op)(agent, client), signal) };
       } catch (error: unknown) {
         // An earlier write of `op`, such as the space it made first, may have landed.
         if (leaseLost && !wrote) return notSent;

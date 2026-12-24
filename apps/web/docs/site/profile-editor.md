@@ -277,7 +277,9 @@ another client wrote to the PDS could name someone else's picture, and web keeps
 
 A picture with a crop draws only that window over its tile (`image-library/cropped-image.svelte`): an SVG whose
 viewBox is the window, since the CSP refuses a `style` attribute. A window that does not fit the file's pixel size
-(`crop.ts` `acceptedCrop`) is dropped once the file loads, and the whole picture covers the tile.
+(`crop.ts` `acceptedCrop`) is dropped once the file loads, and the whole picture covers the tile. `/images/` always
+answers the whole file to whoever may see the card, and the crop field tells the member so. An avatar is different: the
+browser cuts it before it is sent (`crop.ts` `cropFile`).
 
 When the route answers 404 or 503 the `<img>` is removed and the tile is the image again. `cards/picture-drawing.ts`
 notices the failure with an attachment rather than an `onerror` attribute: for an `onerror` on an `<img>`, Svelte's
@@ -370,18 +372,23 @@ Each refusal is a catalog code (`picture.*`), answered as plain text like the ga
 
 The route's work is in `receive.ts`, with its numbers in `limits.ts`:
 
-- **One at a time.** Web holds one upload per member and four in all, claimed before the body is read. The member's
-  second is refused at once with `picture.busy`, and anyone's past the four with `picture.crowded` ("Pictures are busy
-  right now"), so web holds at most four pictures (about 120 MB) at a time. A claim lasts as long as its body can be in
-  memory: until the API answers, or, for a body past its deadline, until it is cut off, a second after the answer. The
+- **One at a time.** Web holds one upload per member and four in all, taken before the body is read
+  (`upload-places.ts`). The member's second, from another tab too, is refused at once with `picture.busy`. So web holds
+  at most four pictures (about 120 MB) at a time. A place lasts as long as its body can be in memory: until the API
+  answers, or, for a body that is refused while it still arrives, until it is cut off, a second after the answer. The
   answer's `connection: close` alone does not end the read. The file is passed on as it came, not copied. A member who
   leaves ends the call to the API too, so its places are free again.
+- **When all four are taken.** The next member waits in line for up to 10 seconds, and none of their picture is read
+  meanwhile. For each one in line, the upload that arrives slowest gives up its place, if it has had 5 seconds and came
+  in at under 64 kB a second over the last 5. Its sender gets `picture.too_slow` and can try again. A picture that has
+  arrived whole keeps its place. With nobody in line, a slow connection has the full time below. Whoever gets no place in
+  10 seconds, or finds 40 in line, gets `picture.crowded` ("Pictures are busy right now").
 - **Two deadlines.** Receiving the picture may take 66 seconds: a 30 MB picture and its envelope over an uplink of at
   least 4 Mbit/s, with 5 seconds to spare. A slower connection gets `http.deadline` for a full-size picture and can
   send a smaller one. The API then has 40 seconds from when the body has arrived, for its conversion (30 seconds by
-  default) and the internal transfer. The route's own deadline is the sum plus 5 seconds, 111 seconds. Bun's
-  `node:http` (1.4) sets no inactivity timeout on the server, and its request timeout, 5 minutes, is longer than the
-  route's 111 seconds, so a quiet 40 seconds while the API converts does not cut the connection.
+  default) and the internal transfer. The route's own deadline is both, the 10 seconds in line and 5
+  more: 121 seconds. Bun's `node:http` (1.4) sets no inactivity timeout on the server, and its request timeout, 5
+  minutes, is longer than the route's 121 seconds, so a quiet 40 seconds while the API converts does not cut the connection.
 - **Why an endpoint, not a form action.** The cards sit inside the page's save form, where another form can't nest,
   and an action on the owner page would share its policy, raising Save's 24 KB body limit to 30 MB. The gate answers
   its own refusals as plain text, which SvelteKit's `deserialize` can't read either way.
@@ -400,9 +407,9 @@ them, so it is not sent, and closing its form takes it away. A new pictures card
 
 - A saved card whose content and surface both changed goes as one `content` entry, since the API takes one entry per
   card (`card_repeated`).
-- When any card moved, or the drafts stand in another order than the page as it was read, every other saved card goes
-  as a `place`, since the page keeps the order of the cards a save names. A saved card's layout goes only when it
-  changed; a new card's always does.
+- When any card moved, every other saved card goes as a `place`, since the page keeps the order of the cards a save
+  names. A page stored in another order than the board shows, as after a change of who sees a card, is no change: it
+  sends nothing. A saved card's layout goes only when it changed; a new card's always does.
 - Empty words are never sent. Emptying a card does not delete it: it keeps its stored words and is still restyled and
   placed.
 

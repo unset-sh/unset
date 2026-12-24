@@ -120,6 +120,20 @@ export const friendEndedBy = (ended: readonly Closing[], me: Did, other: string,
       ofAttempt(record, each.attempt),
   );
 
+/** Whether `record`, `me`'s friendship with `other`, holds: accepted, and ended by neither. */
+export const friendStands = (ended: readonly Closing[], me: Did, other: string, record: unknown): boolean =>
+  field(record, "state") === "accepted" && !friendEndedBy(ended, me, other, record);
+
+/**
+ * Whether the friendship `record` answers `request` too: it is of the same attempt, or from before the two became
+ * friends, as one of two that crossed is. One asked for since is by somebody whose own side no longer has the friendship.
+ */
+export const settledBy = (record: unknown, request: unknown): boolean => {
+  const [id, since] = [idOf(request), field(record, "createdAt")];
+  if (id !== undefined && ofAttempt(record, id)) return true;
+  return typeof since === "string" && !madeSince(field(request, "createdAt"), since);
+};
+
 /** Whether `me` blocked `other` and their records do not say so yet. */
 export const blockEnded = (ended: readonly Closing[], me: Did, other: string): boolean =>
   ended.some((each) => each.action === "block" && each.actor === me && each.other === other);

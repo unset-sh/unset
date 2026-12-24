@@ -45,7 +45,7 @@ export async function wireChatAccounts({ config, log, pool, chatLockPool, guard,
   // The homeserver's client API, signed in by the API's own server tickets (libs/chat-server). Deactivating an
   // account is signed with the separate erase key (kid `erase`, Synapse's chat_erase_public_key); without it,
   // deactivate is false and account deletion stops before anything else for a member with chat
-  // (domains/account/erasure.ts).
+  // (modules/account/erasure.ts).
   const eraseSigner = config.CHAT_ERASE_SIGNING_KEY
     ? createTicketSigner(await importSigningKey(config.CHAT_ERASE_SIGNING_KEY), ERASE_KID)
     : undefined;

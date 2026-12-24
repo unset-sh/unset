@@ -27,6 +27,7 @@ import {
   grantTried,
   oauthSessionExists,
 } from "../libs/postgres/oauth-stores.ts";
+import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
@@ -35,6 +36,7 @@ import { oauthRedirectUri, type BackendConfig } from "../config.ts";
 import { askerOf } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
+import { spaceNotices } from "./space-notices.ts";
 
 /** Token restoration, sealing, refresh locks, network policy and the one identity resolver. */
 export async function createAtprotoRuntime(
@@ -153,6 +155,7 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
       const asker = askerOf(did);
       return asker === undefined || (await userOf(did)) === asker.userId;
     },
+    spaceOpen: spaceNotices(userOf, createNotificationStore(pool)),
     log,
   });
   const pdsCall: typeof untimed = (ctx, did, op, opts) => timedStep("pds", () => untimed(ctx, did, op, opts));

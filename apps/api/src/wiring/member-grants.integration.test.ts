@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystem
 import type { Identity } from "../libs/atproto/identity.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
+import { SpaceRulesError } from "../libs/atproto/pds/pds-errors.ts";
 import { did, identity, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { PdsOperation } from "../libs/atproto/pds/repo-record.ts";
 import { context } from "../libs/atproto/pds/space-client.ts";
@@ -1256,4 +1257,21 @@ test("a renewal that lost the account's lock while it read the credentials spend
   expect(renewed).toBe(0);
   expect((await one.callPds()).kind).toBe("ok");
   expect([renewed, await browsers()]).toEqual([1, ["first"]]);
+});
+
+test("a member whose space others could read finds both notices in their list, and the call goes on", async () => {
+  await (await replica()).signIn("browser");
+  const pools = { pool: open[0] as Pool, lockPool: open[1] as Pool };
+  const userOf = (who: string) => sql(`SELECT "userId" FROM auth."session" WHERE did = '${who}'`);
+  const { pdsCall } = await memberGrants(pools, server, undefined, undefined, userOf);
+  let isOpen = true;
+  const correct = async () => !(isOpen = false);
+  const write: PdsOperation<string> = async () => {
+    if (isOpen) throw new SpaceRulesError({ spaceType: "sh.unset.space.friends", open: true, correct });
+    return "written";
+  };
+  expect(await pdsCall(null, did, write, { idempotent: false })).toEqual({ kind: "ok", value: "written" });
+  expect(await sql("SELECT reason, topic FROM app.notification WHERE reason LIKE 'space%' ORDER BY reason")).toBe(
+    "space_closed|what you share with friends\nspace_open|what you share with friends",
+  );
 });

@@ -49,7 +49,9 @@ someone is being put on a list which has not been checked since.
 - **A no after an unfinished yes is an ending too.** A request stays listed while an approval of it could not be finished.
   Declining it then, or while the member's server is away, is recorded like the end of a friendship, marked as a no, and
   finished the same way. It takes back what the approval wrote, wins over the graph job, and leaves what an earlier ending
-  waits for, and the member's own request, as they were.
+  waits for, and the member's own request, as they were. The other person's app is told of an end only when the approval
+  had reached the member's friend record, which comes before anything else tells them of it. Otherwise it is a no like any
+  other.
 - **A notice is given up after seven days.** When the other person's server has not answered for that long, unset stops
   telling them. The list is right by then, and the row still ends on what the records say.
 - **A block is more than one ending.** The block and the end of the member's own follow and friendship are recorded

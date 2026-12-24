@@ -15,6 +15,8 @@ workspace apps read it directly. These are the changes since v0.1.1, gathered fr
 - Projects: in a container narrower than two items (a phone), the projects stack and scroll down instead of sitting in a sideways row where only the first showed.
 - Links: a long label in a link row wraps instead of being cut off, and its icon and arrow no longer shrink away. In a list under 11rem wide (a card one column wide) the arrow is left out, so ordinary words fit whole.
 - Pictures: the carousel's arrows have the page's ground and a 3:1 edge, so they show on a picture of any colour, and the controls stay clear of a button on the card's bottom-end corner.
+- Card board: while editing, a code card's copy button and, on touch, a card's first row of link icons keep clear of the
+  actions button.
 - Pictures: a new picture's file name and size stand above the carousel's controls instead of under "Add picture", in place of the icon.
 - The generated avatar takes the circle through a frame marked `data-avatar`, which lays a photo over it.
 - The generated avatar's glyphs can no longer be selected, so they stay out of copied text.

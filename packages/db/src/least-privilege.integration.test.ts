@@ -16,7 +16,7 @@ beforeAll(async () => {
 });
 afterAll(() => postgres.stop());
 
-const ROLES = ["backend", "backend_auth", "door", "indexer", "plugin_operator"] as const;
+const ROLES = ["backend", "backend_auth", "door", "indexer", "plugin_operator", "deletion_reader"] as const;
 const LEDGER = "drizzle.__drizzle_migrations";
 const CHANGES = [
   ["creates a schema", "CREATE SCHEMA intruder"],

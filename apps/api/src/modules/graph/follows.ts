@@ -276,6 +276,9 @@ export function createFollows({
    * list with `other`'s grant, and `other` is told. Where that grant did not take the member off the list, it stands until
    * `other`'s own visit has. A follow another app made since is not ended: the member is not followed through unset
    * until they say which they want.
+   *
+   * A private space that is open to others takes no note of whom to tell. The follow goes all the same, and `other` is
+   * told once the note is there.
    */
   async function finishUnfollow(ended: Ended): Promise<Outcome<Finished>> {
     const { actor: me, other, askedAt, version, attempt } = ended;
@@ -292,7 +295,8 @@ export function createFollows({
     // Nothing to end when it was asked. Unread, or asked for before, an earlier try may have got this far and no further.
     const nothing = held.value === null && ended.record === null && attempt !== UNTOLD;
     const kept = nothing ? OK : await keepDelivery(me, other, "follow-ended", askedAt, version);
-    if (!kept.ok) return fail(kept.failure);
+    const withdraw = () =>
+      askElsewhere(() => foreign.remove(me, spaceOf(other, INBOX), FOLLOW_REQUEST, "self"), UNREACHED);
     if (held.value !== null) {
       // Not noted, a try cut off after the delete would find nothing to end, and the next one would tell nobody.
       if (ended.record === null) await endings.tellLater(ended);
@@ -303,17 +307,18 @@ export function createFollows({
       // Gone by itself, it needs no delete, which could only take away a newer one.
       if (still.value !== null) {
         if (!isSeen(still.value.value, seenOf(held.value.value))) return conflict();
+        // Without the note, the follow alone says whose inbox to clear, so it stays until nothing of it lies there.
+        const cleared = kept.ok ? OK : await withdraw();
+        if (!cleared.ok && !undeliverable(cleared.failure, askedAt)) return fail(cleared.failure);
         const removed = await own.remove(me, FOLLOW, other);
         if (!removed.ok) return fail(removed.failure);
       }
     }
-    const withdrawn = await askElsewhere(
-      () => foreign.remove(me, spaceOf(other, INBOX), FOLLOW_REQUEST, "self"),
-      UNREACHED,
-    );
+    const withdrawn = await withdraw();
     if (!withdrawn.ok && !undeliverable(withdrawn.failure, askedAt)) return fail(withdrawn.failure);
     if (nothing) return DONE;
     const dropped = await askElsewhere(() => members.remove(other, FOLLOWERS, [me]), UNREACHED);
+    if (!kept.ok) return fail(kept.failure);
     // Where it cannot be delivered, the list is left to say whether it is over.
     const told = await leave(me, other, "follow-ended", askedAt, version);
     if (!told.ok && !undeliverable(told.failure, askedAt)) return fail(told.failure);

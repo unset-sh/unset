@@ -4,7 +4,7 @@
 export type StoreFailure =
   /** The PDS could not be reached in time, or answered a server error. */
   | "pds_unreachable"
-  /** The member's grant is gone (revoked or refresh failed), and with it every session on it. */
+  /** The member's grant is gone (revoked or refresh failed). Their browsers stay signed in, and they reconnect. */
   | "session_ended"
   /** The grant does not cover the record's collection. */
   | "scope_missing"

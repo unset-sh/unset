@@ -1,5 +1,6 @@
 // Two members of the stand-in API and their private lists, and how a tab signs in and out as them.
 import type { Page } from "@playwright/test";
+import type { OwnedCard } from "../../src/lib/card-board/cards.ts";
 import { json, ORIGIN, problem } from "../../src/test/built-web.ts";
 import { LEGAL, SIGN_IN_HOST, startSite } from "./site.ts";
 
@@ -21,6 +22,8 @@ export async function startMembers() {
     grantEnded: false,
     setupDone: false,
     plugin: { html: "", served: 0, runs: 0 },
+    /** What each member's page holds; the page itself is public. */
+    cards: [] as OwnedCard[],
   };
   /** The session that asked to reconnect, by the nonce it did so with. */
   const reconnecting = new Map<string, string>();
@@ -63,6 +66,29 @@ export async function startMembers() {
         if (state.grantEnded) return problem(401, "session_ended");
         if (method !== "GET") saves.push({ by: member.handle, body: sent() });
         return json({ ...member, description: "", cid: CID });
+      }
+      if (path === "/me/page") return json({ visibility: "public" });
+      if (path === "/me/style") return json({ accent: "default", typography: "default" });
+      if (path === "/me/page/documents") {
+        if (method === "GET") return json({ cards: state.cards });
+        const { documents } = JSON.parse(body.toString("utf8")) as { documents: { rkey: string; cid: string }[] };
+        saves.push({ by: member.handle, body: documents });
+        const saved = documents.map(({ rkey, cid }, index) => ({ rkey, cid, index }));
+        return json({ saved, deleted: [], conflicts: [], refused: [] });
+      }
+      // As the API does it: the card gets a new version, and its entry on the page comes last.
+      const [, rkey] = /^\/me\/page\/cards\/([^/]+)\/visibility$/.exec(path) ?? [];
+      const card = state.cards.find((each) => each.rkey === rkey);
+      if (card !== undefined) {
+        const { visibility: _, ...rest } = card;
+        const level = (JSON.parse(body.toString("utf8")) as { visibility: OwnedCard["visibility"] | null }).visibility;
+        const moved = {
+          ...rest,
+          cid: `${CID.slice(0, -1)}${level === null ? "a" : "e"}`,
+          ...(level ? { visibility: level } : {}),
+        };
+        state.cards = [...state.cards.filter((each) => each !== card), moved];
+        return json({ rkey, cid: moved.cid, ...(level ? { visibility: level } : {}) });
       }
       // Known only once a test says so: until then a sign-in lands on the setup roadmap.
       if (path === "/me/confirmation-methods" && state.setupDone) {

@@ -1,6 +1,7 @@
 # Unset's own deployables on K3s (compose.yaml says what each one is). Images are named `unset/<name>` and the
 # environment pins each to a digest. Settings come from the environment's ConfigMaps, secrets from one Secret per
-# workload. The API image's probe answers on loopback only, so the kubelet runs it inside the container.
+# workload. The kubelet asks the API image's probe inside the container. PROBE_HOST opens it to other pods as well, and
+# the environment's network rules let in `attention` alone (docs/decisions/0036).
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -78,12 +79,12 @@ metadata:
   # (apps/api/docs/domains.md, Account erasure).
   # `schema` is the number of the last migration that an API from before it cannot run on: a deployment stops those before
   # it migrates, and goes back to none of them. The next migration like that puts its number here. 20261223175205 took a
-  # foreign key they sign browsers out by, and from 20261224013405 on a deletion that has begun says what it takes to go on,
+  # foreign key they sign browsers out by, and from 20261224082000 on a deletion that has begun says what it takes to go on,
   # which they do not read.
   # The last is where its plugins come from and whether an operator approves them; one from before approvals has none.
   annotations:
     unset.sh/member-locks: leases-wide-keys-page-look-inbox-choices-notice-events-plugin-leases-sign-in-leases-first-use-deletion-begun
-    unset.sh/schema: "20261224013405"
+    unset.sh/schema: "20261224082000"
     unset.sh/plugin-source: approved-with-store
 spec:
   replicas: 2
@@ -127,7 +128,7 @@ spec:
               { configMapRef: { name: postgres-client } },
               { configMapRef: { name: api } },
             ]
-          env: [{ name: UNSET_SERVICE, value: backend }]
+          env: [{ name: UNSET_SERVICE, value: backend }, { name: PROBE_HOST, value: 0.0.0.0 }]
           ports: [{ containerPort: 8080 }]
           readinessProbe:
             exec:
@@ -191,6 +192,7 @@ spec:
           envFrom: [{ configMapRef: { name: release } }, { configMapRef: { name: postgres-client } }]
           env:
             - { name: UNSET_SERVICE, value: indexer }
+            - { name: PROBE_HOST, value: 0.0.0.0 }
             - { name: LISTEN_PORT, value: "8080" }
             - { name: PG_USER, value: indexer }
             - { name: PG_PASSWORD_FILE, value: /run/secrets/pg_indexer_password }

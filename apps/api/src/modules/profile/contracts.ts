@@ -168,3 +168,10 @@ export type VisibleCardsPort = {
   /** Asked last, before anyone but the owner is answered with something of `page`; `reader` is that of what was seen. */
   narrowedSince(owner: Did, page: OwnerPage, reader: Did | undefined): Promise<"no" | "yes" | "unavailable">;
 };
+
+/**
+ * What came of holding the recorded level to the page. `now`: it is the page's. `older`: the repo was in an older state
+ * than one known here, and the level is for as few people as that one said. `kept`: so it was, and that state said more
+ * people, who were not let in. `unread`: the page or the authorizer could not answer.
+ */
+export type PageReconciled = "now" | "older" | "kept" | "unread";

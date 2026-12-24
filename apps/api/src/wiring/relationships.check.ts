@@ -3,7 +3,7 @@
 // It starts its own containers and removes them. It fails, not skips, without Docker and the Postgres PGHOST names.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
-import { context, deleteRecord } from "../libs/atproto/pds/space-client.ts";
+import { context, deleteRecord, PERSONAL } from "../libs/atproto/pds/space-client.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -11,6 +11,7 @@ import { WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
 import { spaceOf } from "../modules/graph/graph.ts";
 import { BLOCK, DELIVERY, FRIEND, FOLLOW, FRIEND_REQUEST, INBOX, NOTICE } from "../modules/graph/types.ts";
 import type { Did } from "../shared/identity/index.ts";
+import { PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
 import { removalApi } from "./test-removal-api.ts";
 import { keptLoopbackFetch } from "../libs/egress/test-loopback.ts";
 import { realPorts, startTwoPds } from "./test-real-pds.ts";
@@ -39,12 +40,12 @@ afterAll(async () => {
 type List = "followers" | "friends";
 
 /** `portable`: whether friendships are also kept in the records other apps read; `portably` changes it for the same two. */
-async function pair(portable = false) {
+async function pair(portable = false, send = keptLoopbackFetch) {
   const placed = [await servers.owner.newMember(), await servers.reader.newMember()] as const;
   const [ana, ben] = placed.map(({ did }) => did) as [Did, Did];
   const tokens = new Map<Did, string>();
   for (const did of [ana, ben]) tokens.set(did, await sessions.signIn(did));
-  const real = realPorts(placed, servers.directory, pool, keptLoopbackFetch);
+  const real = realPorts(placed, servers.directory, pool, send);
   const { pdsCall } = real;
   const ports = { ...real.ports, portable };
   for (const did of [ana, ben])
@@ -101,6 +102,19 @@ async function pair(portable = false) {
       });
       return { ana: await side(ana), ben: await side(ben) };
     },
+    /** Another app lets everyone read `me`'s private space, or closes it again. */
+    openSpace: async (me: Did, publicRead: boolean) => {
+      const { gate, bearer } = placed[me === ana ? 0 : 1];
+      const answer = await keptLoopbackFetch(`${gate}/xrpc/com.atproto.space.updateSpace`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: bearer },
+        body: JSON.stringify({
+          space: `at:space/${me}/${PRIVATE_SPACE}/self`,
+          policy: publicRead ? { $type: "com.atproto.memberspace.policy", publicRead } : PERSONAL,
+        }),
+      });
+      if (!answer.ok) throw new Error(await answer.text());
+    },
     left: async (from: Did, collection: string) => {
       const read = await ports.reader.list(other(from), spaceOf(other(from), INBOX), from, collection);
       if (!read.ok && read.reason !== "not_found") throw new Error(read.reason);
@@ -147,6 +161,51 @@ test("two requests that cross make one friendship, whoever answers, and nothing 
   await visits(p);
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
 }, 300_000);
+
+test.each([
+  ["the records of before", false],
+  ["the records other apps read", true],
+])(
+  "once friends, neither has the other's crossed request left, and a late no says so, in %s",
+  async (_form, on) => {
+    for (const asksFirst of ["ana", "ben"] as const) {
+      const p = await pair(on);
+      const [first, second] = asksFirst === "ana" ? [p.ana, p.ben] : [p.ben, p.ana];
+      await p.set(first, "friend");
+      await p.set(second, "friend");
+      expect((await p.answer(p.ana, true)).status).toBe(200);
+      // Ben's page was drawn before that.
+      expect(await p.answer(p.ben, false)).toMatchObject({ status: 409, body: { code: "already_friends" } });
+      await visits(p);
+      expect(await p.state()).toEqual({ ana: FRIENDS, ben: FRIENDS });
+      for (const each of [p.ana, p.ben]) expect(await p.inbox(each)).toMatchObject({ requests: [] });
+      await p.set(p.ben, "friend", false);
+      await visits(p);
+      expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
+      for (const each of [p.ana, p.ben]) expect(await p.inbox(each)).toMatchObject({ requests: [] });
+    }
+  },
+  300_000,
+);
+
+test.each([
+  ["the records of before", false],
+  ["the records other apps read", true],
+])(
+  "a yes and a no in the same moment leave both with the same, in %s",
+  async (_form, on) => {
+    const p = await pair(on);
+    await p.set(p.ana, "friend");
+    await p.set(p.ben, "friend");
+    const [, no] = await Promise.all([p.answer(p.ana, true), p.answer(p.ben, false, p.two)]);
+    await visits(p);
+    const now = await p.state();
+    expect(now).toEqual(now.ana.friends ? { ana: FRIENDS, ben: FRIENDS } : { ana: NONE, ben: NONE });
+    if (no.status !== 200) expect([no.status, now.ana.friends]).toEqual([409, true]);
+    for (const each of [p.ana, p.ben]) expect(await p.inbox(each)).toMatchObject({ requests: [] });
+  },
+  300_000,
+);
 
 test("of two crossed requests, one withdrawn before its acceptance was read leaves nothing of the other to accept", async () => {
   const p = await pair();
@@ -597,5 +656,71 @@ test("friends by the records before them are carried over on their own visits, a
   expect(await p.state()).toEqual({ ana: FRIENDS, ben: FRIENDS });
   expect(await graph.end(p.ben, p.ana, "friend")).toMatchObject({ ok: true });
   for (const did of [p.ana, p.ben, p.ana]) expect(await graph.reconcile(did)).toMatchObject({ ok: true });
+  expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
+}, 300_000);
+
+/** What unset's grant answers when it tries to close the private space (libs/atproto/space-access.check.ts). */
+const mayNotClose: typeof keptLoopbackFetch = (url, init) =>
+  (url instanceof Request ? url.url : url.toString()).endsWith("/com.atproto.space.updateSpace")
+    ? Promise.resolve(Response.json({ error: "ScopeMissingError", message: "Missing scope" }, { status: 403 }))
+    : keptLoopbackFetch(url, init);
+
+test.each<[string, (p: Pair) => Promise<{ body: unknown }>, object, boolean]>([
+  ["a block", (p) => p.set(p.ana, "block"), NONE, true],
+  ["the end of a friendship", (p) => p.set(p.ana, "friend", false), { friend: "none", friends: false }, false],
+  ["an unfollow", (p) => p.set(p.ana, "follow", false), { follow: "none" }, false],
+])(
+  "%s holds on the member's server while another app has their private space open, and is finished once it is closed",
+  async (what, end, after, bars) => {
+    const p = await pair(false, mayNotClose);
+    await befriend(p);
+    await p.set(p.ana, "follow");
+    await p.set(p.ben, "follow");
+    await visits(p);
+    const both = { follow: "accepted", friend: "accepted", followers: true, friends: true } as const;
+    expect(await p.state()).toEqual({ ana: both, ben: both });
+    await p.openSpace(p.ana, true);
+    expect((await end(p)).body).toMatchObject({ waiting: true });
+    const shut = async () => {
+      expect((await p.state()).ana).toEqual({ ...both, ...after });
+      expect(await p.ports.members.barred(p.ana)).toEqual({ ok: true, value: bars ? [p.ben] : [] });
+      // The follow is gone from the member's own records, and they are off the other's list.
+      if (what !== "the end of a friendship") {
+        expect(await p.ports.own.get(p.ana, FOLLOW, p.ben)).toEqual({ ok: true, value: null });
+        expect((await p.state()).ben.followers).toBe(false);
+      }
+    };
+    await shut();
+    for (const did of [p.ana, p.ben, p.ana]) await p.one.graph.reconcile(did);
+    await shut();
+    expect(await p.ports.own.get(p.ana, BLOCK, p.ben)).toEqual({ ok: true, value: null });
+    await p.openSpace(p.ana, false);
+    await visits(p);
+    await shut();
+    expect((await p.ports.ended.between(p.ana, p.ben)).length).toBe(0);
+    if (bars)
+      expect(await p.ports.own.get(p.ana, BLOCK, p.ben)).toMatchObject({ value: { value: { subject: p.ben } } });
+  },
+  300_000,
+);
+
+test("a no takes back a yes that was under way while the member's private space is open", async () => {
+  const p = await pair(false, mayNotClose);
+  await p.set(p.ben, "friend");
+  const telling = servers.owner.gate.holdNext((_method, body) => body.includes(NOTICE));
+  const yes = p.answer(p.ana, true);
+  await telling.reached;
+  servers.owner.gate.cut(true);
+  telling.release();
+  await yes;
+  servers.owner.gate.cut(false);
+  expect((await p.state()).ana).toEqual(FRIENDS);
+  await p.openSpace(p.ana, true);
+  expect((await p.answer(p.ana, false)).body).toMatchObject({ waiting: true });
+  expect((await p.state()).ana).toEqual(NONE);
+  await p.one.graph.reconcile(p.ana);
+  expect((await p.state()).ana).toEqual(NONE);
+  await p.openSpace(p.ana, false);
+  await visits(p);
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
 }, 300_000);

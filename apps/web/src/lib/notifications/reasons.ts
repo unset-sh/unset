@@ -137,6 +137,40 @@ export const REASON_SCREENS = {
     icon: "warning",
     href: "/(app)/settings/account",
   },
+  // A space of the member's that another app opened. The topic is what is in it.
+  space_open: {
+    title: "Others can read something you didn't make public",
+    topicTitle: "Others can read {topic}",
+    hint: "Another app changed who can read it. Treat it as public.",
+    body: "Another app you gave access to your account changed who can read something you keep there. Treat what is in it as public. unset saves nothing new there while others can read it, but you can still delete. Where unset can close it, it does, and you get a second notice. If none comes, only an app allowed to change this can close it, such as the one that opened it, or the service that hosts your account. Once it's closed, take that app's access away there.",
+    topicBody:
+      "Another app you gave access to your account changed who can read {topic}. Treat what is in it as public. unset saves nothing new there while others can read it, but you can still delete. Where unset can close it, it does, and you get a second notice. If none comes, only an app allowed to change this can close it, such as the one that opened it, or the service that hosts your account. Once it's closed, take that app's access away there.",
+    action: "Open Security",
+    icon: "warning",
+    href: "/(app)/settings/security",
+  },
+  space_closed: {
+    title: "Something others could read is closed again",
+    topicTitle: "Closed again: {topic}",
+    hint: "Others may have read what was in it before.",
+    body: "unset closed something another app had opened to others. Someone may have read or copied what was in it before. If you don't know the app that did it, take its access away where your account is hosted.",
+    topicBody:
+      "unset closed {topic}, which another app had opened to others. Someone may have read or copied what was in it before. If you don't know the app that did it, take its access away where your account is hosted.",
+    action: "Open Security",
+    icon: "warning",
+    href: "/(app)/settings/security",
+  },
+  space_limited: {
+    title: "Another app limits something you share",
+    topicTitle: "Another app limits {topic}",
+    hint: "It may not reach the people it's for.",
+    body: "Another app you gave access to your account limits who can use something you share. unset left that as it is, so it may not reach the people it's for. To lift the limit, use that app, or ask the service that hosts your account.",
+    topicBody:
+      "Another app you gave access to your account limits {topic}. unset left that as it is, so it may not reach the people it's for. To lift the limit, use that app, or ask the service that hosts your account.",
+    action: "Open Security",
+    icon: "warning",
+    href: "/(app)/settings/security",
+  },
   // The topic is what changed (the API's libs/auth/factor-notices.ts `FactorChange`).
   security_changed: {
     title: "A way to confirm it's you was changed",

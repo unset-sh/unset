@@ -548,7 +548,7 @@ sequenceDiagram
   Note over A: The request answers "try again", and the new session stays
 ```
 
-When nobody signed in meanwhile, the same delete removes the set and every session on it, and the member signs in again.
+When nobody signed in meanwhile, the same delete removes the set. The member's browsers stay signed in, and they reconnect.
 
 A version alone does not tell whose set it is. A restored session signs every request with the DPoP key it was restored
 with, while the library reads the stored token set anew for each one. Each sign-in makes a key of its own, and the PDS
@@ -1117,7 +1117,7 @@ Two more parts are off by default.
 - It writes as role `indexer` over a pool of its own, so the login that answers requests still cannot change the index.
   Each copy of the API uses two of that role's sixteen connections, and a third to read.
 - Where it reads, the health answer gains what the indexer process has in its own: `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
-  answered it, `indexFailing`, how many events could not be stored, and `indexWaiting`, how many Tap still holds. None makes the API unready: it serves what the
+  answered it, `indexFailing`, how many events could not be stored, `indexWaiting`, how many Tap still holds, and `indexBehindS`, for how many seconds those have not become fewer (`wiring/index-backlog.ts`). None makes the API unready: it serves what the
   index has.
 - A job, `index-compare`, compares the index with members' PDSes (`wiring/index-comparison.ts`), as Tap never reports
   some deletes and cannot know what it lost while it was away. Everyone is compared at start and daily at
@@ -1177,8 +1177,9 @@ Two more parts are off by default.
   limit. An account too large to list costs up to 200 requests for lists at each try, before the 25.
 - **The pass over everyone** has no pace but one account of a server at a time, so a server where many members are may refuse
   some of it for asking too often. Those are compared the next day.
-- **A page read from the PDS** says no revision. Whoever opens a page whose PDS answers from an old copy, and the page job,
-  take the level that copy has. What is above holds for the index alone.
+- **A page read from the PDS** says no revision. For a page the index does not have at all, whoever opens it takes the level
+  the PDS has, also from an old copy. The page job asks for the repo's revision first
+  ([permissions](domains.md)), and one that waits to be confirmed is read only from a PDS that is not behind.
 
 ## Chat media bucket (`libs/media-bucket`)
 

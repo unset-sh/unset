@@ -10,7 +10,7 @@ const COUNTS_WITHIN_MS = 1_000;
 export const CERT_WARN_DAYS = 21;
 
 /**
- * The answer to the image's HEALTHCHECK, for a plain HTTP listener each app opens on 127.0.0.1 only: under mutual TLS
+ * The answer to the image's HEALTHCHECK, for a plain HTTP listener each app opens on 127.0.0.1, unless PROBE_HOST opens it (docs/decisions/0036): under mutual TLS
  * a probe inside the container has no client certificate, and must not be given one. GET /health says whether the process
  * can serve now, and GET /health/live only that it runs: it asks nothing else, since a restart brings back no Postgres,
  * so it is what decides on a restart. A `ready` that throws counts as down. `counts` are shown for whoever watches: they never change the status, and are left
@@ -44,10 +44,10 @@ export function probeAnswer(
 
 export type ProbeAnswer = { readonly status: number; readonly body: Readonly<Record<string, unknown>> };
 
-/** What this container's own probe says on GET /health, or `undefined` when it does not answer. It asks loopback only. */
-export async function askProbe(port: number): Promise<ProbeAnswer | undefined> {
+/** What a probe says on GET /health, this container's own unless `host` names another, or `undefined` for no answer. */
+export async function askProbe(port: number, host = "127.0.0.1"): Promise<ProbeAnswer | undefined> {
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(5_000) });
+    const response = await fetch(`http://${host}:${port}/health`, { signal: AbortSignal.timeout(5_000) });
     return { status: response.status, body: (await response.json()) as Record<string, unknown> };
   } catch {
     // The caller tells of it as "no answer".
