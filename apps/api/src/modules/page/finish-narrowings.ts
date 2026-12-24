@@ -134,7 +134,8 @@ export async function confirmPage(
  * revision read here stays hidden from then on, whatever version it is; a later one is new. A card or page that is
  * public again by now is the member's to answer. Gone is only what the repo says it does not have, asked for by its own
  * key; what cannot be told yet waits for its next turn. Nothing ends while an earlier commit to the repo may still land
- * (repo-head.ts), which is ended here also when no change waits; false when it could not be.
+ * (repo-head.ts), which is ended here also when no change waits. False when that could not be done, or something could
+ * not be looked at: its row stays, and the database wakes the job for it.
  */
 async function settle({ moves, pages }: Pick<PageFinish, "moves" | "pages">, did: Did): Promise<boolean> {
   const { narrowings, stores } = moves;
@@ -143,17 +144,24 @@ async function settle({ moves, pages }: Pick<PageFinish, "moves" | "pages">, did
   if (waiting.length === 0) return true;
   // Before the records: one written after it is then either seen here or later than it.
   const head = await stores.public.latestCommit(did);
-  if (!head.ok || head.rev === undefined) return true;
+  if (!head.ok || head.rev === undefined) return false;
+  let all = true;
   for (const each of waiting) {
     const whole = each.card === WHOLE_PAGE;
     let again: boolean;
     if (whole) {
       const page = await pages.get(did);
-      if (!page.ok) continue;
+      if (!page.ok) {
+        all = false;
+        continue;
+      }
       again = page.stored !== null && narrows(page.stored, each.level);
     } else {
       const card = await stores.public.loadCard(did, each.card);
-      if (!card.ok && card.failure !== "not_found") continue;
+      if (!card.ok && card.failure !== "not_found") {
+        all = false;
+        continue;
+      }
       again = card.ok;
     }
     // Deleted, and there again since: what is asked of the member is who sees it.
@@ -165,5 +173,5 @@ async function settle({ moves, pages }: Pick<PageFinish, "moves" | "pages">, did
       await narrowings.update(did, each, { state: "finished", rev, sourceCid: null });
     }
   }
-  return true;
+  return all;
 }

@@ -167,7 +167,7 @@ export async function startTestPds() {
   const pds = real === undefined ? memoryPds() : await realPds(real);
   let hold: Hold | undefined;
   let down = false;
-  const refusals = new Map<string, () => Response>();
+  const refusals = new Map<string, { readonly of: string; readonly answer: () => Response }>();
   const calls: string[] = [];
   const batches: { readonly type: string; readonly status: number }[] = [];
   const gate = Bun.serve({
@@ -189,7 +189,7 @@ export async function startTestPds() {
       const method = url.pathname.slice("/xrpc/".length);
       calls.push(method);
       const refusal = refusals.get(method);
-      if (refusal !== undefined) return refusal();
+      if (refusal !== undefined && url.search.includes(refusal.of)) return refusal.answer();
       const isBatch = method.endsWith(".applyWrites");
       const type = /sh\.unset\.space\.\w+/.exec(isBatch ? (body ?? "") : "")?.[0] ?? "repo";
       const here = hold?.what === (isBatch ? type : method) ? hold : undefined;
@@ -218,8 +218,9 @@ export async function startTestPds() {
     },
     /** Every method that was called, in order. */
     calls,
-    /** Refuses each call of `method` with this error before it reaches the PDS, until `allow`. */
-    refuse: (method: string, error: string, status = 400) => void refusals.set(method, () => refused(error, status)),
+    /** Refuses each call of `method` whose query has `of` with this error before it reaches the PDS, until `allow`. */
+    refuse: (method: string, error: string, status = 400, of = "") =>
+      void refusals.set(method, { of, answer: () => refused(error, status) }),
     allow: (method: string) => void refusals.delete(method),
     /**
      * Holds the next batch to a space, or the next call of a method, that `what` names: before it reaches the PDS, or

@@ -1053,6 +1053,37 @@ test.each(["in", "out"])(
   60_000,
 );
 
+test.each([
+  ["the repo's revision", "gone", "com.atproto.sync.getLatestCommit", ""],
+  ["the card", "gone", "com.atproto.repo.getRecord", CARD_COLLECTION],
+  ["the page", WHOLE_PAGE, "com.atproto.repo.getRecord", PAGE_COLLECTION],
+])(
+  "a change is not called done while %s could not be looked at",
+  async (what, card, method, of) => {
+    const alice = await member();
+    const { did } = alice;
+    await alice.nowSays("only-me");
+    const { levelTurns, narrowings, finishPage } = pageCardsOn(pool, callsTo(pds.url, members, log));
+    const pass = () => levelTurns.run(did, () => finishPage(did));
+    expect(await pass()).toBe("done");
+    await levelTurns.run(did, async () => {
+      const ask = { card, level: "only-me", ownLevel: "only-me", withPage: false, sourceCid: null } as const;
+      await narrowings.update(did, await narrowings.begin(did, ask), { state: "settling" });
+    });
+    const state = async () => (await narrowings.of(did)).find((each) => each.card === card)?.state;
+    // The page is there for all that comes before the look, which begins with the revision.
+    const look = pds.holdNext("after", "com.atproto.sync.getLatestCommit", what === "the repo's revision");
+    const looking = pass();
+    await look.reached;
+    if (of !== "") pds.refuse(method, "InternalServerError", 503, of);
+    look.release();
+    expect([await looking, await state()]).toEqual(["cards", "settling"]);
+    pds.allow(method);
+    expect([await pass(), await state()]).toEqual(["done", "finished"]);
+  },
+  60_000,
+);
+
 test("batches of an earlier turn to the repo and the space, at a PDS that was put back, change nothing in the end", async () => {
   const alice = await member();
   const { did } = alice;
