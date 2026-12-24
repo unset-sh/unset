@@ -98,7 +98,8 @@ export function createDocument(
   return { ok: true, record };
 }
 
-function objectOf(value: unknown): Record<string, unknown> | undefined {
+/** `value` when it is an object that is not a list. */
+export function objectOf(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;

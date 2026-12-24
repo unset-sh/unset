@@ -6,6 +6,7 @@ import type { ImageUse } from "../records/document.ts";
 import { type CardBody, ownerCardBody, selfLabels, type UnknownCard, webAddress } from "../records/card-kinds.ts";
 import { withoutInvisibleDeep } from "../records/member-text.ts";
 import { CARD_COLLECTION, parsedCard } from "./public-page.ts";
+import { objectOf } from "./save-document.ts";
 
 const card = sh.unset.card;
 const links = sh.unset.card.links;
@@ -397,10 +398,4 @@ function lexiconRefusal(record: Readonly<Record<string, unknown>>): ContentRefus
   if (issue.code !== "too_big") return refusal("content_invalid", field);
   if (Array.isArray(issue.input)) return refusal("list_too_long", field);
   return refusal(typeof issue.input === "string" ? "text_too_long" : "content_invalid", field);
-}
-
-function objectOf(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
 }
