@@ -367,10 +367,10 @@ describe("a member's display name alone", () => {
     };
     const pds: string[] = [];
     const made = createPublicProfiles({
-      fetch: (async (input: unknown) => {
+      fetch: async (input: unknown) => {
         pds.push(String(input));
         return Response.json({ error: "RecordNotFound" }, { status: 400 });
-      }),
+      },
       identity: {
         resolve: () => Promise.reject(new Error("not asked for")),
         pdsOf: async () => new URL("https://pds.test"),
