@@ -8,10 +8,8 @@
 // for as long as their PDS honours it. `endIfLast` counts again under the account's lock, so a sign-in meanwhile keeps it.
 import { and, eq, gt, lte, ne, or, sql } from "drizzle-orm";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
-import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import type { AuthDatabase } from "./database.ts";
-import { createGrantChecks, type LiveGrants } from "./grant-checks.ts";
 import { KEPT_S } from "./sign-in-attempts.ts";
 import { session } from "@unset-sh/db/auth-schema";
 
@@ -29,15 +27,17 @@ const WAITING_PER_RUN = 10;
 /** Longer than a sign-in takes from storing its grant to making its session. */
 const NO_SESSION_AFTER_S = 60 * 60;
 
-export function createSessionSweep(
-  database: AuthDatabase,
-  grant: Pick<Grant, "endIfLast">,
-  grants: LiveGrants,
-  log: Logger,
-) {
+/** The stored grants, as the sweep looks for those to end. */
+export type LiveGrants = {
+  /** The accounts whose grant was last stored more than `ageS` seconds ago, with a session or without, longest untried first. */
+  readonly olderThan: (ageS: number) => Promise<readonly string[]>;
+  /** Notes a try on `did`'s grant, which puts it behind the others. */
+  readonly tried: (did: Did) => Promise<void>;
+};
+
+export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "endIfLast">, grants: LiveGrants) {
   const { db } = database;
   const live = sql`now()`;
-  const checkGrants = createGrantChecks(grants, log);
   const signedIn = async (): Promise<ReadonlySet<string>> => {
     const rows = await db.selectDistinct({ did: session.did }).from(session).where(gt(session.expiresAt, live));
     return new Set(rows.map((row) => row.did));
@@ -84,13 +84,7 @@ export function createSessionSweep(
         failed.push(error); // still stored, so a later run finds it again
       }
     }
-    let refused = 0;
-    if (!signal.aborted) {
-      const liveDids = await db.selectDistinct({ did: session.did }).from(session).where(gt(session.expiresAt, live));
-      const members = liveDids.map((row) => parseDid(row.did)).filter((did): did is Did => did !== null);
-      refused = await checkGrants(members, signal);
-    }
     if (failed.length > 0) throw new AggregateError(failed, `${failed.length} grants not ended`);
-    return ended + refused + deleted.length + cleared.length;
+    return ended + deleted.length + cleared.length;
   };
 }

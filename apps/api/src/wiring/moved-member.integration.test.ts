@@ -58,12 +58,13 @@ beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
   signedIn = await startTestMembers(postgres, database, "http://127.0.0.1:8080");
-  network = await httpsServer(tls, async (req, res) => {
+  network = await httpsServer(tls, (req, res) => {
     const asked = `https://${req.headers.host}${req.url}`;
     if (oldIsPublic && asked.startsWith(`${PDS}/xrpc/`)) {
-      const answer = await loopbackFetch(`${old.url}${req.url}`);
-      res.writeHead(answer.status, { "content-type": "application/json" });
-      res.end(await answer.text());
+      void loopbackFetch(`${old.url}${req.url}`).then(async (answer) => {
+        res.writeHead(answer.status, { "content-type": "application/json" });
+        res.end(await answer.text());
+      });
       return;
     }
     const found = atNewPds !== undefined && asked.startsWith(`${NEW_PDS}/xrpc/com.atproto.repo.getRecord?`);

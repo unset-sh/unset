@@ -23,7 +23,6 @@ import { createMembers } from "../libs/postgres/members.ts";
 import {
   createOAuthSessionStore,
   createOAuthStateStore,
-  grantsNotRefreshedSince,
   grantsOlderThan,
   grantTried,
   oauthSessionExists,
@@ -141,7 +140,7 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
   });
   // Every call to a member's PDS restores their OAuth session here (pds-call.ts). A grant found dead is deleted,
   // through the sign-in lock so a newer sign-in's stays; the member's browsers stay signed in and reconnect.
-  const { pdsCall: untimed, checkGrant } = createPdsCall({
+  const { pdsCall: untimed } = createPdsCall({
     client,
     attempt: (use, session) => signInLock.attempt(use, session === undefined ? undefined : keyOfSession(session)),
     forReads: (did, session) =>
@@ -190,11 +189,8 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     oauthClientMetadata,
     pdsCall,
     liveGrants: {
-      notRefreshedSince: (dids: readonly string[], olderThanS: number, limit: number) =>
-        grantsNotRefreshedSince(pool, dids, olderThanS, limit),
       olderThan: (ageS: number) => grantsOlderThan(pool, ageS),
       tried: (did: string) => grantTried(pool, did),
-      check: checkGrant,
     },
   };
 }

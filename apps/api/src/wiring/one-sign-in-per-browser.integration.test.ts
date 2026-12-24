@@ -91,7 +91,7 @@ async function replica(deleting: () => Promise<void> = () => Promise.resolve()) 
       return (await sessions.current(headers))?.did ?? null;
     },
     /** The hourly pass over sessions and grants (housekeeping.ts). */
-    sweep: createSessionSweep(auth, grantOver(grants), grants.liveGrants, silent),
+    sweep: createSessionSweep(auth, grantOver(grants), grants.liveGrants),
     endAs: async (token: string) => sessions.signOut(bearer(token)),
     /** As web signs a browser out: its open sign-ins end, then its session. */
     async signsOut(token: string, browser: string) {
@@ -99,6 +99,14 @@ async function replica(deleting: () => Promise<void> = () => Promise.resolve()) 
       const headers = bearer(token);
       headers.set("browser-nonce", browser);
       await sessions.signOut(headers);
+    },
+    /** Six days pass in which nothing uses the grant of `account`: its access token has run out long ago. */
+    async unusedForDays(account: Did) {
+      const saved = await grants.sessionStore.get(account);
+      if (saved === undefined) throw new Error("no grant is stored");
+      const tokenSet = { ...saved.tokenSet, expires_at: new Date(Date.now() - 5 * 24 * 60 * 60_000).toISOString() };
+      await grants.sessionStore.set(account, { ...saved, tokenSet });
+      await sql(`UPDATE app.oauth_session SET updated_at = now() - interval '6 days' WHERE did = '${account}'`);
     },
     /** How a call for `account` to its server ends. */
     works: async (account: Did) =>
@@ -556,16 +564,52 @@ describe("what a start leaves alone", () => {
 });
 
 describe("reconnecting", () => {
-  /** A browser signed in as Ann, whose grant is gone, and another one that stays. */
-  async function disconnected(api: Awaited<ReturnType<typeof replica>>) {
+  /** Two browsers signed in as Ann. */
+  async function connected(api: Awaited<ReturnType<typeof replica>>) {
     const laptop = token(await api.finish(await api.start(ann), ann));
     const phone = token(
       await api.finish(await api.start(ann, undefined, OTHER_BROWSER), ann, undefined, OTHER_BROWSER),
     );
     expect([await api.whoIs(laptop), await api.whoIs(phone, OTHER_BROWSER)]).toEqual([ann, ann]);
-    await sql("DELETE FROM app.oauth_session");
     return { laptop, phone };
   }
+  /** The same, when her grant is gone. */
+  async function disconnected(api: Awaited<ReturnType<typeof replica>>) {
+    const browsers = await connected(api);
+    await sql("DELETE FROM app.oauth_session");
+    return browsers;
+  }
+
+  test("the hourly pass asks no server about a grant in use, however old, and leaves it", async () => {
+    const api = await replica();
+    await connected(api);
+    await api.unusedForDays(ann);
+    const asked: string[] = [];
+    const { answer } = server;
+    server.answer = (request) => {
+      asked.push(request.url);
+      return answer(request);
+    };
+    expect(await api.sweep()).toBe(0);
+    expect(asked).toEqual([]);
+    expect(await sql("SELECT count(*) FROM app.oauth_session")).toBe("1");
+    expect(await api.works(ann)).toBe("ok");
+  });
+
+  test("a grant its server revoked ends at its next use, both browsers stay signed in, and one reconnects", async () => {
+    const api = await replica();
+    const { laptop, phone } = await connected(api);
+    server.refused.add("2");
+    server.refuseRefresh = true;
+    expect(await api.works(ann)).toBe("auth_dead");
+    expect(await sql("SELECT count(*) FROM app.oauth_session")).toBe("0");
+    const browsers = async () => [await api.whoIs(laptop), await api.whoIs(phone, OTHER_BROWSER)];
+    expect(await browsers()).toEqual([ann, ann]);
+    server.refuseRefresh = false;
+    expect(await api.finish(await api.reconnect(laptop), ann, laptop)).toBe(laptop);
+    expect(await api.works(ann)).toBe("ok");
+    expect(await browsers()).toEqual([ann, ann]);
+  });
 
   test("a session ended by another browser while the reconnect finishes gets no new grant", async () => {
     let asked = () => Promise.resolve();

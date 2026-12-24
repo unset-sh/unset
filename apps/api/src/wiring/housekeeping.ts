@@ -152,7 +152,7 @@ export function wireHousekeeping(
       }),
     );
   // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
-  const sessionSweep = createSessionSweep(authDatabase, grant, liveGrants, log);
+  const sessionSweep = createSessionSweep(authDatabase, grant, liveGrants);
   cleanups.push(
     startCleanup({
       // The chat devices of ended sessions are part of what a session leaves behind: the sweep sends the queued ones,
