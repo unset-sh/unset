@@ -206,9 +206,9 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
       };
       // A deletion on record may have no space left, and can be finished only from this list: those come first. Then
       // those a plugin can have, so spaces of any other name never crowd one out.
-      const all = [...new Set([...deleting, ...keys])];
-      const rank = (key: string) => (deleting.has(key) ? 0 : pluginOf(key) === null ? 2 : 1);
-      const wanted = all.sort((a, b) => rank(a) - rank(b)).slice(0, MAX_KEPT_SPACES);
+      const ours = keys.filter((key) => pluginOf(key) !== null);
+      const all = [...new Set([...deleting, ...ours, ...keys])];
+      const wanted = all.slice(0, MAX_KEPT_SPACES);
       const found: KeptValues[] = [];
       let bytes = 0;
       for (let from = 0; from < wanted.length && bytes <= MAX_KEPT_BYTES; from += READS_AT_ONCE) {

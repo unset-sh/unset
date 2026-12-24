@@ -153,7 +153,7 @@ describe("what is kept", () => {
   describe("on a data server that lists more spaces than plugins could have", () => {
     const [odd, ours] = [(n: number) => `Odd ${n}`, (n: number) => `p${n}:did:web:example.com`];
     const listed = (keys: readonly string[], value: object = { n: 1 }) => {
-      const { spaces, kept } = setup();
+      const { spaces, deletions, kept } = setup();
       const reading = { now: 0, most: 0, all: [] as string[] };
       Object.assign(spaces, {
         keys: () => Promise.resolve(keys),
@@ -165,7 +165,7 @@ describe("what is kept", () => {
           return { fence: 1, values: new Map([["k.a", value]]) };
         },
       });
-      return { kept, reading };
+      return { kept, reading, deletions };
     };
     const many = (name: (n: number) => string, count: number) => Array.from({ length: count }, (_, n) => name(n));
 
@@ -178,6 +178,15 @@ describe("what is kept", () => {
       expect(reading.most).toBeLessThanOrEqual(4);
       // Those of plugins are never the ones left out for others.
       expect(found.kept.slice(0, 10).map(({ key }) => key)).toEqual(many(ours, 10));
+    });
+
+    test("unfinished deletions come first, then those of plugins, then the others, each once and in their order", async () => {
+      const { kept, deletions } = listed([odd(1), ours(1), odd(2), ours(2), ours(3), ours(1)]);
+      await deletions.begin(asUser(ME), odd(2));
+      await deletions.begin(asUser(ME), ours(3));
+      const found = await kept(ME);
+      expect(found.kept.map(({ key }) => key)).toEqual([odd(2), ours(3), ours(1), ours(2), odd(1)]);
+      expect(found.more).toBe(false);
     });
 
     test("exactly the most are all of them", async () => {
