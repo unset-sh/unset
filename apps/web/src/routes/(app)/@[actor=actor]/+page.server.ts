@@ -114,7 +114,13 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
       bookmarks !== null &&
       (bookmarks.opened === null || !shown.includes(bookmarks.opened)),
     relations: relations?.ok
-      ? { follow: relations.follow, friend: relations.friend, blocked: relations.blocked, muted: relations.muted }
+      ? {
+          follow: relations.follow,
+          friend: relations.friend,
+          friendship: relations.friendship,
+          blocked: relations.blocked,
+          muted: relations.muted,
+        }
       : null,
     /** The viewer's side could not be read, so neither can whether they blocked this member. */
     relationsUnread,
@@ -142,6 +148,10 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
   const did = form.get("did");
   if (typeof did !== "string" || !did.startsWith("did:")) return fail(400, { error: messageOf("http.bad_request") });
   const ask = form.get("ask") === "1";
+  // Which friendship the page showed: an old page ends no newer one. The oldest records have no name to send.
+  const friendship = form.get("friendship") ?? undefined;
+  if (friendship !== undefined && (typeof friendship !== "string" || friendship === "" || friendship.length > 128))
+    return fail(400, { error: messageOf("http.bad_request") });
   if (kind === "friend" && ask) {
     const counted = await services().limiter.consume("friendAsk", { did: `${member.did} ${did}` });
     // Hours, not the moment that other limits last.
@@ -151,7 +161,7 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
         kind,
       });
   }
-  const done = await services().accounts.relate(member.token, did, kind, ask, locals.deadline);
+  const done = await services().accounts.relate(member.token, did, kind, ask, locals.deadline, friendship);
   if (!done.ok) {
     const code = refusalCode(done, cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code), kind });

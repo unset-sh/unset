@@ -59,7 +59,12 @@ export type Access = {
   readonly sides: Outcome<Readonly<Record<Kind, State>>>;
 };
 /** All one member keeps about another. */
-export type Relationship = Readonly<Record<Kind, State>> & { readonly blocked: boolean; readonly muted: boolean };
+export type Relationship = Readonly<Record<Kind, State>> & {
+  /** Names the friendship, or the request that waits, so that ending it ends no other. The oldest records have no name. */
+  readonly friendship?: string;
+  readonly blocked: boolean;
+  readonly muted: boolean;
+};
 /** A notice that changes the recipient's side and is never shown to them. */
 export const DECLINED = "friend-declined";
 /** `follow-accepted` is only read, for one an earlier version left: follows need no answer. */
@@ -224,8 +229,11 @@ export type Ahead = (did: Did) => Promise<() => Promise<void>>;
 /** `busy`: a turn did not come in time, so nothing was changed; for a block, that chat has yet to follow. */
 export type Failure =
   StoreFailure | "busy" | "inbox_missing" | "self" | "blocked" | "requests_closed" | "chosen_full" | "already_friends";
-export type Outcome<T = undefined> =
-  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: Failure };
+/** The member chose something for a friendship that is another one by now. Only a page that names one is answered so. */
+export const CHANGED = { ok: false, failure: "friendship_changed" } as const;
+export type Changed = (typeof CHANGED)["failure"];
+export type Outcome<T = undefined, F = Failure> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: F };
 
 export const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;

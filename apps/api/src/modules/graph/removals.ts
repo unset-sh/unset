@@ -10,7 +10,7 @@ import { isLeftForLater, ownPart } from "./own-part.ts";
 import { type Failure, fail, grantGone, OK, type Outcome, UNREACHED } from "./types.ts";
 
 /** How long an ask waits to read which record it is about. */
-const MEANT_PATIENCE_MS = 2_000;
+export const MEANT_PATIENCE_MS = 2_000;
 
 /** `waiting`: nobody gets in any more, and a data server is still to be told, or has another record by now. */
 export type Removed = { readonly waiting: boolean };
@@ -240,13 +240,13 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
    * Ends each of `actions` between `me` and `other`: recorded first, all at once, which waits for no lock and for the
    * member's data server only a moment, to name what they mean, then finished in `turns`. When only that fails the
    * member is told it is waiting, unless they have to sign in again for it. A server that is away is asked once: the
-   * graph job goes on with the rest.
+   * graph job goes on with the rest. `known`: what they mean, where that is known already.
    */
   const remove =
     (actions: readonly EndedAction[], turns: (other: Did) => Turns) =>
-    async (me: Did, other: Did): Promise<Outcome<Removed>> => {
+    async (me: Did, other: Did, known?: Readonly<Partial<Record<EndedAction, Seen>>>): Promise<Outcome<Removed>> => {
       if (me === other) return fail("self");
-      const begun = await begin(actions, me, other);
+      const begun = await begin(actions, me, other, undefined, known);
       return begun === null ? fail("failed") : complete(begun, me, turns(other));
     };
 

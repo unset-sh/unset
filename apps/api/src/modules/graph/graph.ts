@@ -36,6 +36,8 @@ import {
   type Outcome,
   type Request,
   type State,
+  type Changed,
+  type Failure,
 } from "./types.ts";
 
 export type { Removed } from "./removals.ts";
@@ -251,8 +253,17 @@ export function createGraph(ports: GraphPorts) {
     /** What the viewer holds and what ended, for a page to say which audience spaces to ask. */
     access: reading(graph.access),
     ask: (me: Did, other: Did, kind: Kind): Promise<Outcome<State>> => asks[kind](me, other, kind),
-    /** Withdraws a request, or ends a follow or a friendship, telling the other account when it had accepted. */
-    end: (me: Did, other: Did, kind: Kind): Promise<Outcome<Removed>> => ends[kind](me, other),
+    /**
+     * Withdraws a request, or ends a follow or a friendship, telling the other account when it had accepted. `friendship`:
+     * the one the member was shown. Where they have another one by now it is `friendship_changed`, and nothing is done.
+     */
+    end: async (me: Did, other: Did, kind: Kind, friendship?: string): Promise<Outcome<Removed, Failure | Changed>> => {
+      if (kind !== "friend" || friendship === undefined || me === other) return ends[kind](me, other);
+      const meant = await friendships.named(me, other, friendship);
+      if (!meant.ok) return meant;
+      if (meant.value === "over") return { ok: true, value: { waiting: false } };
+      return ends.friend(me, other, { end_friendship: meant.value });
+    },
     answer,
     /** Stops `other` following the member, and tells them. */
     removeFollower: removing("remove_follower"),

@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AppError } from "#lib/errors/index.ts";
 import { actions, load } from "./+page.server.ts";
 
-const { consume, setSafety, publicProfile, community, relationship, bookmarks } = vi.hoisted(() => ({
+const { consume, relate, setSafety, publicProfile, community, relationship, bookmarks } = vi.hoisted(() => ({
   consume: vi.fn(),
+  relate: vi.fn(),
   setSafety: vi.fn(),
   publicProfile: vi.fn(),
   community: vi.fn(),
@@ -16,7 +17,7 @@ vi.mock("#lib/server/seo.ts", () => ({ publicPageSeo: () => ({}) }));
 vi.mock("#lib/server/compose.ts", () => ({
   services: () => ({
     limiter: { consume },
-    accounts: { setSafety, publicProfile, community, relationship, bookmarks },
+    accounts: { relate, setSafety, publicProfile, community, relationship, bookmarks },
   }),
 }));
 vi.mock("$app/paths", () => ({
@@ -40,6 +41,19 @@ test("an unavailable backend fails the mute with a message and its kind", async 
     status: 503,
     data: { kind: "mute" },
   });
+});
+
+test("the friendship the page showed goes along when it is ended, and a changed one ends nothing", async () => {
+  relate.mockResolvedValue({ ok: false, code: "graph.friendship_changed" });
+  expect(await actions.friend?.(event({ friendship: "3lzy2ji4nxx2k" }))).toMatchObject({
+    status: 409,
+    data: { kind: "friend", error: expect.stringContaining("nothing was done") },
+  });
+  expect(relate).toHaveBeenCalledWith("t", expect.any(String), "friend", false, expect.anything(), "3lzy2ji4nxx2k");
+  relate.mockClear();
+  for (const friendship of ["", "x".repeat(129)])
+    expect(await actions.friend?.(event({ friendship }))).toMatchObject({ status: 400 });
+  expect(relate).not.toHaveBeenCalled();
 });
 
 test("asking the same person to be friends too often says how long to wait", async () => {

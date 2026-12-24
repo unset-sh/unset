@@ -42,6 +42,12 @@ describe("backend relationships characterization", () => {
       method: "DELETE",
       body: undefined,
     });
+    const named = over(409, problem(409, "friendship_changed"));
+    expect(await named.accounts.relate(TOKEN, DID, "friend", false, signal, "3lzy2ji4nxx2k")).toMatchObject({
+      ok: false,
+      code: "graph.friendship_changed",
+    });
+    expect(new URL(named.seen[0]?.url ?? "").search).toBe("?friendship=3lzy2ji4nxx2k");
     expect(withdrawn.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(withdrawn.seen[0]?.headers.has("cookie")).toBe(false);
     expect(withdrawn.seen[0]?.signal).toBe(signal);

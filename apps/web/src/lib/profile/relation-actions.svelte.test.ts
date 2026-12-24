@@ -27,3 +27,16 @@ test("a status line is on the page for what a press did, and the buttons are not
   expect(screen.getByRole("button", { name: "Follow Ada" })).toHaveAttribute("aria-busy", "false");
   expect(screen.getByRole("button", { name: "Add Ada as a friend" })).toHaveAttribute("aria-busy", "false");
 });
+
+test("ending a friendship and withdrawing a request send which one the page shows", () => {
+  const friendship = "3lzy2ji4nxx2k";
+  at.url = new URL("https://unset.test/@ada.example.com?confirm=unfriend");
+  const ending = render(RelationActions, { props: { ...props, friendship } });
+  at.url = new URL("https://unset.test/@ada.example.com");
+  const sent = (name: string) =>
+    new FormData(screen.getByRole("button", { name }).closest("form") as HTMLFormElement).get("friendship");
+  expect(sent("End friendship")).toBe(friendship);
+  ending.unmount();
+  render(RelationActions, { props: { ...props, friend: "pending", friendship } });
+  expect(sent("Friend request sent. Cancel it")).toBe(friendship);
+});

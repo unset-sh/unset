@@ -99,6 +99,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
     "New members can follow 20 people and ask 10 to be friends each day. Try again tomorrow, or see how to lift this in Settings › Account.",
   "graph.chosen_full": "You've chosen as many people as you can. Take someone off to add another.",
   "graph.already_friends": "You are friends already.",
+  "graph.friendship_changed":
+    "Something about this friendship changed in the meantime, so nothing was done. Look at what you can do now.",
   "graph.unavailable": "That could not be done right now. Try again.",
   "bookmarks.full": "You've saved as many bookmarks as you can. Remove one to save another.",
   "bookmarks.changed": "Another app changed that bookmark just now, so it was kept. Look at it again.",
