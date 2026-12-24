@@ -265,9 +265,10 @@ being set.
 
 Kubernetes gives a log no age limit: the kubelet starts a new file at a size only
 (https://kubernetes.io/docs/concepts/cluster-administration/logging/), so a quiet container's lines would stay for months.
-Each node therefore needs a daily job, which the role `container_logs` of the playbook that sets up the nodes installs. It
-starts a new file for every running container and deletes those closed 29 days ago or more. `kubectl logs` then shows a day
-at most; older files are in `/var/log/pods` on the node. A backup of a node's system disk keeps its logs for longer.
+Each node therefore needs a daily job. **It is prepared, not installed yet**, so nothing limits the age of these logs today.
+The role `container_logs`, for the playbook that sets up the nodes, will start a new file for every running container each
+day and delete those closed 29 days ago or more. `kubectl logs` then shows a day at most; older files are in `/var/log/pods`
+on the node. A backup of a node's system disk keeps its logs for longer.
 
 `smoke.ts` signs up a new member on the PDS, confirms the mailed
 code, makes a profile with a picture, opens it signed out, signs in again, uses a plugin, searches the web, and writes a
