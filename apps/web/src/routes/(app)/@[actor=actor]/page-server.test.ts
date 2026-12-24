@@ -19,10 +19,10 @@ const VIEWER = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", token: "t" };
 const LABELLED = { kind: "pictures", images: [], labels: ["nudity"] };
 const CHOICES = { nudity: "show", sexual: "blur", porn: "hide", graphicMedia: "blur" } as const;
 
-const visit = (member?: typeof VIEWER, deadline = AbortSignal.timeout(5000)) =>
+const visit = (member?: typeof VIEWER, deadline = AbortSignal.timeout(5000), query = "") =>
   load({
     params: { actor: "owner.unset.test" },
-    url: new URL("https://unset.test/@owner.unset.test"),
+    url: new URL(`https://unset.test/@owner.unset.test${query}`),
     locals: { deadline, member },
     setHeaders: () => undefined,
     depends: () => undefined,
@@ -100,4 +100,34 @@ test("a visitor and the owner have no relationship to read, and see the cards", 
   for (const member of [undefined, { did: OWNER, token: "t" }])
     expect(await visit(member)).toMatchObject({ cards: [LABELLED], relations: null, relationsUnread: false });
   expect(accounts.relationship).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["whose blocks cannot be read", { ok: false, code: "graph.unavailable" }, false],
+  ["who blocked the owner", { ok: true, follow: "none", friend: "none", blocked: true, muted: false }, true],
+])("a viewer %s is sent nothing of the cards, wherever it would stand", async (_who, relationship, gone) => {
+  const bookmarks = await import("#lib/server/bookmarks.ts");
+  const space = `at:space/${OWNER}/sh.unset.space.friends/self/${OWNER}`;
+  const [open, closed] = ["3kopencardkey", "3kclosedcardkey"];
+  const page = `${space}/sh.unset.actor.page/self`;
+  accounts.publicProfile.mockResolvedValue({
+    ok: true,
+    profile: { did: OWNER, handle: "owner.unset.test" },
+    cards: [
+      { ...LABELLED, rkey: open, uri: `at://${OWNER}/sh.unset.card/${open}` },
+      { ...LABELLED, rkey: closed, address: `${space}/sh.unset.card/${closed}` },
+    ],
+    style: undefined,
+    search: { indexable: false },
+    address: page,
+  });
+  accounts.relationship.mockResolvedValue(relationship);
+  vi.mocked(bookmarks.pageBookmarksOf).mockImplementationOnce(async (_member, _owner, subjects) => ({
+    states: Object.fromEntries(subjects.map((subject) => [subject, { saved: true, key: "k", records: [] }])),
+    opened: page,
+  }));
+  const data = await visit(VIEWER, undefined, "?bookmark=3kmine");
+  const sent = JSON.stringify(data);
+  for (const word of [open, closed, "at:space/", "sh.unset.card", 'nudity":"show']) expect(sent).not.toContain(word);
+  expect(data).toMatchObject({ cards: [], bookmarks: null, openedGone: gone, openedUnread: false });
 });

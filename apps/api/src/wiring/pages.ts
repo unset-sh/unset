@@ -73,7 +73,6 @@ export function wirePages(
   /** What fails here stays owed to the audiences, and the page job publishes it. */
   const publishAudiences = async (did: Did): Promise<boolean> => {
     const published = await copies.publish(did);
-    // ast-grep-ignore: no-silent-catch
     if (!published || (await copies.owed(did).catch(() => true))) await queuePageChange(did);
     return published;
   };

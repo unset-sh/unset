@@ -12,6 +12,7 @@ import { type Did, parseDid, workingFor } from "../shared/identity/index.ts";
 import { createPageLease, type HoldLock } from "../shared/documents/page-lease.ts";
 import { NOTIFIED_SWEEP_MS, UNNOTIFIED_SWEEP_MS, visitMember } from "../modules/graph/graph-visit.ts";
 import { type Logger, warnOf, warnOnFailure } from "../shared/log/index.ts";
+import { createWaitingHosts } from "../shared/ingestion/waiting-hosts.ts";
 import type { JobsWiring } from "./jobs.ts";
 
 /** The runs that are not for one member. */
@@ -118,6 +119,8 @@ function visitPorts(
 type GraphPrompt = (did: Did) => Promise<void>;
 export type GraphJob = {
   readonly prompt: GraphPrompt;
+  /** The member's host told of a change: has them visited in `delayMs`, or when their host's turn is while they wait out a failure. */
+  readonly told: (did: Did, delayMs: number) => Promise<void>;
   /** For how long the member owed a visit the longest has been; undefined when Postgres does not say. */
   readonly oldestS: () => Promise<number | undefined>;
 };
@@ -128,6 +131,7 @@ export function wireGraphJob(
 ): GraphJob {
   const eligibility = createEligibility(pool);
   const ended = createAccessEnded(pool);
+  const hosts = createWaitingHosts({ sooner: graphDue.sooner, waiting: graphDue.waiting, hostOf: pdsOf });
   // In the member's turn, like all else a visit asks of their server, so it leaves room for the members' own requests.
   const checkToday = onceADay((did) => createPageLease(hold).run(did, () => checkSpaces(did)));
   const visit = visitMember(
@@ -135,7 +139,10 @@ export function wireGraphJob(
       begin: graphDue.begin,
       done: warnOnFailure(log, "graph.requeue_failed", graphDue.done),
       again: warnOnFailure(log, "graph.requeue_failed", graphDue.again),
-      failed: warnOnFailure(log, "graph.requeue_failed", graphDue.failed),
+      failed: warnOnFailure(log, "graph.requeue_failed", async (each, place) => {
+        if (await graphDue.failed(each, place)) await hosts.told(each.did);
+      }),
+      answered: (each) => hosts.answered(each).catch(warnOf(log, "graph.requeue_failed")),
       authorized: async (did) => {
         if ((await eligibility(did)) !== "signed_in") return false;
         // Known before the grant is used, so that one for a server they have left ends instead of writing there
@@ -180,11 +187,17 @@ export function wireGraphJob(
       if (did !== null) await workingFor({ did, userId: await memberUser(did) }, () => visit(did, signal));
     },
   });
+  const prompt: GraphPrompt = async (did) => {
+    // The next look finds it.
+    // ast-grep-ignore: no-silent-catch
+    await started?.enqueue(did).catch(() => undefined);
+  };
   return {
-    prompt: async (did) => {
-      // The next look finds it.
-      // ast-grep-ignore: no-silent-catch
-      await started?.enqueue(did).catch(() => undefined);
+    prompt,
+    told: async (did, delayMs) => {
+      const taken = await (delayMs === 0 ? graphDue.changed(did) : graphDue.within(did, delayMs));
+      if (!taken) await hosts.told(did);
+      else if (delayMs === 0) await prompt(did);
     },
     // Undefined says that Postgres does not answer, which the caller shows.
     // ast-grep-ignore: no-silent-catch

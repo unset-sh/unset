@@ -46,7 +46,10 @@ test("asking the same person to be friends too often says how long to wait", asy
   consume.mockResolvedValue({ ok: false, retryAfterS: 40_000 });
   expect(await actions.friend?.(event({ ask: "1" }))).toMatchObject({
     status: 429,
-    data: { kind: "friend", error: "You asked them recently. You can ask again in 12 hours." },
+    data: {
+      kind: "friend",
+      error: "You've sent this person as many requests as you can for now. You can send another in 12 hours.",
+    },
   });
 });
 

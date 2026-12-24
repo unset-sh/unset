@@ -22,6 +22,7 @@ function inbox(
   abouts: readonly (Did | null)[],
   verdict: HandleVerdict,
   nameOf: (did: Did) => Promise<string | undefined>,
+  namesUnread?: () => void,
 ) {
   const store = { list: async () => ({ entries: abouts.map(entry), count: 0 }), hasWaiting: async () => false };
   return createNotifications(
@@ -30,6 +31,7 @@ function inbox(
     async () => verdict,
     async () => true,
     nameOf,
+    namesUnread,
   );
 }
 const names = async (made: ReturnType<typeof inbox>) => {
@@ -57,4 +59,15 @@ test("without a proven handle beside it no display name is told, and a failed re
   expect(await names(inbox([did("a")], { status: "unavailable" }, named))).toEqual([[did("a"), undefined]]);
   const failing = () => Promise.reject(new Error("away"));
   expect(await names(inbox([did("a")], ADA, failing))).toEqual([["ada.test", undefined]]);
+});
+
+test("names that cannot be read are reported once for a page, and not at all when they can be", async () => {
+  let reports = 0;
+  const report = () => void (reports += 1);
+  const three = [did("a"), did("b"), did("c")];
+  expect(await names(inbox(three, ADA, async () => "Ada", report))).toHaveLength(3);
+  expect(reports).toBe(0);
+  const failing = () => Promise.reject(new Error("away"));
+  expect(await names(inbox(three, ADA, failing, report))).toEqual(three.map(() => ["ada.test", undefined]));
+  expect(reports).toBe(1);
 });

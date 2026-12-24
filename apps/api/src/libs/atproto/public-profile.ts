@@ -200,6 +200,19 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       return cardVisibility(readVisibility(stored), ref.visibility);
     },
 
+    /**
+     * The display name `did` chose, from their profile record alone; undefined when they have none, their account is
+     * erased or not served, or it could not be read. It is public whatever level the page has.
+     */
+    async displayName(did: Did): Promise<string | undefined> {
+      const standing = await standingOf(did);
+      if (standing === "erased" || standing === "inactive" || standing === "unavailable") return undefined;
+      const records = recordReader(did, standing, () => options.identity.pdsOf(did));
+      const profile = await records.read(PROFILE_COLLECTION, MAIN_PAGE);
+      if (records.hidden() || !profile.ok) return undefined;
+      return readField("displayName", profile.value)?.trim() || undefined;
+    },
+
     /** The CID of a record's current version in the DID's public repo, from its PDS; undefined when there is none or it could not be read. */
     async recordVersion(did: Did, collection: string, rkey: string): Promise<string | undefined> {
       try {

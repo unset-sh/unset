@@ -9,7 +9,8 @@ const HALF_MS = 10 * 60_000;
 const NOTHING_MS = 1;
 const SWEEP_EVERY_MS = 60_000;
 
-type Waiting = { readonly source: string; readonly settle: (turn: boolean) => void };
+type Asker = { readonly source: string; readonly settled: boolean };
+type Waiting = Asker & { readonly settle: (turn: boolean) => void };
 
 /** The worker's time each account used lately. */
 function createUsage(now: () => number) {
@@ -33,15 +34,19 @@ function createUsage(now: () => number) {
  * that runs included, unless one that waits used more than `source`: the heaviest of them is sent away instead.
  */
 export function createWorkerLine(most: number, waitMs: number, now: () => number) {
-  const usage = createUsage(now);
+  const [usage, groups] = [createUsage(now), createUsage(now)];
   const line: Waiting[] = [];
   let taken = false;
 
-  /** The one that waits and used the least, or the most; of equals, whoever came first. */
+  const groupOf = ({ settled }: Asker) => String(settled);
+  /** Above 0 when `a` goes after `b`: its group used more, or in one group it did. */
+  const compare = (a: Asker, b: Asker) =>
+    a.settled === b.settled ? usage.of(a.source) - usage.of(b.source) : groups.of(groupOf(a)) - groups.of(groupOf(b));
+  /** The one that waits and goes first, or last; of equals, whoever came first. */
   const pick = (heaviest: boolean) => {
     const sign = heaviest ? -1 : 1;
     return line.reduce<Waiting | undefined>(
-      (best, each) => (best === undefined || sign * (usage.of(each.source) - usage.of(best.source)) < 0 ? each : best),
+      (best, each) => (best === undefined || sign * compare(each, best) < 0 ? each : best),
       undefined,
     );
   };
@@ -54,20 +59,20 @@ export function createWorkerLine(most: number, waitMs: number, now: () => number
     if (one === undefined) taken = false;
     else settle(one, true);
   };
-  const makeRoom = (source: string) => {
+  const makeRoom = (asker: Asker) => {
     if (line.length + 1 < most) return true;
     const heaviest = pick(true);
-    if (heaviest === undefined || usage.of(heaviest.source) <= usage.of(source)) return false;
+    if (heaviest === undefined || compare(heaviest, asker) <= 0) return false;
     settle(heaviest, false);
     return true;
   };
-  const turnFor = async (source: string) => {
+  const turnFor = async (asker: Asker) => {
     if (!taken) return (taken = true);
-    if (!makeRoom(source)) return false;
+    if (!makeRoom(asker)) return false;
     const { promise, resolve } = Promise.withResolvers<boolean>();
     const late = setTimeout(() => settle(one, false), waitMs);
     const one: Waiting = {
-      source,
+      ...asker,
       settle: (turn) => {
         clearTimeout(late);
         resolve(turn);
@@ -77,13 +82,15 @@ export function createWorkerLine(most: number, waitMs: number, now: () => number
     return promise;
   };
 
-  return async <T>(source: string, work: () => Promise<T>): Promise<Taken<T>> => {
-    if (!(await turnFor(source))) return { ok: false, reason: "busy" };
+  return async <T>(asker: Asker, work: () => Promise<T>): Promise<Taken<T>> => {
+    if (!(await turnFor(asker))) return { ok: false, reason: "busy" };
     const begun = now();
     try {
       return { ok: true, value: await work() };
     } finally {
-      usage.add(source, now() - begun);
+      const ms = now() - begun;
+      usage.add(asker.source, ms);
+      groups.add(groupOf(asker), ms);
       next();
     }
   };

@@ -91,7 +91,8 @@ What is found counts for both people in unset at once. The friends list of whoev
 asked for in the same moment and takes a minute or so. Until then the list still lets the other person read through other apps.
 
 **So the longest is about 25 hours**: 24 until the daily look, and up to one more where an earlier visit failed and is waited
-out. That holds while the person whose inbox it is has a working sign-in to unset, both data servers answer, and whoever refused
+out. Word from their data server shortens that wait to a minute, or a little more where many members of one failing data server
+wait. That holds while the person whose inbox it is has a working sign-in to unset, both data servers answer, and whoever refused
 is signed in as well, because the list is changed with their sign-in.
 
 **Without that sign-in there is no limit.** When the other person has signed out of unset, or never used it, unset cannot see the

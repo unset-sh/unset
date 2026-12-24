@@ -184,8 +184,8 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     graphOldestS: job.oldestS,
     routes: {
       ...(spaceNotify === undefined ? {} : { spaceNotify }),
-      graphChanged: changed,
-      graphChangedLater: (did: Did) => graphDue.within(did, LATER_MS),
+      graphChanged: (did: Did) => job.told(did, 0),
+      graphChangedLater: (did: Did) => job.told(did, LATER_MS),
       settingsChanged: async (did: Did) => {
         const userId = await memberUser(did);
         if (userId !== null) await notificationSettings.changedElsewhere(userId);

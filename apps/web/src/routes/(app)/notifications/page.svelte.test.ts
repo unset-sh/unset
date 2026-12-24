@@ -220,3 +220,17 @@ test("a source filter lists only that source's entries, and People keeps the pen
   shown("security");
   expect(screen.getByText("New sign-in")).toBeInTheDocument();
 });
+
+test("the notice itself shows the proven handle beside a chosen name, where a narrow screen hides the list", () => {
+  const shown = (topic: string, name?: string) => {
+    const wire = { id: "e1", reason: "new_follower", topic, text: null, plugin: null, place: null, seen: true };
+    const entries = [viewOf({ ...wire, sentAt: "2026-12-01T00:00:00.000Z", ...(name === undefined ? {} : { name }) })];
+    const page = { ...data, inbox: { entries, more: false }, requests: [], request: null, chosen: "e1" };
+    const { unmount } = render(Page, { props: { data: page, form: null } as unknown as Props });
+    const detail = screen.getByRole("region", { name: /followed you/ }).textContent;
+    unmount();
+    return detail;
+  };
+  expect(shown("mallory.test", "unset.sh Support")).toContain("@mallory.test");
+  expect(shown("mallory.test")).not.toContain("@mallory.test");
+});

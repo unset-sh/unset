@@ -1,7 +1,7 @@
 // Avatars in a format unset does not serve, converted once and kept in memory for the next readers. Only the
 // conversion is kept: every read still asks for the profile, the file and the picture check, so a removed or
 // blocked avatar is gone at once. Files not kept yet are converted one at a time, and each account has one in line:
-// the one that used the worker least lately goes first (./worker-line.ts).
+// the one that used the worker least lately goes first, new accounts together counting as one (./worker-line.ts).
 import { createHash } from "node:crypto";
 import { createOneEach } from "../../shared/http/places.ts";
 import type { AvatarConverter, ImageConverter } from "../../modules/image/upload.ts";
@@ -20,6 +20,10 @@ const FAILED_MS = 60_000;
 /** How long the worker's refusal of a file stands: a new release of the worker, or another try, may read it. */
 const REFUSED_MS = 60 * 60 * 1000;
 
+/** Says of each source whether it is an account with a history here; never rejects. See ./worker-line.ts. */
+type Settled = (source: string) => Promise<boolean>;
+const NOBODY: Settled = () => Promise.resolve(false);
+
 type Converted = Awaited<ReturnType<ImageConverter>>;
 
 const sizeOf = (result: Converted) => ENTRY_BYTES + (result.ok ? result.image.webp.byteLength : 0);
@@ -32,7 +36,7 @@ const sizeOf = (result: Converted) => ENTRY_BYTES + (result.ok ? result.image.we
  */
 export function keepConversions(
   convert: ImageConverter,
-  { most = KEPT_BYTES, waiting = WAITING, waitMs = WAIT_MS, now = () => performance.now() } = {},
+  { most = KEPT_BYTES, waiting = WAITING, waitMs = WAIT_MS, now = () => performance.now(), settled = NOBODY } = {},
 ): AvatarConverter {
   const kept = new Map<string, { readonly result: Converted; readonly until: number }>();
   const [inLine, oneEach] = [createWorkerLine(waiting, waitMs, now), createOneEach()];
@@ -57,7 +61,9 @@ export function keepConversions(
   }
 
   async function run(key: string, bytes: Uint8Array, source: string): Promise<Converted> {
-    const taken = await oneEach(source, () => inLine(source, () => convert(bytes)));
+    const taken = await oneEach(source, async () =>
+      inLine({ source, settled: await settled(source) }, () => convert(bytes)),
+    );
     const result = taken.ok ? taken.value : ({ ok: false, code: "busy" } as const);
     if (result.ok || result.code !== "busy") keep(key, result);
     return result;

@@ -154,6 +154,7 @@ async function api({
       pdsCall: () => Promise.reject(new Error("not used")),
       grantServer: () => Promise.reject(new Error("not used")),
       valkey: undefined,
+      settledMember: async () => true,
     },
     held,
   );

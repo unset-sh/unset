@@ -1,10 +1,12 @@
 // What every area shares: the Postgres pools, the auth database, the AT Protocol runtime, who decides permissions, the two Valkeys,
 // unset's service identity and the public read of members' pages.
+import { createTrustStore } from "../libs/postgres/trust-store.ts";
+import { createSettled } from "../shared/trust.ts";
 import { exitOnConfigError } from "@unset-sh/server-kit";
 import { loadServiceIdentity } from "../libs/atproto/service-identity.ts";
 import { type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
-import { createMemberEmail, createMemberUser } from "../libs/auth/member-user.ts";
+import { createMemberEmail, createMemberJoined, createMemberUser } from "../libs/auth/member-user.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
 import { createAuthConnection } from "../libs/auth/create.ts";
 import { createDatabase } from "../libs/postgres/create.ts";
@@ -44,6 +46,7 @@ export async function wireStores({ config, log }: Base) {
     cert && key && clientCa ? { cert: cert.reveal(), key: key.reveal(), clientCa: clientCa.reveal() } : undefined;
   const appview = createAppviewIndex(pool);
   const narrowings = createPageNarrowings(pool);
+  const standings = createTrustStore(pool);
   const publicProfiles = createPublicProfiles({
     fetch: libraryFetch(runtime.guard),
     identity: runtime.identity,
@@ -76,6 +79,10 @@ export async function wireStores({ config, log }: Base) {
     members: createMembers(pool),
     memberUser,
     memberEmail: createMemberEmail(authDatabase),
+    settledMember: createSettled({
+      joinedAt: createMemberJoined(authDatabase),
+      get: (did) => standings.get(did),
+    }),
     notificationStore: createNotificationStore(pool),
   };
 }

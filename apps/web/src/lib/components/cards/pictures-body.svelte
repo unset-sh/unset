@@ -209,12 +209,37 @@
     type="button"
     data-picture
     data-more
+    class="focus-visible:outline-background! focus-visible:-outline-offset-4! noscript:hidden!"
     {tabindex}
     aria-label="Show the next picture, {count - 2} more"
     onclick={() => turn(1)}
   >
     <span aria-hidden="true">+{count - 2}</span>
   </button>
+{/snippet}
+
+<!-- Turning needs a script. Without one, the pictures from `start` on are in a disclosure over the card. -->
+{#snippet leftOut(start: number)}
+  {#if count > start}
+    <!-- Only `noscript:`: a plain display class would show its source where scripts run. -->
+    <noscript class="noscript:contents">
+      <details class="absolute inset-x-0 bottom-0 z-10 max-h-full overflow-auto bg-background text-sm">
+        <summary class="cursor-pointer p-2">{count - start} more {count - start === 1 ? "picture" : "pictures"}</summary
+        >
+        <div class="grid gap-2 p-2">
+          {#each card.images.slice(start) as image, index (index)}
+            <PicturePlaceholder
+              class="aspect-square"
+              alt={image.alt}
+              src={drawingOf(image, owner)}
+              crop={image.crop}
+              labels={card.labels}
+            />
+          {/each}
+        </div>
+      </details>
+    </noscript>
+  {/if}
 {/snippet}
 
 {#if editor !== undefined}
@@ -381,6 +406,7 @@
       {#if count > 2}
         {@render more()}
         <span class="sr-only" aria-live="polite">Picture {at + 1} of {count}</span>
+        {@render leftOut(2)}
       {/if}
     {:else if show === "carousel"}
       {@const image = card.images[at]}
@@ -390,10 +416,11 @@
           crop={image.crop}
           labels={card.labels}
         />{/if}
-      <div data-carousel-controls>
+      <div data-carousel-controls class="noscript:hidden!">
         <span data-carousel-count aria-live="polite">{at + 1} / {count}</span>
         {@render arrows()}
       </div>
+      {@render leftOut(1)}
     {:else if card.images[0] !== undefined}
       <PicturePlaceholder
         alt={card.images[0].alt}

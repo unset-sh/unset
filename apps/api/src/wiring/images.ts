@@ -16,14 +16,15 @@ import { createFoundPictures } from "../modules/image/found-pictures.ts";
 import { REASON_TYPES } from "../shared/reports/report.ts";
 import type { HeldPictures } from "./held-pictures.ts";
 import type { PrivateImagesPort } from "../modules/image/contracts.ts";
-import { warnOnFailure } from "../shared/log/index.ts";
+import { parseDid } from "../shared/identity/index.ts";
+import { warnOnFailure, warnSparingly } from "../shared/log/index.ts";
 import type { Stores } from "./stores.ts";
 
 /** A library image's address, the same in the repo and in the personal space. */
 const imageRecord = (did: string, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
 
 export function wireImages(
-  { config, log, guard, identity, pdsCall, grantServer, valkey }: ImageDeps,
+  { config, log, guard, identity, pdsCall, grantServer, valkey, settledMember }: ImageDeps,
   held: HeldPictures,
 ) {
   const pictureCheck = createPictureCheck(config, guard);
@@ -33,7 +34,17 @@ export function wireImages(
   const reader = createImageWorker(config, "reading");
   const { list, reports } = held;
   // One line for all of them, as the worker has one turn for reading.
-  const convert = reader === undefined ? undefined : keepConversions(reader);
+  const warn = warnSparingly(log);
+  const settled = async (source: string) => {
+    const did = parseDid(source);
+    try {
+      return did !== null && (await settledMember(did));
+    } catch {
+      warn("image.line_standing_unread");
+      return false;
+    }
+  };
+  const convert = reader === undefined ? undefined : keepConversions(reader, { settled });
   const screened = (phase: "avatar" | "card", what: string) =>
     createFoundPictures({
       list,
@@ -102,5 +113,8 @@ export function wireImages(
   };
 }
 
-type ImageDeps = Pick<Stores, "config" | "log" | "guard" | "identity" | "pdsCall" | "grantServer" | "valkey">;
+type ImageDeps = Pick<
+  Stores,
+  "config" | "log" | "guard" | "identity" | "pdsCall" | "grantServer" | "valkey" | "settledMember"
+>;
 export type Images = ReturnType<typeof wireImages>;

@@ -292,7 +292,9 @@ const EVENTS = [
   // A follower or friend list past half of what one read takes (libs/atproto/listing.ts), its size in whole thousands.
   "graph.list_long",
   "notification.settings_watch_failed",
+  "notification.names_unread",
   "image.verdict_cache_failed",
+  "image.line_standing_unread",
   "image.screen_later_failed",
   "image.hashes_failed",
   "evidence.handle_failed",

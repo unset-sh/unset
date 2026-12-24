@@ -38,4 +38,5 @@
   }
 </script>
 
+<noscript><p class="m-0 text-sm text-muted-foreground">Plugins need JavaScript.</p></noscript>
 <iframe {title} src={listening ? src : undefined} {@attach connected} class="h-96 w-full rounded-md border"></iframe>
