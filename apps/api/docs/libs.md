@@ -597,8 +597,9 @@ stop allows. If Postgres is away for longer than the table allows, the member si
 
 A sign-out ends its browser's session first. It then ends the grant if no other browser of the account is signed in. If
 it cannot take the lock, count the sessions or end the grant, the member is signed out all the same, and the hourly
-session sweep ends the grant. The sweep takes up to 50 grants a run that no live session names and that were stored more
-than an hour ago, and goes on where the last run stopped.
+session sweep ends the grant. The sweep takes up to 50 grants a run that no live session names: first those whose last
+session it deleted in that run, then those stored more than an hour ago, the longest untried first. Ten of the 50 are
+kept for these, however many sessions ended.
 
 What a sign-in beside the deletion of its account does is under [Account erasure](domains.md#account-erasure).
 

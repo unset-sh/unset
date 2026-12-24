@@ -23,6 +23,8 @@ const ADDRESS_KEPT = "30 days";
  * sessions deleted in this run too: from then on they are among the unused ones, an hour after they were last stored.
  */
 const GRANTS_PER_RUN = 50;
+/** How many of those are for the ones waiting longest, however many sessions ended just now. */
+const WAITING_PER_RUN = 10;
 
 /** Longer than a sign-in takes from storing its grant to making its session. */
 const NO_SESSION_AFTER_S = 60 * 60;
@@ -67,7 +69,8 @@ export function createSessionSweep(
     const inUse = await signedIn();
     const lastGone = [...new Set(deleted.map((row) => row.did))].filter((did) => !inUse.has(did));
     const others = (await unused()).filter((did) => !lastGone.includes(did));
-    for (const stored of [...lastGone, ...others].slice(0, GRANTS_PER_RUN)) {
+    const places = GRANTS_PER_RUN - Math.min(others.length, WAITING_PER_RUN);
+    for (const stored of [...lastGone.slice(0, places), ...others].slice(0, GRANTS_PER_RUN)) {
       if (signal.aborted) break;
       const did = parseDid(stored);
       if (did === null) continue;
