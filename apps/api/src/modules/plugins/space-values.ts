@@ -224,7 +224,7 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
         if (!(await inTime())) throw new Error("plugin space: not all read in time");
         const read = await Promise.all(wanted.slice(from, from + READS_AT_ONCE).map(one));
         found.push(...read);
-        for (const { values } of read) bytes += JSON.stringify(values).length;
+        for (const { values } of read) bytes += Buffer.byteLength(JSON.stringify(values));
       }
       return {
         // An emptied space stays, since deleting it would let a late write land in the next one of its name.
