@@ -10,7 +10,7 @@ import { blobCid, recordCid, sh } from "@unset-sh/lexicons";
 import { community } from "@unset-sh/lexicons/community";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
-import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
+import { IMAGE_COLLECTION, onlyLosesCards } from "../../../shared/documents/page-commit.ts";
 import { type GonePictures, withoutPicturesIn } from "../../../shared/documents/card-pictures.ts";
 import {
   type CardLoad,
@@ -114,6 +114,22 @@ const headOf = (rev: string, { begun, newest = "" }: Fence): string => [rev, beg
 function readHead(head: string): { readonly rev: string; readonly fence: Fence } {
   const [rev = "none", begun, newest] = head.split(" ");
   return { rev, fence: { begun: begun === "begun", newest: newest === "" ? undefined : newest } };
+}
+
+const isPageUpdate = (write: DocumentWrite) => write.op === "update" && write.collection === PAGE_COLLECTION;
+
+/**
+ * Whether `writes`, deletes and updates of the page, leave nothing in `space` that is not there now. Such a save is never
+ * held up by who may read the space: it leaves less for them. The page is read before the space's rev is compared, so it
+ * is the one the save was built on.
+ */
+async function takesAway(client: Client, space: string, writes: readonly DocumentWrite[]): Promise<boolean> {
+  for (const write of writes) {
+    if (write.op === "delete") continue;
+    const stored = await recordIn(client, space, { collection: write.collection, rkey: write.rkey });
+    if (stored === null || !onlyLosesCards(stored.value, write.record)) return false;
+  }
+  return true;
 }
 
 /** A grant that may not write the fence saves nothing here: `scope_missing`, until the member signs in again. */
@@ -230,14 +246,13 @@ export function createSpaceCardRepo(
         context(),
         did,
         async (_agent, client) => {
+          const mayTakeAway = writes.every((write) => write.op === "delete" || isPageUpdate(write));
+          const known = mayTakeAway ? await spaceOfMember(client, did) : remembered()?.get(`${type} ${did}`);
           // One an earlier read of this turn found was not asked for its rules.
-          // What only takes away is never held up: it leaves less for others to read.
-          const removes = writes.every((write) => write.op === "delete");
-          const known = removes ? await spaceOfMember(client, did) : remembered()?.get(`${type} ${did}`);
           const space =
             known === undefined
               ? await spaceFor(did, () => ensureSpace(client, did, type))
-              : removes
+              : mayTakeAway && (await takesAway(client, known, writes))
                 ? known
                 : await underOurRules(client, known, type);
           if ((await revOf(client, space)) !== rev) return { kind: "conflict" as const };
@@ -251,8 +266,10 @@ export function createSpaceCardRepo(
       // A refused fence: a later batch landed since the read, so what these writes were built from is gone.
       if (result.kind === "rejected" && REFUSED_FENCE.has(result.xrpcError)) return { ok: false, failure: "conflict" };
       const lost = result.kind === "ok" || (result.kind === "transient" && result.code === "pds_unavailable");
-      if (!lost) return { ok: false, failure: failureOf(result) };
-      if (!(await landed(did, pass.key))) return { ok: false, failure: "unconfirmed" };
+      // Our PDS sends a 429 before it writes; a proxy or another PDS may send one after (pds-errors.ts WROTE_NOTHING).
+      const limited = result.kind === "transient" && result.code === "pds_rate_limited";
+      if (!lost && !limited) return { ok: false, failure: failureOf(result) };
+      if (!(await landed(did, pass.key))) return { ok: false, failure: limited ? failureOf(result) : "unconfirmed" };
       const kept = writes.filter((write) => write.op !== "delete");
       return {
         ok: true,
@@ -1183,10 +1200,10 @@ export function createMemberRecordsCleanup(
       { idempotent: true, timeoutMs, stop: deadline },
     );
     if (result.kind === "ok") {
-      const left = result.value + inboxes.size;
-      if (left > 0) return { left };
+      // Over, whatever had to stay: the member may come back, write to the same people and erase again.
       earlier.delete(did);
-      return "ok";
+      const left = result.value + inboxes.size;
+      return left > 0 ? { left } : "ok";
     }
     if (result.kind === "auth_dead") return "session_ended";
     return result.kind === "scope_missing" ? "refused" : "failed";
