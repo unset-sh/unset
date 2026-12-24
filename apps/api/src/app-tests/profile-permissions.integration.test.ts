@@ -290,11 +290,15 @@ let deciding: Record<"up" | "no decision" | "down", Deciding>;
 const tokens = new Map<Did, string>();
 /** The records a member's PDS serves, by path; it answers for no other member. */
 const served = new Map<Did, ReadonlyMap<string, unknown>>();
+/** The revision the index has every record from, and the one a member's PDS is at, unless `heads` says another. */
+const REV = "3n3pfgfshrz2d";
+const COMMIT = "bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq";
+const heads = new Map<Did, string>();
 const sql = { run: async (_text: string): Promise<unknown> => undefined };
 
 const indexed = (owner: Did, collection: string, value: unknown, rkey = MAIN_PAGE) =>
   sql.run(`INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
-    VALUES ('${owner}', '${collection}', '${rkey}', 'bafy', '3n3pfgfshrz2d', '${JSON.stringify(value)}')`);
+    VALUES ('${owner}', '${collection}', '${rkey}', 'bafy', '${REV}', '${JSON.stringify(value)}')`);
 
 const PROFILE = { $type: "sh.unset.actor.profile", displayName: "Owner" };
 
@@ -349,6 +353,12 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
             const url = new URL(input instanceof Request ? input.url : String(input));
             if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus")
               return Response.json({ did: url.searchParams.get("did"), active: true });
+            if (url.pathname === "/xrpc/com.atproto.sync.getLatestCommit") {
+              const head = heads.get(url.searchParams.get("did") as Did) ?? REV;
+              return head === "no answer"
+                ? Response.json({ error: "InternalServerError" }, { status: 503 })
+                : Response.json({ cid: COMMIT, rev: head });
+            }
             if (url.host !== "plc.test") {
               const [repo, path] = [
                 url.searchParams.get("repo"),
@@ -652,6 +662,23 @@ describe("a page with something missing", () => {
         expect(await seen(owner, owner, {}, `?as=${audience}`)).toBe(NOTHING);
     },
   );
+
+  test.each([
+    ["at a later revision than the index knows", "3n3pfgfshrz2e", NOTHING],
+    ["behind what the index knows", "3n3pfgfshrz2c", "503 pds_unreachable"],
+    ["not saying where it is", "no answer", "503 pds_unreachable"],
+  ])("a page that is not there, with its member's server %s", async (_where, head, answer) => {
+    // Only a server that is not behind can say that there is no page: an older state may be from before it was made.
+    for (const owner of [NO_PAGE, ...Object.values(DELETED)]) {
+      heads.set(owner, head);
+      try {
+        for (const viewer of [null, VIEWERS.stranger, VIEWERS.follower]) expect(await seen(owner, viewer)).toBe(answer);
+        expect(await seen(owner, owner)).toEqual(owner === NO_PAGE ? [] : sorted(CARDS));
+      } finally {
+        heads.delete(owner);
+      }
+    }
+  });
 
   test.each([...Object.entries(REMADE), ["no one in particular", NO_LEVEL]] as const)(
     "a page for %s, made again with no level, shows others only the cards in its public repo",
