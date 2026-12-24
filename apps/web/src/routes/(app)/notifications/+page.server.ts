@@ -72,6 +72,9 @@ export const actions = {
       return fail(400, { error: messageOf("http.bad_request") });
     }
     const answered = await services().accounts.answer(member.token, did, answer === "approve", locals.deadline);
+    // A no from an old page: they became friends meanwhile, which it does not end.
+    if (!answered.ok && answered.code === "graph.already_friends")
+      return fail(ERROR_CODES[answered.code].status, { answered: { did, approved: false, friends: true } });
     if (!answered.ok) return fail(ERROR_CODES[answered.code].status, { error: shown(answered, cookies), did });
     return { answered: { did, approved: answer === "approve", ...(answered.waiting && { waiting: true }) } };
   },
