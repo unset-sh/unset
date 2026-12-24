@@ -210,8 +210,8 @@ test.each([
     holds.arrive();
     second.arrive();
     expect(await Promise.all([first, next])).toEqual([
-      { ok: true, value: "accepted" },
-      { ok: true, value: "accepted" },
+      { ok: true, value: { state: "accepted" } },
+      { ok: true, value: { state: "accepted" } },
     ]);
   },
   30_000,

@@ -240,6 +240,9 @@ export type Changed = (typeof CHANGED)["failure"];
 export type Outcome<T = undefined, F = Failure> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: F };
 
+/** What asking came to. `friendship` names the request or the friendship that is there now, where that is known. */
+export type Asked = { readonly state: State; readonly friendship?: string };
+
 export const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
 /** Whether a delivery still has something to do here. Any other only names whose inbox holds its notice (./follows.ts `notify`). */

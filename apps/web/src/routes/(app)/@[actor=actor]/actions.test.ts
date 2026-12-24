@@ -69,9 +69,16 @@ test.each([
   // An unfollow has no name to send.
   relate.mockResolvedValue({ ok: true, state: "none" });
   expect(await actions.follow?.(event())).toMatchObject({ kind: "follow", state: "none" });
-  // A page that could not read the name says so.
-  expect(await actions.friend?.(event({ friendship: "unread" }))).toMatchObject({ kind: "friend", state: "none" });
-  expect(relate).toHaveBeenLastCalledWith("t", expect.any(String), "friend", false, expect.anything(), "unread");
+});
+
+test("a request comes back with the name its answer gave it", async () => {
+  consume.mockResolvedValue({ ok: true });
+  relate.mockResolvedValue({ ok: true, state: "pending", friendship: "mine:3lzy2ji4nxx2k" });
+  expect(await actions.friend?.(event({ ask: "1" }))).toMatchObject({
+    kind: "friend",
+    state: "pending",
+    friendship: "mine:3lzy2ji4nxx2k",
+  });
 });
 
 test("asking the same person to be friends too often says how long to wait", async () => {

@@ -30,12 +30,12 @@ import {
   INBOX,
   OK,
   spaceOf,
+  type Asked,
   type GraphPorts,
   type Kind,
   type Notice,
   type Outcome,
   type Request,
-  type State,
   type Changed,
   type Failure,
 } from "./types.ts";
@@ -111,11 +111,13 @@ export function createGraph(ports: GraphPorts) {
     /**
      * Follows `other`, or asks them to be friends. Anyone may follow anyone: the follow is made at
      * once, `other`'s followers list included, with `other`'s own grant, unless `other` blocked the member. A
-     * friendship is asked for, and holds once `other` approves: the member's side waits as pending.
+     * friendship is asked for, and holds once `other` approves: the member's side waits as pending, by its name.
      */
-    ask: async (me: Did, other: Did, watching: Watch, kind: Kind): Promise<Outcome<State>> => {
+    ask: async (me: Did, other: Did, watching: Watch, kind: Kind): Promise<Outcome<Asked>> => {
       if (me === other) return fail("self");
-      return kind === "follow" ? follows.follow(me, other, inbox.sync, watching) : friendships.ask(me, other, watching);
+      if (kind === "friend") return friendships.ask(me, other, watching);
+      const followed = await follows.follow(me, other, inbox.sync, watching);
+      return followed.ok ? { ok: true, value: { state: followed.value } } : followed;
     },
 
     /** Answers a friend request the member received: approving makes them friends and tells the asker. */
@@ -252,7 +254,7 @@ export function createGraph(ports: GraphPorts) {
     side: reading(graph.side),
     /** What the viewer holds and what ended, for a page to say which audience spaces to ask. */
     access: reading(graph.access),
-    ask: (me: Did, other: Did, kind: Kind): Promise<Outcome<State>> => asks[kind](me, other, kind),
+    ask: (me: Did, other: Did, kind: Kind): Promise<Outcome<Asked>> => asks[kind](me, other, kind),
     /**
      * Withdraws a request, or ends a follow or a friendship, telling the other account when it had accepted. `friendship`:
      * the one the member was shown. Where they have another one by now it is `friendship_changed`, and nothing is done.

@@ -446,7 +446,7 @@ describe.each([
     expect(await left(w)).toEqual(waits);
     expect(w.own.get(`${A} ${FOLLOW} ${B}`)).toEqual(made);
     w.ports.members.add = add;
-    expect(await createGraph(w.ports).ask(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+    expect(await createGraph(w.ports).ask(A, B, "follow")).toEqual({ ok: true, value: { state: "accepted" } });
     expect(await left(w)).toEqual([]);
     expect(listed(w, B, "followers")).toEqual([A]);
   });

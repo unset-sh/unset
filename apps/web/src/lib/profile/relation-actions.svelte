@@ -20,8 +20,8 @@
     follow: Relation;
     friend: Relation;
     /**
-     * The friendship, or the request that waits: only that one is ended from here, however old the page is. Undefined
-     * where the page could not read which, as right after asking: it says so then, and whichever there is ends.
+     * The friendship, or the request that waits: only that one is ended from here, however old the page is. Without it
+     * nothing is ended.
      */
     friendship?: string | undefined;
   };
@@ -56,7 +56,7 @@
 </script>
 
 {#snippet shown()}
-  <input type="hidden" name="friendship" value={friendship ?? "unread"} />
+  {#if friendship !== undefined}<input type="hidden" name="friendship" value={friendship} />{/if}
 {/snippet}
 
 <div role="status" class="sr-only">{said}</div>

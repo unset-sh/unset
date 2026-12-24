@@ -21,6 +21,7 @@ import {
   requestRef,
   requestsOf,
   resting,
+  nameIt,
 } from "./handshake.ts";
 import {
   CONFLICT,
@@ -44,6 +45,7 @@ import {
   STANDS,
   nameOf,
   isSeen,
+  nameText,
 } from "./ended.ts";
 import { MEANT_PATIENCE_MS } from "./removals.ts";
 import { askElsewhere, isOwnPart } from "./own-part.ts";
@@ -73,6 +75,7 @@ import {
   spaceOf,
   version,
   withdrawn,
+  type Asked,
   type Kind,
   type Outcome,
   type Read,
@@ -82,6 +85,12 @@ import {
   type Changed,
   type Failure,
 } from "./types.ts";
+
+/** `record` of `me` as a page shows it: its state, with the name that ends exactly this one. */
+const asShown = (state: State, record: unknown, me: Did): Asked => ({
+  state,
+  friendship: nameText(nameIt(record, me)),
+});
 
 /** What `me` means by the friendship they were shown (`named`), or that there is nothing to record. */
 type Named = NonNullable<Seen> | "over" | "waits";
@@ -848,7 +857,7 @@ export function createFriendships({
   }
 
   /** Asks `other` to be friends; the friendship holds once they approve, and the member's side waits as pending. */
-  async function ask(me: Did, other: Did, { settles }: Watch): Promise<Outcome<State>> {
+  async function ask(me: Did, other: Did, { settles }: Watch): Promise<Outcome<Asked>> {
     const blocked = await hasBlocked(me, other);
     if (!blocked.ok) return fail(blocked.failure);
     if (blocked.value) return fail("blocked");
@@ -863,13 +872,13 @@ export function createFriendships({
     // `other` ended it, and the member's record does not say so yet: asking begins a new one, as after an ended one.
     const over = friendEndedBy(besides(await endings.between(me, other), settles), me, other, value);
     let state = over ? "ended" : field(value, "state");
-    if (state === "accepted") return { ok: true, value: "accepted" };
+    if (state === "accepted") return { ok: true, value: asShown("accepted", value, me) };
     if (state === "pending") {
       const request = idOf(value);
       const found = request === undefined ? null : await readAcceptance(me, other, request);
       const accepted = found === null ? { ok: true as const, value: false } : await applyAcceptance(me, found);
       if (!accepted.ok) return accepted;
-      if (accepted.value === true) return { ok: true, value: "accepted" };
+      if (accepted.value === true) return { ok: true, value: { state: "accepted" } };
       if (found !== null) {
         // Their yes may have been followed by a no, which ended this request: asking begins a new one then too.
         const after = await own.get(me, FRIEND, other);
@@ -905,7 +914,8 @@ export function createFriendships({
     const requestId = pending ? (idOf(value) ?? ports.newKey()) : ports.newKey();
     const createdAt =
       pending && typeof field(value, "createdAt") === "string" ? String(field(value, "createdAt")) : now();
-    const kept = await own.put(me, FRIEND, other, pendingRecord(requestId, createdAt));
+    const record = pendingRecord(requestId, createdAt);
+    const kept = await own.put(me, FRIEND, other, record);
     if (!kept.ok) return fail(kept.failure);
     const sent = await sendRequest(me, other, requestId, createdAt);
     if (!sent.ok) return sent;
@@ -913,7 +923,7 @@ export function createFriendships({
     const answer = pending ? await own.get(other, ANSWER, `friend:${me}`) : null;
     if (answer?.ok !== true || !isAnswered(answer.value?.value, { requestId, createdAt }, now()))
       await tell(other, "friend_request", me, requestEvent(other, me, requestId));
-    return { ok: true, value: "pending" };
+    return { ok: true, value: asShown("pending", record, me) };
   }
 
   /**

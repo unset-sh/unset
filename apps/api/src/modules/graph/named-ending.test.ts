@@ -40,6 +40,12 @@ const named = async (w: World, me: Did): Promise<string> => {
   expect(friendship).toBeString();
   return friendship as string;
 };
+/** The friendship the answer to a request names. */
+const askedName = async (w: World, me: Did): Promise<string> => {
+  const asked = await w.graph.ask(me, other(me), "friend");
+  expect(asked).toMatchObject({ ok: true, value: { state: "pending", friendship: expect.any(String) as unknown } });
+  return asked.ok ? String(asked.value.friendship) : "";
+};
 const notices = (w: World) => [...w.spaces.keys()].filter((key) => key.includes(` ${NOTICE} `)).sort();
 const EITHER = [
   ["who accepted", A],
@@ -246,6 +252,39 @@ test("the friendship it shows ends for the other person too where the member's o
   await visits(w);
   expect(await sides(w)).toEqual(NEITHER);
   expect(await w.ports.ended.between(A, B)).toEqual([]);
+});
+
+describe("the page right after a request, which shows it from the answer to that press", () => {
+  test("the answer names the request as the relationship does: a new one, asked again, and after an ended one", async () => {
+    const w = world();
+    const names = new Set<string>();
+    for (const again of [false, true, false]) {
+      if (names.size > 0 && !again) await w.graph.end(A, B, "friend");
+      const friendship = await askedName(w, A);
+      expect(friendship).toBe(await named(w, A));
+      expect(friendship).toStartWith("mine:");
+      names.add(friendship);
+    }
+    expect(names.size).toBe(2);
+    await w.graph.answer(B, A, true);
+    await visits(w);
+    expect(await w.graph.ask(A, B, "friend")).toEqual({
+      ok: true,
+      value: { state: "accepted", friendship: await named(w, A) },
+    });
+  });
+
+  test("left open while another tab makes a different friendship, it ends nothing", async () => {
+    const w = world();
+    const old = await askedName(w, A);
+    await w.graph.end(A, B, "friend");
+    await befriend(w);
+    // The key alone, no writer, and what is no name.
+    for (const friendship of [old, old.slice("mine:".length), "unread"])
+      expect(await w.graph.end(A, B, "friend", friendship)).toEqual(CHANGED);
+    await visits(w);
+    expect(await sides(w)).toEqual(BOTH);
+  });
 });
 
 describe("a name alone does not take the place of an ending that is not finished", () => {

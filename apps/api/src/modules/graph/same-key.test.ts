@@ -59,7 +59,7 @@ const FRIENDLY = ["accepted, listed", "accepted, listed"];
 /** A asked B, and B asks back under the same key, with another app. */
 const crossed = async () => {
   const w = anyWorld(true, true);
-  expect(await w.graph.ask(A, B, "friend")).toEqual({ ok: true, value: "pending" });
+  expect(await w.graph.ask(A, B, "friend")).toMatchObject({ ok: true, value: { state: "pending" } });
   const key = keyFrom(w, A, B);
   const back = () => w.spaces.set(`${inboxOf(A)} ${B} ${REQUEST} ${key}`, BACK);
   return { w, key, back };
@@ -128,7 +128,7 @@ describe("two requests under one key", () => {
     expect(said(w, A, B, key)).toBe("declined A's");
     back();
     // Asked anew, the first request is not what A's record is about any more.
-    expect(await w.graph.ask(A, B, "friend")).toEqual({ ok: true, value: "pending" });
+    expect(await w.graph.ask(A, B, "friend")).toMatchObject({ ok: true, value: { state: "pending" } });
     await w.graph.answer(A, B, true);
     await visit(w, A, B, A);
     expect([said(w, A, B, key), (await sides(w))[0]]).toEqual(["declined A's", "pending"]);

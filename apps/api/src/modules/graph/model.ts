@@ -40,6 +40,8 @@ export const RelationshipBody = closed({
 const waiting = t.Optional(t.Literal(true));
 export const SafetyBody = closed({ on: t.Boolean(), waiting });
 export const StateBody = closed({ state: State, waiting });
+/** `friendship` as in the relationship, where the answer knows it. */
+export const AskedBody = closed({ state: State, friendship: t.Optional(Friendship) });
 
 const Person = {
   did: Did,

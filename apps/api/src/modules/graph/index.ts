@@ -3,7 +3,6 @@
 import { Elysia } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { CHOSEN_LIMIT, type Failure, type Removed } from "./graph.ts";
-import { UNREAD_NAME } from "./ended.ts";
 import { CHANGED, type Changed } from "./types.ts";
 import type { Did, HandleNames } from "../../shared/identity/index.ts";
 import { authz } from "../../shared/http/route-guards.ts";
@@ -16,6 +15,7 @@ import type { TrustPort } from "../account/trust/contracts.ts";
 import {
   ActorParams,
   ActorText,
+  AskedBody,
   IdentityBody,
   AnswerBody,
   AnsweredBody,
@@ -203,12 +203,13 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         authz: { resource: "profile", action: "update" },
         params: KindParams,
         body: NoBody,
-        response: { 200: StateBody, ...refusals },
+        response: { 200: AskedBody, ...refusals },
         detail: {
           summary: "Follow an account, or ask to be friends",
           description:
             "A follow is made at once: anyone may follow anyone. A friendship is asked for: the request waits in the " +
-            "account's inbox and the caller's side is pending until it answers. When the account blocked the caller " +
+            "account's inbox and the caller's side is pending until it answers; `friendship` names it, for taking back " +
+            "exactly that one. When the account blocked the caller " +
             "both look made on the caller's side, so the block is not revealed, and let the caller in nowhere, also once it " +
             "is lifted. Someone the caller blocked is refused with `blocked`. " +
             "An account that never used unset has no inbox: `inbox_missing`. A new member who used today's follows " +
@@ -221,7 +222,7 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         const allowed = await trust.allow(session.did, params.kind, at);
         if (allowed === "limited" || allowed === "unavailable") return limitRefusal(status, allowed);
         const asked = await graph.ask(session.did, params.actor as Did, params.kind);
-        if (asked.ok) return { state: asked.value };
+        if (asked.ok) return asked.value;
         if (allowed === "charged") await trust.refund(session.did, params.kind, at);
         return refusal(status, asked.failure);
       },
@@ -239,16 +240,13 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
             "An accepted follow or friendship ends with a notice in the other account's inbox. Unfollowing holds from " +
             'now on, as taking someone off "People I choose" does. `friendship`, as the relationship names it, keeps an ' +
             "older page from ending a newer friendship: where the caller has another one with the account by now, " +
-            "nothing is done and the answer is `friendship_changed`, as it is for a friendship without it. " +
-            `\`${UNREAD_NAME}\` is for a page that shows one it could not read the name of: whichever there is ends.`,
+            "nothing is done and the answer is `friendship_changed`, as it is for a friendship without it.",
           tags: ["graph"],
         },
       },
       async ({ session, params, query, status }) => {
-        const { friendship } = query;
-        if (params.kind === "friend" && friendship === undefined) return refusal(status, CHANGED.failure);
-        const shown = friendship === UNREAD_NAME ? undefined : friendship;
-        const ended = await graph.end(session.did, params.actor as Did, params.kind, shown);
+        if (params.kind === "friend" && query.friendship === undefined) return refusal(status, CHANGED.failure);
+        const ended = await graph.end(session.did, params.actor as Did, params.kind, query.friendship);
         return ended.ok ? { state: "none" as const, ...waitingOf(ended.value) } : refusal(status, ended.failure);
       },
     )

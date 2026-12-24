@@ -58,7 +58,7 @@ describe("graph routes", () => {
           },
           graph: {
             ask: async () =>
-              ask === "ok" ? { ok: true, value: "pending" } : { ok: false, failure: "pds_unreachable" },
+              ask === "ok" ? { ok: true, value: { state: "pending" } } : { ok: false, failure: "pds_unreachable" },
           } as never,
         }),
       );
@@ -75,6 +75,19 @@ describe("graph routes", () => {
     expect(refunded).toEqual(["friend"]);
   });
 
+  test("a request is answered with its name, and a follow has none", async () => {
+    const graph = {
+      ask: async (_me: Did, _other: Did, kind: string) => ({
+        ok: true,
+        value: kind === "friend" ? { state: "pending", friendship: "mine:3lzy2ji4nxx2k" } : { state: "accepted" },
+      }),
+    } as never;
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, graph }));
+    const put = async (kind: string) => (await app.handle(send("PUT", `/users/${OTHER}/${kind}`))).json();
+    expect(await put("friend")).toEqual({ state: "pending", friendship: "mine:3lzy2ji4nxx2k" });
+    expect(await put("follow")).toEqual({ state: "accepted" });
+  });
+
   test("the friendship a page names reaches the ending, and another one by now is a 409", async () => {
     const ended: unknown[] = [];
     const graph = {
@@ -83,20 +96,17 @@ describe("graph routes", () => {
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, graph }));
     const late = await app.handle(send("DELETE", `/users/${OTHER}/friend?friendship=3lzy2ji4nxx2k`));
     expect([late.status, ((await late.json()) as { code: string }).code]).toEqual([409, "friendship_changed"]);
-    // One that names none does not say what it means. A page that shows one without its name says that, and an unfollow
-    // needs no name.
+    // One that names none does not say what it means. An unfollow needs no name.
     const none = await app.handle(send("DELETE", `/users/${OTHER}/friend`));
     expect([none.status, ((await none.json()) as { code: string }).code]).toEqual([409, "friendship_changed"]);
     expect(ended).toHaveLength(1);
-    await app.handle(send("DELETE", `/users/${OTHER}/friend?friendship=unread`));
     await app.handle(send("DELETE", `/users/${OTHER}/follow`));
     expect(ended).toEqual([
       [ME, OTHER, "friend", "3lzy2ji4nxx2k"],
-      [ME, OTHER, "friend", undefined],
       [ME, OTHER, "follow", undefined],
     ]);
     expect((await app.handle(send("DELETE", `/users/${OTHER}/friend?friendship=`))).status).toBe(422);
-    expect(ended).toHaveLength(3);
+    expect(ended).toHaveLength(2);
   });
 
   test("the inbox marks an asker who is a new member", async () => {
