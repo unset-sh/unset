@@ -19,6 +19,8 @@ const EVENTS = [
   "index.corrected",
   "index.compare_failed",
   "index.records_missing",
+  // A pass over everyone is over: its ms, and as count the rows corrected and the records Tap was told to send meanwhile.
+  "index.pass_done",
   // The PDS has another version of records Tap sent, which stay unseen until Tap sends that or the index is compared.
   "index.record_changed",
   "index.repos_added",

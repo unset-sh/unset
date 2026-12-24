@@ -151,12 +151,19 @@ test("a stop while another process reads does not wait for its turn", async () =
   expect(first.reader.reading()).toBe(true);
 });
 
-test("everyone is to be compared when it begins to read, not after a short drop; one account once its repo was read again", async () => {
-  const asked: string[] = [];
-  await start({
-    onReturn: () => void asked.push("everyone"),
-    quietMs: 1_000,
-  });
+test("everyone is to be compared each time the channel opens, however short it was away", async () => {
+  let asked = 0;
+  await start({ onReturn: () => void (asked += 1) });
+  await until(() => tap.open() === 1);
+  expect(asked).toBe(1);
+  for (const connection of [2, 3]) {
+    tap.drop();
+    await until(() => tap.connections() === connection && asked === connection);
+  }
+});
+
+test("an account is to be compared once its repo was read again", async () => {
+  await start({ quietMs: 1_000 });
   await until(() => tap.open() === 1);
   tap.write(DID, KEYS[0], REV, CARD, CID);
   await until(() => tap.waiting() === 0);
@@ -172,7 +179,6 @@ test("everyone is to be compared when it begins to read, not after a short drop;
   // However much of the repo is still coming in, the time stays.
   expect(Number(await dueAt())).toBe(first);
   await until(async () => (await due()) === DID);
-  expect(asked).toEqual(["everyone"]);
 });
 
 /** Keeps the one connection of `of`, or the card `rkey`, busy until `release`. */

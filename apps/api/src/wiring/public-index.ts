@@ -5,6 +5,7 @@
 import { createStandings } from "../libs/postgres/authorizer.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createComparisonDue } from "../libs/postgres/comparison-due.ts";
+import { createComparisonPass } from "../libs/postgres/comparison-pass.ts";
 import { connectionOf } from "../libs/postgres/config.ts";
 import { createLeftRepos } from "../libs/postgres/left-repos.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
@@ -20,8 +21,11 @@ import type { Stores } from "./stores.ts";
 export function wirePublicIndex(
   { config, log, pool: requests, guard, identity }: Pick<Stores, "config" | "log" | "pool" | "guard" | "identity">,
   jobs: JobsWiring,
-  /** When it looks for accounts due: as in production unless given, as by a test that cannot wait that long. */
-  looks: Looks = LOOKS,
+  /**
+   * As in production unless given, as by a test that cannot wait that long: when it looks for what is due, and how long
+   * after a pass over everyone the next may begin.
+   */
+  { looks = LOOKS, apartMs }: { readonly looks?: Looks; readonly apartMs?: number } = {},
 ) {
   const { TAP_URL, TAP_ADMIN_PASSWORD, PG_INDEXER_PASSWORD, INTERNAL_HOSTS: ownHosts } = config;
   const { publicRepos } = wirePublicRepos(guard, identity);
@@ -46,6 +50,7 @@ export function wirePublicIndex(
       log,
       writer: createIndexWriter(pool),
       due: createComparisonDue(pool),
+      passes: createComparisonPass(pool, apartMs),
       left: createLeftRepos(pool),
       isOurs: async (did) => (await standings([did])).get(did) !== "outsider",
       publicRepos,
@@ -67,7 +72,7 @@ export function wirePublicIndex(
     lockPool,
     url: new URL(TAP_URL),
     password: TAP_ADMIN_PASSWORD.reveal(),
-    onReturn: comparison.everyone,
+    onReturn: () => void comparison.everyone(),
   });
   const stopping = new AbortController();
   const running = reader.run(stopping.signal);

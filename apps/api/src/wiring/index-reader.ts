@@ -18,8 +18,6 @@ const EVENTS = {
   channel_silent: "index.channel_silent",
   channel_closed: "index.channel_closed",
 } as const;
-/** What Tap was away this long may have missed for good, so the index is compared once it is back. */
-const AWAY_MS = 60_000;
 /** An account is compared this long after an event of it could not be stored, or after Tap began to read its repo again. */
 const QUIET_MS = 30_000;
 /** How often the wait between two looks at an account whose event keeps failing doubles: from 30 seconds to 8 minutes. */
@@ -48,7 +46,10 @@ export type IndexReaderOptions = {
   readonly password: string;
   /** Called while this process reads and Tap answers, and while another one reads. */
   readonly beat?: () => void;
-  /** Tap may have missed something about anyone: it was away, or another process read before this one. */
+  /**
+   * The channel was opened, for the first time or again. Tap may have missed something about anyone, however short it was
+   * away: restarted before it saved its first cursor it goes on from now (indigo 4f47add4 cmd/tap/firehose.go `GetCursor`).
+   */
   readonly onReturn?: () => void;
   /** How long one wait for the lock lasts before the next. */
   readonly waitMs?: number;
@@ -158,7 +159,6 @@ export function createIndexReader(options: IndexReaderOptions) {
 
   /** Reads until `signal` or the lock is lost. */
   async function read(held: () => Promise<boolean>, signal: AbortSignal): Promise<void> {
-    let first = true;
     const { apply } = await writer.takeTurn(held);
     log.info("index.reader_on");
     const store: Store = {
@@ -181,10 +181,7 @@ export function createIndexReader(options: IndexReaderOptions) {
       },
     };
     const said: ConsumeLog = (event, fields = {}) => {
-      if (event === "channel_open") {
-        if (first || performance.now() - answered >= AWAY_MS) options.onReturn?.();
-        first = false;
-      }
+      if (event === "channel_open") options.onReturn?.();
       if (event === "channel_open" || event === "channel_closed") log.info(EVENTS[event], fields);
       else warn(EVENTS[event], fields);
     };
