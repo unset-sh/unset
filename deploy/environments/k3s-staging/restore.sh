@@ -24,6 +24,9 @@ stop() { echo "$*" >&2; exit 1; }
 claims="data-pds-0 data-group-host-0 data-rustfs-0"
 # Each migration that an earlier API cannot run on, oldest first: the value `unset.sh/schema` has had in the API's manifest.
 schemas="20261223175205 20261224082000"
+# Every CronJob of app/backup.yaml. All are paused from before anything is loaded until `open` has checked everything: a list of deleted
+# accounts that is read from a database half put back must never be the newest one.
+backups="databases pds group-host rustfs prune deletions"
 jobs="restore-unset restore-plc restore-ozone restore-pds restore-group-host restore-rustfs"
 
 # --- What is kept in the ConfigMap `restore`
@@ -153,11 +156,14 @@ stop_writers() {
   k delete statefulset tap pds group-host rustfs --ignore-not-found --cascade=foreground --wait >/dev/null
   echo "Nothing writes any more"
 }
+# deploy.sh keeps them paused when it applies the manifests during a restore.
+pause_backups() {
+  local name
+  for name in $backups; do k patch cronjob "backup-$name" --type=merge -p "{\"spec\":{\"suspend\":$1}}" >/dev/null; done
+}
 no_backups() {
-  local name running end=$((SECONDS + 4500))
-  for name in databases pds group-host rustfs prune deletions; do
-    k patch cronjob "backup-$name" --type=merge -p '{"spec":{"suspend":true}}' >/dev/null
-  done
+  local running end=$((SECONDS + 4500))
+  pause_backups true
   while :; do
     running=$(k get jobs -o json | jq -r '[.items[] | select((.spec.template.metadata.labels.app // "") | startswith("backup-"))
       | select((.status.active // 0) > 0) | .metadata.name] | join(" ")')
@@ -167,8 +173,8 @@ no_backups() {
     sleep "${POLL_S:-15}"
   done
   # The pods of finished ones hold the volumes.
-  k get jobs -o json | jq '{apiVersion: "v1", kind: "List", items: [.items[]
-    | select((.spec.template.metadata.labels.app // "") | test("^backup-(databases|pds|group-host|rustfs|prune|deletions)$"))]}' |
+  k get jobs -o json | jq --arg names "${backups// /|}" '{apiVersion: "v1", kind: "List", items: [.items[]
+    | select((.spec.template.metadata.labels.app // "") | test("^backup-(" + $names + ")$"))]}' |
     k delete --ignore-not-found --cascade=foreground --wait -f - >/dev/null
 }
 last_list() {
@@ -297,6 +303,8 @@ back() {
   name=$(kept name)
   close_edge
   stop_writers
+  # A start that broke off early had not paused them yet.
+  no_backups
   if [[ -f local/restore.yaml ]]; then no_jobs; fi
   if [[ $restore_step != loading ]]; then
     keep step going-back
@@ -333,9 +341,7 @@ open() {
     # Before anybody gets in: what members do from then on is only in what was restored.
     keep step opening
   fi
-  for each in databases pds group-host rustfs prune; do
-    k patch cronjob "backup-$each" --type=merge -p '{"spec":{"suspend":false}}' >/dev/null
-  done
+  pause_backups false
   kubectl apply --server-side --field-manager=deploy.sh -l unset.sh/phase=open -f local/edge.yaml >/dev/null
   # Kept until here, so that a run that breaks off is run again.
   k delete configmap restore >/dev/null

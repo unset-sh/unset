@@ -49,6 +49,8 @@ function pds() {
     beforeFence: false,
     /** Whether the answer to a batch that landed gets back; a status is what comes in its place. */
     answers: true as true | number,
+    /** Whether that answer names no version: `results` is optional (com.atproto.space.applyWrites). */
+    unnamed: false,
     /** The status a batch is refused with before it is written. */
     refuses: undefined as number | undefined,
     /** What it says in place of its usual answer to a method, for each page asked of it. */
@@ -91,7 +93,7 @@ function pds() {
         const value = state.records.get(key);
         return value === undefined
           ? json({ error: "RecordNotFound", message: "no record" }, 400)
-          : json({ value, cid: CID });
+          : json({ value, cid: await recordCid(value) });
       }
       case "com.atproto.space.listRecords": {
         const collection = `${url.searchParams.get("collection")}/`;
@@ -124,7 +126,8 @@ function pds() {
         }
         state.records = next;
         state.rev += 1;
-        return state.answers === true ? json({ results }) : json({ error: "Unanswered" }, state.answers);
+        if (state.answers === true) return json(state.unnamed ? {} : { results });
+        return json({ error: "Unanswered" }, state.answers);
       }
       default:
         return json({ error: "MethodNotImplemented" }, 501);
@@ -442,6 +445,15 @@ test("a sign-in that may not write the fence saves nothing and is told so, until
   expect(await w.repo.loadCard(DID, KEY)).toMatchObject({ value: card });
   w.state.beforeFence = false;
   expect(await update(w.repo, await headOf(w.repo), "newest")).toMatchObject({ ok: true });
+});
+
+test("a sign-in that may not end the fence refuses no late batch, and does not say that it did", async () => {
+  const w = pds();
+  await create(w.repo, await headOf(w.repo));
+  w.state.beforeFence = true;
+  expect(await w.repo.refuseLate(DID)).toBe(false);
+  w.state.beforeFence = false;
+  expect(await w.repo.refuseLate(DID)).toBe(true);
 });
 
 describe("a library image in a member's private space", () => {
@@ -1192,6 +1204,15 @@ describe("a member's records that a later turn may overtake", () => {
   };
   const block = (n: number) => ({ $type: BLOCK, n });
 
+  test("are answered by their version, the very first too, when the server's answer names none", async () => {
+    const { own, state, there } = setUp();
+    state.unnamed = true;
+    for (const n of [1, 2]) {
+      expect(await own.put(DID, BLOCK, OTHER, block(n))).toEqual({ ok: true, value: await recordCid(block(n)) });
+      expect(there()).toEqual(block(n));
+    }
+  });
+
   test("are made, changed and removed, and each time the fence is ended", async () => {
     const { own, state, fence, there } = setUp();
     const fences = new Set<string>();
@@ -1236,6 +1257,36 @@ describe("a member's records that a later turn may overtake", () => {
     },
   );
 
+  test("are removed in one version only, and not by a removal on its way once a later write landed", async () => {
+    const { own, state, there } = setUp();
+    const saved = await own.put(DID, BLOCK, OTHER, block(1));
+    if (!saved.ok) throw new Error(saved.failure);
+    expect(await own.removeVersion(DID, BLOCK, OTHER, await recordCid(block(9)))).toEqual({
+      ok: true,
+      value: "changed",
+    });
+    expect(there()).toEqual(block(1));
+    const [left, arrives] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    state.arrives = async () => {
+      state.arrives = undefined;
+      left.resolve();
+      await arrives.promise;
+      state.arrives = () => Promise.reject(new Error("write lease lost"));
+    };
+    const late = own.removeVersion(DID, BLOCK, OTHER, saved.value);
+    await left.promise;
+    // Taken away and made again under the same key, as the same version.
+    await own.remove(DID, BLOCK, OTHER);
+    await own.put(DID, BLOCK, OTHER, block(1));
+    arrives.resolve();
+    expect((await late).ok).toBe(false);
+    expect(there()).toEqual(block(1));
+    state.arrives = undefined;
+    expect(await own.removeVersion(DID, BLOCK, OTHER, saved.value)).toEqual({ ok: true, value: "removed" });
+    expect(await own.removeVersion(DID, BLOCK, OTHER, saved.value)).toEqual({ ok: true, value: "removed" });
+    expect(there()).toBeUndefined();
+  });
+
   test("are written all the same when a save of the page lands first, but not for ever", async () => {
     const { own, state, there } = setUp();
     let saves = 0;
@@ -1276,28 +1327,27 @@ describe("a member's records that a later turn may overtake", () => {
 
 describe("removing a private record as the version it was read at", () => {
   const FOLLOW = "sh.unset.graph.follow";
-  function held() {
+  async function held() {
     const w = pds();
-    w.state.space = SPACE;
-    w.state.records.set(`${FOLLOW}/a`, { subject: "a" });
-    const sent: unknown[] = [];
-    w.state.says.set("deleteRecord", () => (sent.push("deleteRecord"), {}));
-    return { own: createPrivateRecords(w.pdsCall), sent, state: w.state };
+    const own = createFencedRecords(w.pdsCall);
+    const saved = await own.put(DID, FOLLOW, "a", { $type: FOLLOW, subject: "a" });
+    if (!saved.ok) throw new Error(saved.failure);
+    return { own, state: w.state, version: saved.value, there: () => w.state.records.has(`${FOLLOW}/a`) };
   }
 
   test("deletes that version", async () => {
-    const { own, sent } = held();
-    expect(await own.removeVersion(DID, FOLLOW, "a", CID)).toEqual({ ok: true, value: "removed" });
-    expect(sent).toEqual(["deleteRecord"]);
+    const { own, version, there } = await held();
+    expect(await own.removeVersion(DID, FOLLOW, "a", version)).toEqual({ ok: true, value: "removed" });
+    expect(there()).toBe(false);
   });
 
   test("leaves one written since, and has nothing to do for one that is gone", async () => {
-    const { own, sent, state } = held();
+    const { own, state, version, there } = await held();
     expect(await own.removeVersion(DID, FOLLOW, "a", "bafyother")).toEqual({ ok: true, value: "changed" });
-    expect(await own.removeVersion(DID, FOLLOW, "b", CID)).toEqual({ ok: true, value: "removed" });
+    expect(await own.removeVersion(DID, FOLLOW, "b", version)).toEqual({ ok: true, value: "removed" });
+    expect(there()).toBe(true);
     state.space = null;
-    expect(await own.removeVersion(DID, FOLLOW, "a", CID)).toEqual({ ok: true, value: "removed" });
-    expect(sent).toEqual([]);
+    expect(await own.removeVersion(DID, FOLLOW, "a", version)).toEqual({ ok: true, value: "removed" });
   });
 });
 
@@ -1313,7 +1363,10 @@ describe("several of a member's private records at once", () => {
       [BLOCK, "b"],
       [BLOCK, "a"],
     ]);
-    expect(read).toEqual({ ok: true, value: [null, { value: { subject: "a" }, cid: CID }] } as never);
+    expect(read).toEqual({
+      ok: true,
+      value: [null, { value: { subject: "a" }, cid: await recordCid({ subject: "a" }) }],
+    } as never);
     expect(looks).toBe(1);
   });
 

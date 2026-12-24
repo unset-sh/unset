@@ -4,6 +4,7 @@
 import { recordCid } from "@unset-sh/lexicons";
 import { within } from "../../utils/within.ts";
 import type { Did } from "../../shared/identity/index.ts";
+import { isEndOf } from "./ended.ts";
 import type { GraphPorts, Read, SpaceReading } from "./types.ts";
 import {
   type Allowance,
@@ -17,6 +18,7 @@ import {
   REQUEST,
   RESPONSE,
   spaceOf,
+  writerShare,
 } from "./types.ts";
 
 /** A request by its address and version. */
@@ -118,7 +120,7 @@ const asNotices = (me: Did, from: Did, responses: readonly Listed[]): { readonly
   });
 
 /** How long a look at someone's response waits, as it is made under a member's lock. */
-const LOOK_PATIENCE_MS = 5_000;
+export const LOOK_PATIENCE_MS = 5_000;
 
 /** A list that was not asked for. */
 const NOTHING = { ok: false as const, reason: "not_found" as const };
@@ -243,6 +245,26 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
     return looks.includes(true) ? true : looks.includes(undefined) ? undefined : false;
   }
 
+  /**
+   * Whether `writer` left a notice in `owner`'s inbox that ends the friendship `record`, with any app; undefined when that
+   * cannot be read, which takes `owner`'s grant.
+   */
+  async function isEndedByNotice(
+    reader: SpaceReading,
+    owner: Did,
+    writer: Did,
+    record: unknown,
+  ): Promise<boolean | undefined> {
+    const unread = { ok: false, reason: "unavailable" } as const;
+    const left = await within(
+      reader.list(owner, spaceOf(owner, INBOX), writer, NOTICE, writerShare()),
+      LOOK_PATIENCE_MS,
+      unread,
+    );
+    if (!left.ok) return left.reason === "not_found" ? false : undefined;
+    return left.records.some(({ value }) => field(value, "kind") === "friend-ended" && isEndOf(value, record));
+  }
+
   /** Says no, or no longer, to each of `requests`, and takes those of `me`'s own back once that is said. */
   async function decline(me: Did, other: Did, requests: readonly Ref[], createdAt: string): Promise<Outcome> {
     const space = spaceOf(other, INBOX);
@@ -265,7 +287,19 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
     return OK;
   }
 
-  return { portable, readRequest, readNotices, restsOn, ask, accept, isAccepted, isRefused, decline, takeBack };
+  return {
+    portable,
+    readRequest,
+    readNotices,
+    restsOn,
+    ask,
+    accept,
+    isAccepted,
+    isRefused,
+    isEndedByNotice,
+    decline,
+    takeBack,
+  };
 }
 
 /** That of `refs` which is the request `id`. */

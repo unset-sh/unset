@@ -325,10 +325,11 @@ test("one the queue was away for past its 24 hours is counted, and goes once the
 }, 60_000);
 
 test("no role but backend may read them", async () => {
-  const readers = await admin(`SELECT string_agg(rolname, ',') FROM pg_roles
+  // Asked by oid: by name it fails when a test file beside this one drops a role of its own meanwhile.
+  const readers = await admin(`SELECT string_agg(rolname, ',') FROM pg_roles r
     WHERE NOT rolsuper AND rolname !~ '^pg_'
       AND rolname <> (SELECT tableowner FROM pg_tables WHERE tablename = 'group_grant_end')
-      AND has_any_column_privilege(rolname, 'app.group_grant_end', 'SELECT')`);
+      AND has_any_column_privilege(r.oid, 'app.group_grant_end', 'SELECT')`);
   expect(readers).toBe("backend");
 });
 

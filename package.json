@@ -60,7 +60,7 @@
     "check:page-reads": "bun test ./apps/api/src/wiring/page-reads.check.ts",
     "check:removals": "bun test ./apps/api/src/wiring/access-removal.check.ts",
     "check:plugins": "bun test ./apps/api/src/wiring/plugin-life.check.ts",
-    "check:relationships": "bun test ./apps/api/src/wiring/relationships.check.ts",
+    "check:relationships": "bun test ./apps/api/src/wiring/relationships.check.ts ./apps/api/src/wiring/erased-notices.check.ts",
     "check:audiences": "bun test --timeout 60000 ./apps/api/src/wiring/audience-table.check.ts",
     "check:communities": "bun test ./apps/api/src/wiring/community-rights.check.ts",
     "check:reports": "bun test ./apps/api/src/wiring/own-reports.check.ts",

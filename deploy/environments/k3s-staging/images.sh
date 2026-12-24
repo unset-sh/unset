@@ -36,7 +36,8 @@ kubectl create -f builder/builder.yaml >/dev/null || {
 }
 trap 'k delete pod builder --wait=false >/dev/null' EXIT
 k wait --for=condition=Ready pod/builder --timeout=300s >/dev/null
-git -C "$root" archive "$commit" | k exec -i builder -- sh -c 'rm -rf /var/lib/buildkit/src && mkdir /var/lib/buildkit/src && tar -x -C /var/lib/buildkit/src'
+# Read to its end, as in deploy.sh.
+git -C "$root" archive "$commit" | k exec -i builder -- sh -c 'rm -rf /var/lib/buildkit/src && mkdir /var/lib/buildkit/src && tar -x -C /var/lib/buildkit/src && cat > /dev/null'
 
 mkdir -p local/releases
 new=$(mktemp)

@@ -1,12 +1,12 @@
 // The people a member chooses for their "People I choose" pages.
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context, Watch } from "./context.ts";
-import { DONE, type Finished } from "./ended.ts";
+import type { Ended } from "./contracts.ts";
 import { CHOSEN_LIMIT, OK, fail, type Outcome } from "./types.ts";
 
 const CHOSEN = "sh.unset.space.chosen";
 
-export function createChosen({ members, ended, blocked: hasBlocked, admit }: Context) {
+export function createChosen({ members, takeOff, ended, blocked: hasBlocked, admit }: Context) {
   /** The people the member picked for their "People I choose" pages, without those they are taking off. */
   async function chosen(me: Did): Promise<Outcome<readonly Did[]>> {
     const going = new Set(
@@ -36,13 +36,13 @@ export function createChosen({ members, ended, blocked: hasBlocked, admit }: Con
   }
 
   /** Takes `other` off the list, and is done once the member's server lists them no more. */
-  async function takeOff(me: Did, other: Did): Promise<Outcome<Finished>> {
-    const removed = await members.remove(me, CHOSEN, [other]);
-    if (!removed.ok) return fail(removed.failure);
+  async function unchoose({ actor: me, other }: Pick<Ended, "actor" | "other">): Promise<Outcome> {
+    const removed = await takeOff(me, [CHOSEN], [other]);
+    if (!removed.ok) return removed;
     const listed = await members.list(me, CHOSEN);
     if (!listed.ok) return fail(listed.failure);
-    return listed.value.includes(other) ? fail("failed") : DONE;
+    return listed.value.includes(other) ? fail("failed") : OK;
   }
 
-  return { chosen, choose, takeOff };
+  return { chosen, choose, unchoose };
 }

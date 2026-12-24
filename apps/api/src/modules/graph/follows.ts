@@ -57,6 +57,7 @@ export function createFollows({
   own,
   foreign,
   members,
+  takeOff,
   ended: endings,
   now,
   tell,
@@ -127,7 +128,7 @@ export function createFollows({
     // Anyone else is answered by whether that list could be read or changed, and so is someone it stays closed to: taking
     // them off it asks the same of its server as putting them on.
     if (blocked.value && there?.ok !== true) {
-      const reached = await members.remove(other, FOLLOWERS, [me]);
+      const reached = await takeOff(other, [FOLLOWERS], [me]);
       if (!reached.ok) return refused(reached.failure);
     }
     let told: (() => Promise<unknown>) | undefined;
@@ -137,10 +138,11 @@ export function createFollows({
       // A block made while this follow was on its way counts, and is not revealed: read it again.
       const since = await hasBlocked(other, me);
       if (since.ok && since.value) {
-        if (admitted.ok) await members.remove(other, FOLLOWERS, [me]);
+        // Still on it, the graph job looks at the list again.
+        if (admitted.ok && !(await takeOff(other, [FOLLOWERS], [me])).ok) told = undefined;
       } else if (!admitted.ok) return refused(admitted.failure);
       else if (!since.ok) {
-        await members.remove(other, FOLLOWERS, [me]);
+        await takeOff(other, [FOLLOWERS], [me]);
         return refused(since.failure);
       } else if (
         // Finished while this went on, the removal took the member off again.
@@ -183,11 +185,6 @@ export function createFollows({
       () => foreign.put(from, spaceOf(to, INBOX), NOTICE, key, { $type: NOTICE, subject: to, kind, createdAt }),
       UNREACHED,
     );
-  /** `key` names the notice, so sending it again changes nothing. */
-  const notify = async (from: Did, to: Did, kind: NoticeKind, createdAt: string, key: string) => {
-    const kept = await keepDelivery(from, to, kind, createdAt, key);
-    return kept.ok ? leave(from, to, kind, createdAt, key) : kept;
-  };
 
   /**
    * The member's side of a relationship with `other`: none once either ended it, before the record is gone; besides what
@@ -280,7 +277,7 @@ export function createFollows({
    * A private space that is open to others takes no note of whom to tell. The follow goes all the same, and `other` is
    * told once the note is there.
    */
-  async function finishUnfollow(ended: Ended): Promise<Outcome<Finished>> {
+  async function finishUnfollow(ended: Ended, off: () => Promise<Outcome>): Promise<Outcome<Finished>> {
     const { actor: me, other, askedAt, version, attempt } = ended;
     const conflict = async () => {
       await endings.update(ended, { state: "conflict", attempt: null });
@@ -314,10 +311,10 @@ export function createFollows({
         if (!removed.ok) return fail(removed.failure);
       }
     }
+    const dropped = nothing ? OK : await off();
     const withdrawn = await withdraw();
     if (!withdrawn.ok && !undeliverable(withdrawn.failure, askedAt)) return fail(withdrawn.failure);
     if (nothing) return DONE;
-    const dropped = await askElsewhere(() => members.remove(other, FOLLOWERS, [me]), UNREACHED);
     if (!kept.ok) return fail(kept.failure);
     // Where it cannot be delivered, the list is left to say whether it is over.
     const told = await leave(me, other, "follow-ended", askedAt, version);
@@ -332,12 +329,23 @@ export function createFollows({
   }
 
   /** Brings the records in line with a follower the member took off: off the list, and told where that can be done. */
-  async function finishRemoveFollower({ actor: me, other, askedAt, version }: Ended): Promise<Outcome<Finished>> {
-    const dropped = await members.remove(me, FOLLOWERS, [other]);
-    if (!dropped.ok) return fail(dropped.failure);
-    const told = await notify(me, other, "follower-removed", askedAt, version);
+  async function finishRemoveFollower(ended: Ended, off: () => Promise<Outcome>): Promise<Outcome<Finished>> {
+    const dropped = await off();
+    return dropped.ok ? tellTakenOff(ended) : dropped;
+  }
+
+  /** Tells `other`, who is off the member's followers, until they know or nothing is left to try. */
+  async function tellTakenOff({ actor: me, other, askedAt, version }: Ended): Promise<Outcome<Finished>> {
+    const kept = await keepDelivery(me, other, "follower-removed", askedAt, version);
+    if (!kept.ok) return fail(kept.failure);
+    // `version` names the notice, so sending it again changes nothing.
+    const told = await leave(me, other, "follower-removed", askedAt, version);
     return told.ok || undeliverable(told.failure, askedAt) ? DONE : fail(told.failure);
   }
+
+  /** Takes the member off the followers of `other`, with `other`'s grant. */
+  const leaveFollowers = ({ actor: me, other }: Ended): Promise<Outcome> =>
+    askElsewhere(() => takeOff(other, [FOLLOWERS], [me]), UNREACHED);
 
   /** `other` followed again while the member's removal of them was being finished, which took them off once more. */
   async function followedAgain({ actor: me, other, askedAt }: Ended): Promise<Outcome> {
@@ -349,7 +357,19 @@ export function createFollows({
     return admit(me, other, FOLLOWERS, watching);
   }
 
-  return { follow, see, side, access, relationship, notify, finishUnfollow, finishRemoveFollower, followedAgain };
+  return {
+    follow,
+    see,
+    side,
+    access,
+    relationship,
+    tellTakenOff,
+    undeliverable,
+    leaveFollowers,
+    finishUnfollow,
+    finishRemoveFollower,
+    followedAgain,
+  };
 }
 
 /** When `other` last took `me` off or blocked them, of what is unfinished. */
