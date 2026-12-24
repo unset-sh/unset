@@ -21,14 +21,29 @@ afterAll(() => postgres?.stop());
 
 test("a deletion is on record for its member and plugin from its start, begun twice or not, to its end", async () => {
   const deletions = createPluginDeletions(pool);
-  await deletions.begin(asUser(ALICE), NOTES);
-  await deletions.begin(asUser(ALICE), NOTES);
+  const older = await deletions.begin(asUser(ALICE), NOTES);
+  const newer = await deletions.begin(asUser(ALICE), NOTES);
   await deletions.begin(asUser(ALICE), FEED);
   await deletions.begin(asUser(BOB), NOTES);
   expect((await deletions.keys(ALICE)).size).toBe(2);
-  await deletions.end(ALICE, NOTES);
+  expect(await deletions.stands(asUser(ALICE), NOTES, older)).toBe("newer");
+  expect(await deletions.stands(asUser(ALICE), NOTES, newer)).toBe("own");
+  // The one before it does not end it.
+  await deletions.end(ALICE, NOTES, older);
+  expect((await deletions.keys(ALICE)).size).toBe(2);
+  await deletions.end(ALICE, NOTES, newer);
+  expect(await deletions.stands(asUser(ALICE), NOTES, newer)).toBe("ended");
   expect([...(await deletions.keys(ALICE))]).toEqual([FEED]);
   expect([...(await deletions.keys(BOB))]).toEqual([NOTES]);
+});
+
+test("one an account's deletion took off the record has not ended, also once they are back as another user", async () => {
+  const deletions = createPluginDeletions(pool);
+  const begun = await deletions.begin(asUser(BOB), FEED);
+  await deletions.end(BOB, FEED, begun);
+  const before = { did: BOB, userId: crypto.randomUUID() } as ReturnType<typeof asUser>;
+  const answer = deletions.stands(before, FEED, begun).catch((error: unknown) => (error as { code?: string }).code);
+  expect(await answer).toBe("store.superseded");
 });
 
 test("none begins for someone with no account", async () => {
