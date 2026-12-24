@@ -53,7 +53,8 @@ change that cannot safely be ignored comes as a policy of another type (`@atprot
 
 1. If others could read the space or its list, the member gets a security notice (`space_open`). If no such notice is there
    and none can be stored, unset changes nothing and writes nothing.
-2. unset takes back what is wider (`com.atproto.space.updateSpace`), keeps every limit it found, and reads the policy again.
+2. unset reads the policy once more, and leaves it alone if another app changed it since. Otherwise it takes back what is
+   wider (`com.atproto.space.updateSpace`), keeps every limit it found, and reads the policy again.
    The list of people stays when the type does. A policy of another type has no such list, so it starts empty.
 3. Only then does the write go on, and the member is told that the space is closed (`space_closed`). Otherwise the save
    fails, and nothing is stored there.
@@ -90,7 +91,8 @@ What stays open:
 
 - From another app's change to the next write or the next daily look. A member whose permission for unset has ended is not
   looked at until they sign in again.
-- Between reading the policy and the write itself: no space write takes a condition on the policy.
+- Between reading the policy and the write itself: no space write takes a condition on the policy. Nor does the update that
+  closes a space, so rules another app sets in the moment between the last look and that update are written over.
 - **Somebody else's inbox.** A host tells a space's policy only to its owner, so a sender can't know whether an inbox can
   be read by others, and a request or an answer may go into one that can. The recipient's own next write there or daily look closes it.
 - A credential the host gave out while a space was open works until it expires. What was read stays read, so what was in

@@ -31,8 +31,8 @@ spaces use the same functions.
 - **The copy that stays is written first.** Before a move takes a card's other copy away, it writes the page of the copy
   that stays, also when nothing changes there. That ends the fence every older batch was built on.
 
-- **Relationship records use it too.** A block, follow, friendship and the rest of what `modules/graph` keeps in the private
-  space go in such a batch each. Ending something ends the fence before it reads, so an older write cannot arrive later and
+- **Relationship records and bookmarks use it too.** A block, follow, friendship and the rest of what `modules/graph` keeps
+  in the private space, and each bookmark, go in such a batch each. Ending something ends the fence before it reads, so an older write cannot arrive later and
   bring back what was not there to end. A refused one is built again, up to five times, while its lock is held.
 - **Copies are made only from a private page that no earlier batch can still change.** The turn that makes them first ends
   the fence there, unless its own save has just done that. Otherwise a save that outlived its turn could change the
@@ -55,7 +55,7 @@ never changes. The other key is a time: when the last batch was made. The space'
 
 - **A sign-in from before the fence.** Its permission names the space's collections one by one, so it may not write this
   one. The host refuses the batch and writes nothing, and nothing is sent again without the fence, neither a page's
-  batch nor a relationship record: the answer is `scope_missing`, and the member is asked to sign in again.
+  batch nor a relationship record or bookmark: the answer is `scope_missing`, and the member is asked to sign in again.
   Nor are copies made for others from the private page: without its fence ended, a late batch could still change it.
 
   **This ships only after the staging reset** that ends every sign-in there. Until every sign-in from before the fence
