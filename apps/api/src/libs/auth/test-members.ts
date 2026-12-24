@@ -24,8 +24,8 @@ export async function startTestMembers(
   readonly sessions: Sessions;
   /** Deletes the caller's user and sessions; what an erasure clears before them is not this support's. */
   readonly accounts: AccountsPort;
-  /** Signs `did` in as `asUser(did)` on one more browser, a member from the first, and gives the bearer token web would hold for it. */
-  signIn(did: Did): Promise<string>;
+  /** Signs `did` in as `asUser(did)` on one more browser and gives the bearer token web would hold for it. They agreed to the terms, unless `terms` says not. */
+  signIn(did: Did, terms?: "not agreed"): Promise<string>;
   close(): Promise<void>;
 }> {
   const authDatabase = createAuthDatabase({
@@ -54,7 +54,7 @@ export async function startTestMembers(
       log,
     }),
     accounts: createAccounts(auth, log, (_did, work) => work(new AbortController().signal)),
-    async signIn(did) {
+    async signIn(did, terms) {
       const email = `${createHash("sha256").update(did).digest("hex")}@did.invalid`;
       const token = `token-${crypto.randomUUID()}`;
       await postgres.sql(
@@ -62,8 +62,8 @@ export async function startTestMembers(
         `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())
            ON CONFLICT (did) DO NOTHING;
          WITH u AS (
-           INSERT INTO auth."user" (id, name, email, "emailVerified")
-             VALUES ('${asUser(did).userId}', '', '${email}', false)
+           INSERT INTO auth."user" (id, name, email, "emailVerified", "legalAcceptedAt")
+             VALUES ('${asUser(did).userId}', '', '${email}', false, ${terms === undefined ? "now()" : "NULL"})
              ON CONFLICT (email) DO UPDATE SET email = excluded.email RETURNING id
          ), a AS (
            INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt") SELECT '${did}', 'atproto', id, now() FROM u

@@ -1,6 +1,6 @@
 // The Authorizer port (shared/authz) decided from Postgres, as `backend`. Each decision reads the facts where they are
 // kept: app.member (Better Auth's accounts) says who owns a profile and an account, app.erased_member whose are gone,
-// app.erasure_pending whose are going, appview.account whose the host of their account serves, app.plugin_installation what a plugin may do, and app.profile_level who sees a page. Only the level is written for
+// app.erasure_pending whose are going, app.awaiting_agreement who has not agreed to the terms, appview.account whose the host of their account serves, app.plugin_installation what a plugin may do, and app.profile_level who sees a page. Only the level is written for
 // this: the choice itself is a record on the member's PDS. A fact that is missing denies; a read that fails or takes
 // too long is `unavailable`. Nothing here opens a page to followers, friends or chosen people: their spaces do.
 // Raw SQL, since one statement answers from several tables, through `compile`, so that a slow one is cancelled.
@@ -35,7 +35,7 @@ type Facts = {
   readonly erasing: boolean;
   /** The host of their account reports it inactive: deactivated, suspended or taken down. */
   readonly inactive: boolean;
-  /** The same of the member who asks, or theirs is erased or being erased; signed in again, until they agree to the terms. */
+  /** The same of the member who asks, or theirs is erased or being erased, or they have not agreed to the terms (yet, or again). */
   readonly askerOutside: boolean;
   readonly level: string | null;
   /** Whether the page's own record confirmed `level`; one it has not opens the page to nobody else. */
@@ -73,7 +73,8 @@ export function createPostgresAuthorizer({
           EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${owner}) AS erasing,
           EXISTS (SELECT 1 FROM appview.account WHERE did = ${owner} AND NOT active) AS inactive,
           EXISTS (SELECT 1 FROM appview.account WHERE did = ${asker}::text AND NOT active)
-            OR EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${asker}::text) AS "askerOutside",
+            OR EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${asker}::text)
+            OR EXISTS (SELECT 1 FROM app.awaiting_agreement WHERE did = ${asker}::text) AS "askerOutside",
           l.visibility AS level, coalesce(l.verified, false) AS verified,
           EXISTS (SELECT 1 FROM app.plugin_installation
              WHERE did = ${owner} AND plugin = ${plugin}::text AND enabled
@@ -136,7 +137,7 @@ const OWNER_ACTIONS: {
  * agreed to the terms since they deleted theirs; what is being erased is closed to everyone but its owner, their
  * plugins included, then the owner's own, then the page's level. A member whose account is inactive keeps their account
  * and the sight of their own page: nothing is saved, no plugin may do anything for them, nobody else reads it, and they read others' as a
- * visitor does, and so does whoever deleted their account and has not agreed to the terms again.
+ * visitor does, and so does whoever has not agreed to the terms, or not again since they deleted their account.
  */
 function allowed(
   principal: Principal,
@@ -167,7 +168,8 @@ function allowed(
 
 /**
  * The standing of `o.did` for shared/authz/public-page.ts. An inactive member is `inactive` also when their page is
- * closed for another reason: both keep the page from others, and only this one says how they read.
+ * closed for another reason: both keep the page from others, and only this one says how they read. So is a newcomer whose
+ * page is closed `leaving`, which keeps it closed and has them read as a visitor.
  */
 export const STANDING = sql`
           CASE
@@ -175,10 +177,11 @@ export const STANDING = sql`
               AND EXISTS (SELECT 1 FROM appview.account WHERE did = o.did AND NOT active) THEN 'inactive'
             WHEN EXISTS (SELECT 1 FROM app.account_leaving WHERE did = o.did) THEN 'leaving'
             WHEN EXISTS (SELECT 1 FROM app.profile_level
-              WHERE did = o.did AND NOT verified AND read_at > '-infinity') THEN 'closed'
-            WHEN EXISTS (SELECT 1 FROM app.member WHERE did = o.did)
-              THEN CASE WHEN EXISTS (SELECT 1 FROM appview.account WHERE did = o.did AND NOT active)
-                THEN 'inactive' ELSE 'member' END
+              WHERE did = o.did AND NOT verified AND read_at > '-infinity')
+              THEN CASE WHEN EXISTS (SELECT 1 FROM app.awaiting_agreement WHERE did = o.did)
+                THEN 'leaving' ELSE 'closed' END
+            WHEN EXISTS (SELECT 1 FROM app.awaiting_agreement WHERE did = o.did) THEN 'newcomer'
+            WHEN EXISTS (SELECT 1 FROM app.member WHERE did = o.did) THEN 'member'
             WHEN EXISTS (SELECT 1 FROM app.profile_level WHERE did = o.did) THEN 'closed'
             ELSE 'outsider'
           END`;

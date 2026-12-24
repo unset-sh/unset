@@ -18,6 +18,7 @@ read of Postgres (`libs/postgres/authorizer.ts`):
 | ---------------------------------------- | ---------------------------------------------------------------- |
 | Who owns a profile and an account        | `app.member`, a view of Better Auth's account rows               |
 | Whose account is erased, or being erased | `app.erased_member`, `app.erasure_pending`                       |
+| Who has not agreed to the terms          | `app.awaiting_agreement`, a view of Better Auth's users          |
 | Who sees a page: everyone, or signed in  | `app.profile_level`, once the page's own record has confirmed it |
 | What a plugin may do for a member        | `app.plugin_installation`: enabled, and the operations it holds  |
 
@@ -32,6 +33,9 @@ read of Postgres (`libs/postgres/authorizer.ts`):
   another member's profile goes by the recorded level alone.
 - **Whatever shows part of a page to someone other than its owner** asks `mayOpen` in `shared/authz/public-page.ts` first,
   a page for followers, friends or chosen people included. It also decides for people without an account here.
+- **Until a member has agreed to the terms** they read other people's pages as a visitor does, after their first sign-in
+  as after coming back from an erasure. Web asks them before anything else, but the API answers without web too. Newer
+  terms take nothing away.
 - **Every permission is written out** in `shared/authz/test-permission-cases.ts`, allowed and denied.
 
 Organisations, roles and communities have no permissions here until a feature writes them. Alex's rules for them

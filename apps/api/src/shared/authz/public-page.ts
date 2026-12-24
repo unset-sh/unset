@@ -8,17 +8,19 @@ import type { Did } from "../identity/index.ts";
 
 /**
  * What unset.sh holds about whoever a page belongs to. `member`: an account that signed in here. `outsider`: nothing at
- * all, which a read has established: no account, no erasure done or under way, no level recorded. `leaving`: erased
- * or being erased, also once they signed in again, until they agree to the terms. `closed`: their page only: back from an
+ * all, which a read has established: no account, no erasure done or under way, no level recorded. `newcomer`: a member who
+ * has not agreed to the terms yet: their page is as a member's, and they read as a visitor. `leaving`: erased
+ * or being erased, also once they signed in again, until they agree to the terms; or a newcomer whose page is closed. `closed`: their page only: back from an
  * erasure and not read again yet, one nobody could read for a day, or traces without the account they
  * belong to. `inactive`: a member whose account its host reports deactivated, suspended or taken down.
  */
-export type Standing = "member" | "outsider" | "leaving" | "closed" | "inactive";
+export type Standing = "member" | "newcomer" | "outsider" | "leaving" | "closed" | "inactive";
 
 /** Whether an owner of this standing shows their page to anyone else at all; not known for one that was not read. */
 export function opens(standing: Standing | undefined): Decision {
   switch (standing) {
     case "member":
+    case "newcomer":
     case "outsider":
       return "allow";
     case "leaving":
@@ -31,10 +33,11 @@ export function opens(standing: Standing | undefined): Decision {
   }
 }
 
-/** How someone of this standing, who is signed in, reads other people's pages: inactive or leaving, as a visitor does. */
+/** How someone of this standing, who is signed in, reads other people's pages: as a visitor does while inactive, leaving, or before they
+ * agreed to the terms. */
 export function readerOf(standing: Standing | undefined): "member" | "visitor" | "unknown" {
   if (standing === undefined) return "unknown";
-  return standing === "inactive" || standing === "leaving" ? "visitor" : "member";
+  return standing === "inactive" || standing === "leaving" || standing === "newcomer" ? "visitor" : "member";
 }
 
 export type PublicPages = {
@@ -67,7 +70,8 @@ export function createPublicPages({
   ): Promise<Decision> => {
     const open = opens(standing);
     if (open !== "allow") return open;
-    if (standing === "member" || level === "signed-in") return authorizer.may(principal, "read", ownProfile(owner));
+    if (standing === "member" || standing === "newcomer" || level === "signed-in")
+      return authorizer.may(principal, "read", ownProfile(owner));
     // Someone with public unset records who never signed in here: their record decides.
     return "allow";
   };

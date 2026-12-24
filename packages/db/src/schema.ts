@@ -698,6 +698,14 @@ export const member = app
   .as(sql`SELECT "accountId" AS did FROM auth.account WHERE "providerId" = 'atproto'`);
 
 /**
+ * The DID of each of those who has not agreed to the terms since they signed in, and so is no reader with a member's
+ * rights yet. It tells the API's role that much of `auth` and not when anybody agreed, or to what.
+ */
+export const awaitingAgreement = app.view("awaiting_agreement", { did: text().notNull() }).as(sql`
+  SELECT a."accountId" AS did FROM auth.account a JOIN auth."user" u ON u.id = a."userId"
+   WHERE a."providerId" = 'atproto' AND u."legalAcceptedAt" IS NULL`);
+
+/**
  * Whose account is erased (`gone`) or being erased (`going`): the one place that reads both tables together. Reads ask
  * this. A write that names a member asks `app.hold_account` (migration account_leaving), which also keeps an erasure
  * from passing it. `going` ends with the erasure's rows: from then on nothing of theirs may be kept, finished or not.
