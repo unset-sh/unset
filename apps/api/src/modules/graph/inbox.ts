@@ -2,9 +2,9 @@
 import { within } from "../../utils/within.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
-import type { Blocks } from "./blocks.ts";
+import { ALL_LISTS, type Blocks } from "./blocks.ts";
 import type { Context, Watch } from "./context.ts";
-import type { LeftAdmission, Ended } from "./contracts.ts";
+import type { AdmittingList, LeftAdmission, Ended } from "./contracts.ts";
 import { type Ref, refOf } from "./handshake.ts";
 import {
   friendStands,
@@ -34,6 +34,7 @@ import {
   OK,
   UNREAD,
   endingsFirst,
+  every,
   fail,
   field,
   followEvent,
@@ -191,6 +192,7 @@ export function createInbox(
     ports,
     own,
     members,
+    takeOff,
     now,
     reader,
     visit,
@@ -307,8 +309,8 @@ export function createInbox(
       return known === undefined || known.attempt === null || wasListed
         ? { ok: true, value: false }
         : followsAgain(me, from, watchFrom(me, from, known.attempt));
-    const dropped = await members.remove(me, "sh.unset.space.followers", [from]);
-    if (!dropped.ok) return fail(dropped.failure);
+    const dropped = await takeOff(me, ["sh.unset.space.followers"], [from]);
+    if (!dropped.ok) return dropped;
     const again = await theirFollow();
     if (!again.ok) {
       if (again.failure !== "pds_unreachable") return { ok: true, value: true };
@@ -401,8 +403,8 @@ export function createInbox(
     if (!keep.ok) return keep;
     if (keep.value === "away") return { ok: true, value: null };
     if (!keep.value) {
-      const off = await members.remove(owner, list, [person]);
-      if (!off.ok) return fail(off.failure);
+      const off = await takeOff(owner, [list], [person]);
+      if (!off.ok) return off;
       const listed = await members.list(owner, list);
       if (!listed.ok) return fail(listed.failure);
       if (listed.value.includes(person)) return fail("failed");
@@ -660,39 +662,44 @@ export function createInbox(
 
   /**
    * Takes anyone the member blocked off their followers, friends and people chosen, bars them from the inbox, and ends
-   * their friendship: a block may have stopped before it got that far, or another app made it. Answers whether anything was repaired.
+   * their friendship: a block may have stopped before it got that far, or another app made it. One of these that fails
+   * keeps none of the others from being tried. Answers whether anything was repaired.
    */
   async function repairLists(me: Did): Promise<Outcome<boolean>> {
     const shut = await hidden(me);
     if (!shut.ok) return shut;
     if (shut.value.blocked.size === 0) return { ok: true, value: false };
+    const { blocked } = shut.value;
     let moved = false;
-    for (const type of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
-      const listed = await members.list(me, type);
+    const repair = async (work: Promise<{ readonly ok: true } | ReturnType<typeof fail>>): Promise<Outcome> => {
+      const done = await work;
+      moved ||= done.ok;
+      return done.ok ? OK : fail(done.failure);
+    };
+    const strays = async (list: AdmittingList): Promise<Outcome> => {
+      const listed = await members.list(me, list);
       if (!listed.ok) return fail(listed.failure);
-      const stray = listed.value.filter((did) => shut.value.blocked.has(did));
-      if (stray.length === 0) continue;
-      const removed = await members.remove(me, type, stray);
-      if (!removed.ok) return fail(removed.failure);
-      moved = true;
-    }
-    const barred = await members.barred(me);
-    if (!barred.ok) return fail(barred.failure);
-    const unbarred = [...shut.value.blocked].filter((did) => !barred.value.includes(did));
-    if (unbarred.length > 0) {
-      const bar = await members.bar(me, unbarred);
-      if (!bar.ok) return fail(bar.failure);
-      moved = true;
-    }
+      const stray = listed.value.filter((did) => blocked.has(did));
+      return stray.length === 0 ? OK : repair(takeOff(me, [list], stray));
+    };
+    const unbarred = async (): Promise<Outcome> => {
+      const barred = await members.barred(me);
+      if (!barred.ok) return fail(barred.failure);
+      const left = [...blocked].filter((did) => !barred.value.includes(did));
+      return left.length === 0 ? OK : repair(members.bar(me, left));
+    };
+    const out = await every([...ALL_LISTS.map(strays), unbarred()]);
     // After all that keeps them out: a private space that is open to others takes no record of it.
     const friends = await own.list(me, FRIEND);
     if (!friends.ok) return fail(friends.failure);
+    let over: Outcome = OK;
     for (const { rkey, value } of friends.value) {
-      if (!shut.value.blocked.has(rkey) || field(value, "state") === "ended") continue;
-      const over = await endBlocked(me, rkey as Did);
-      if (!over.ok) return over;
-      moved = true;
+      if (!blocked.has(rkey) || field(value, "state") === "ended") continue;
+      const done = await repair(endBlocked(me, rkey as Did));
+      if (!done.ok) over = done;
     }
+    if (!out.ok) return out;
+    if (!over.ok) return over;
     return { ok: true, value: moved };
   }
 
@@ -709,13 +716,14 @@ export function createInbox(
     let delivered = false;
     // What waits for a new sign-in, or for someone else's, holds up nothing else and is not tried every few seconds.
     let waits = false;
+    let failed: ReturnType<typeof fail> | undefined;
     const onlyEndings = (): Outcome<Sent> => ({
       ok: true,
       value: { active: false, space: spaceOf(me, INBOX), waiting: [], delivered, pending, waits },
     });
     for (const record of endingsFirst(deliveries.value.filter(({ value }) => isUnfinished(value)))) {
       const ends = ENDINGS.has(field(record.value, "kind"));
-      if (!ends && !(await stillActive())) continue;
+      if (!ends && (failed !== undefined || !(await stillActive()))) continue;
       const kept = await own.get(me, DELIVERY, record.rkey);
       if (!kept.ok) return fail(kept.failure);
       if (kept.value === null) continue;
@@ -728,8 +736,12 @@ export function createInbox(
       if (!sent.delivered && !ends && !(await stillActive())) continue;
       delivered = true;
       if (!sent.delivered) pending = true;
-      if (!sent.local.ok) return sent.local;
+      if (sent.local.ok) continue;
+      // The other endings do not wait for this one, and nobody is let in before it.
+      failed ??= sent.local;
+      if (!ends || grantGone(sent.local.failure)) break;
     }
+    if (failed !== undefined) return failed;
     if (!(await stillActive())) return onlyEndings();
     const friends = await own.list(me, FRIEND);
     if (!friends.ok) return fail(friends.failure);
@@ -794,8 +806,8 @@ export function createInbox(
   }
 
   /**
-   * The last part of `reconcile`, under the member's lock: applies what `fetchNext` read and takes blocked accounts off
-   * the member's lists. Its value says what the visit saw when nothing moved: unanswered requests, notices and requests
+   * The last part of `reconcile`, under the member's lock: applies what `fetchNext` read. `repaired` is what
+   * `repairLists` came to before it. Its value says what the visit saw when nothing moved: unanswered requests, notices and requests
    * still waiting on the other side. Null when a delivery went out, a list was repaired or writers are left, so the
    * next visit should come soon, and then `stopped` is where; UNREAD when a writer could not be read or settled.
    */
@@ -804,6 +816,7 @@ export function createInbox(
     sent: Sent,
     fetched: Fetched,
     acceptances: readonly Acceptance[],
+    repaired: Outcome<boolean>,
     from: Stopped | undefined,
     away: Away,
   ): Promise<Part> {
@@ -813,7 +826,6 @@ export function createInbox(
     const unread = settled.value.unread || from?.unread === true;
     const { cursor } = settled.value;
     const rest = cursor === undefined ? {} : { stopped: { cursor, later, unread } };
-    const repaired = await repairLists(me);
     if (!repaired.ok) return { ...repaired, ...rest };
     if (cursor !== undefined) return { ok: true, value: null, ...rest };
     const accepted = await settleAcceptances(me, acceptances);
@@ -895,6 +907,7 @@ export function createInbox(
     settleInbox,
     sendPending,
     fetchAcceptances,
+    repairLists,
     settleNext,
     noticesFrom,
     applyNotices,

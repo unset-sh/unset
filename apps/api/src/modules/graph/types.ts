@@ -246,6 +246,11 @@ export const grantGone = (failure: Failure) => failure === "session_ended" || fa
 /** The caller's answer for a step taken with the other account's grant. */
 export const theirs = (failure: Failure): Failure => (grantGone(failure) ? "inbox_missing" : failure);
 export const OK = { ok: true as const, value: undefined };
+/** What `steps`, which do not need each other, came to once each was tried: the first failure, whatever the others did. */
+export async function every(steps: readonly Promise<Outcome<unknown>>[]): Promise<Outcome> {
+  const done = await Promise.all(steps.map((step) => step.catch(() => fail("failed"))));
+  return done.find((each) => !each.ok) ?? OK;
+}
 
 /** `reconcile`'s answer when every writer was tried and some could not be read, so they are tried again later. */
 export const UNREAD = "unread";

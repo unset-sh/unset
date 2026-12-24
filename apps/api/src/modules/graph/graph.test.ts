@@ -373,10 +373,11 @@ describe("ending something with somebody whose server is slow", () => {
     });
     expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: true } });
     expect(await own.get(A, "sh.unset.graph.follow", B)).toEqual({ ok: true, value: null });
-    expect(made.list(B, "sh.unset.space.followers").has(A)).toBe(true);
+    expect(made.list(B, "sh.unset.space.followers").has(A)).toBe(false);
     away = false;
     expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: false } });
-    expect(made.list(B, "sh.unset.space.followers").has(A)).toBe(false);
+    const left = [...made.spaces].filter(([key]) => key.startsWith(`${inboxOf(B)} ${A} sh.unset.graph.notice `));
+    expect(left.map(([, value]) => value)).toContainEqual(expect.objectContaining({ kind: "follow-ended" }));
   });
 
   test("an ending is not mistaken by what the other person says of it meanwhile", async () => {
