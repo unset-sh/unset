@@ -1,7 +1,7 @@
 // The OAuth client's state and session stores against real Postgres, connected
 // as `backend`. What they store is sealed, bound to its row, and read back only before it expires; a row that does not
 // open is deleted and reads as missing.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
@@ -345,6 +345,7 @@ const failureOf = (work: () => Promise<unknown>): Promise<unknown> =>
 
 describe("a started sign-in", () => {
   beforeEach(() => postgres.empty(database));
+  afterEach(() => postgres.empty(database));
   const times = () => admin("SELECT key, round(extract(epoch FROM expires_at - now())) FROM app.oauth_state");
 
   test("stored again takes the new value and its full time", async () => {
@@ -396,6 +397,7 @@ describe("the grants the hourly cleanup looks through", () => {
       ('${did("c")}', 's1.k1.x', 'k1', now() - interval '4 hours', NULL),
       ('${did("d")}', 's1.k1.x', 'k1', now() - interval '10 minutes', NULL)`);
   });
+  afterEach(() => postgres.empty(database));
   const tried = () => admin("SELECT did FROM app.oauth_session WHERE tried_at > now() - interval '1 minute'");
 
   test("are those stored long enough ago, the longest without a try first", async () => {
