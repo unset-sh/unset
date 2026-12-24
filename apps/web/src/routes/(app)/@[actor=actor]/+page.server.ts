@@ -146,7 +146,10 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
     const counted = await services().limiter.consume("friendAsk", { did: `${member.did} ${did}` });
     // Hours, not the moment that other limits last.
     if (!counted.ok)
-      return fail(429, { error: `You asked them recently. You can ask again ${againIn(counted.retryAfterS)}.`, kind });
+      return fail(429, {
+        error: `You've sent this person as many requests as you can for now. You can send another ${againIn(counted.retryAfterS)}.`,
+        kind,
+      });
   }
   const done = await services().accounts.relate(member.token, did, kind, ask, locals.deadline);
   if (!done.ok) {
