@@ -176,12 +176,59 @@ const missing = (wanted: readonly string[], found: readonly string[]) => {
   const have = new Set(found);
   return wanted.filter((uri) => !have.has(uri));
 };
+/** Asks Tap's administration API, as the indexer may. */
+function tapSays<T>(path: string): T {
+  const headers = { authorization: basic(adminPassword.tap) };
+  const answer = ask("probe-index", { url: `http://tap:2480${path}`, headers });
+  if (!("status" in answer) || answer.status !== 200)
+    throw new Error(`Tap answered ${path}: ${JSON.stringify(answer)}`);
+  return JSON.parse(answer.body) as T;
+}
+/** The newest revision of a repo as Tap has it and as the PDS has it. */
+function revisions({ did }: Account) {
+  const latest = ask("probe-pds", { url: `http://pds:2583/xrpc/com.atproto.sync.getLatestCommit?did=${did}` });
+  if (!("status" in latest) || latest.status !== 200) throw new Error(`getLatestCommit: ${JSON.stringify(latest)}`);
+  return { tap: tapSays<{ rev: string }>(`/info/${did}`).rev, pds: (JSON.parse(latest.body) as { rev: string }).rev };
+}
+/** How often each message is in the warnings and errors of Tap, or in what the indexer says of its channel. */
+function said(service: "tap" | "indexer") {
+  const times: Record<string, number> = {};
+  for (const line of compose("logs", "--no-color", "--no-log-prefix", service).split("\n")) {
+    const [, name] = (service === "tap" ? /"msg":"([^"]*)"/ : /"(index\.[a-z_]+)"/).exec(line) ?? [];
+    if (name !== undefined) times[name] = (times[name] ?? 0) + 1;
+  }
+  return times;
+}
+/** How far the records of `account` came, in counts and states alone: no record, key or DID. */
+function progress(account: Account, wanted: readonly string[]) {
+  const [onPds, inIndex] = [recordsOnPds(account), recordsInIndex(account)];
+  const { tap, pds } = revisions(account);
+  const { state, records } = tapSays<{ state: string; records: number }>(`/info/${account.did}`);
+  return {
+    acknowledged: wanted.length,
+    missingOnPds: missing(wanted, onPds).length,
+    missingInIndex: missing(wanted, inIndex).length,
+    tap: {
+      state,
+      records,
+      atRevisionOfPds: tap === pds,
+      // The sequence number of the last event the PDS sent since Tap started: 0 when it sent none.
+      lastEvent: tapSays<{ firehose?: number }>("/stats/cursors").firehose,
+      ...tapSays<object>("/stats/outbox-buffer"),
+      ...tapSays<object>("/stats/resync-buffer"),
+      said: said("tap"),
+    },
+    indexer: said("indexer"),
+  };
+}
 const indexed = (account: Account, wanted: readonly string[], withinMs = 120_000) =>
   until(
     "every acknowledged record in the index",
     () => (missing(wanted, recordsInIndex(account)).length === 0 ? true : undefined),
     withinMs,
-  );
+  ).catch((cause: unknown) => {
+    throw new Error(`records are missing in the index: ${JSON.stringify(progress(account, wanted))}`, { cause });
+  });
 const kill = (service: string) => run(["docker", "kill", "--signal", "KILL", container(service)]);
 
 const sqliteMode = (step: "watch" | "read") =>
@@ -447,20 +494,6 @@ describe("Tap while its proxy is away", () => {
     await indexed(known, ofKnown);
     await indexed(added, ofAdded, RETRIES);
   }, 600_000);
-
-  /** The newest revision of a repo as Tap has it and as the PDS has it. */
-  const revisions = ({ did }: Account) => {
-    const rev = (from: Place, request: Asked) => {
-      const answer = ask(from, request);
-      if (!("status" in answer) || answer.status !== 200) throw new Error(`${request.url}: ${JSON.stringify(answer)}`);
-      return (JSON.parse(answer.body) as { rev: string }).rev;
-    };
-    const headers = { authorization: basic(adminPassword.tap) };
-    return {
-      tap: rev("probe-index", { url: `http://tap:2480/info/${did}`, headers }),
-      pds: rev("probe-pds", { url: `http://pds:2583/xrpc/com.atproto.sync.getLatestCommit?did=${did}` }),
-    };
-  };
 
   // Tap at 4f47add4 drops a commit when it cannot look up the account's key, and moves on (cmd/tap/firehose.go
   // `ProcessCommit`). It keeps a key for a day, but only in memory. Its later resync sends what was added or changed and
