@@ -11,7 +11,7 @@ import { commitProfileAsIs } from "../../shared/documents/repo-head.ts";
 import { type ProfileField, type StoredBlob, chosenAvatar, readField } from "../../shared/records/profile.ts";
 import { type FieldRefusal, type ProfileRecord, parseEdit, withEdit, withAvatar } from "./profile.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
-import { createVersionedRecord, type RecordStore } from "../../shared/documents/record-store.ts";
+import { type Built, createVersionedRecord, type RecordStore } from "../../shared/documents/record-store.ts";
 import {
   changeUnread,
   heldFor,
@@ -59,6 +59,52 @@ export const dropAvatarIn =
     });
     return saved.ok ? { ok: true, dropped } : { ok: false, reason: "failure" in saved ? saved.failure : "failed" };
   };
+
+/**
+ * `store` as if a deleted picture were not the avatar, which it is again in a repo that was put back to an earlier state:
+ * the member sees what others see, and no save here brings it back. `isGone`: of avatar `file` in version `cid`; `untold`
+ * until the index has that version. `commit`: the profile as it is, for a member who chooses the same picture again: a
+ * server makes no commit of a record it is given unchanged (putRecord), and only one says that they chose it.
+ */
+export function withoutGoneAvatar(
+  store: ProfileStore,
+  isGone: (did: Did, file: string, cid: string | null) => Promise<"yes" | "no" | "untold">,
+  commit: (did: Did) => Promise<{ readonly ok: true } | { readonly ok: false; readonly failure: WriteFailure }>,
+): ProfileStore {
+  const goneFrom = async (did: Did, value: unknown, cid: string | null) => {
+    const file = chosenAvatar(value);
+    // Not told is told to the caller, which says that it cannot be read now.
+    // ast-grep-ignore: no-silent-catch
+    return file === undefined ? "no" : isGone(did, file, cid).catch(() => "unread" as const);
+  };
+  const without = (value: unknown) => withAvatar(value as ProfileRecord, null);
+  const unreadable = { ok: false, failure: "pds_unreachable" } as const;
+  return {
+    async load(did) {
+      const loaded = await store.load(did);
+      if (!loaded.ok) return loaded;
+      const gone = await goneFrom(did, loaded.value, loaded.cid);
+      if (gone === "unread") return unreadable;
+      return gone === "no" ? loaded : { ...loaded, value: without(loaded.value) };
+    },
+    async save<E extends string>(did: Did, build: (existing: unknown, cid: string | null) => Built<ProfileRecord, E>) {
+      const loaded = await store.load(did);
+      if (!loaded.ok) return loaded;
+      const gone = await goneFrom(did, loaded.value, loaded.cid);
+      if (gone === "no") return store.save(did, build);
+      if (gone !== "yes") return unreadable;
+      // Another version than the one that was looked at is not written over.
+      const saved = await store.save<E | "moved">(did, (existing, cid) =>
+        cid === loaded.cid ? build(without(existing), cid) : { ok: false, code: "moved" },
+      );
+      if ("code" in saved)
+        return saved.code === "moved" ? { ok: false, failure: "conflict" } : { ok: false, code: saved.code };
+      if (!saved.ok || saved.cid !== loaded.cid) return saved;
+      const again = await commit(did);
+      return again.ok ? saved : again;
+    },
+  };
+}
 
 export type Profile = {
   readonly did: Did;

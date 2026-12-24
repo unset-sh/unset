@@ -8,7 +8,7 @@ import {
   type Narrowing,
   isCurrent,
   outsideRead,
-  pictureFile,
+  isAvatarGone,
   WHOLE_PAGE,
 } from "../../shared/documents/narrowing.ts";
 import { gonePictures, withoutPicturesIn } from "../../shared/documents/card-pictures.ts";
@@ -245,8 +245,11 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const own = viewer === resolved.did;
       // The changes before the records they hold back: a record read later is never older than what is known of it. The
       // account's standing comes with the records, since deleting the account removes the changes.
-      const narrowings = own ? [] : await narrowingsOf(resolved.did);
-      if (narrowings === undefined) return { ok: false, reason: "unavailable" };
+      const changes = await narrowingsOf(resolved.did);
+      if (changes === undefined && !own) return { ok: false, reason: "unavailable" };
+      const narrowings = own ? [] : (changes ?? []);
+      // The member sees a deleted picture as their avatar while it is not gone, and from then on what others see.
+      const pictures = own ? (changes ?? []).filter((each) => !holds(each)) : narrowings;
       // Neither an erased member nor an inactive account has a page here, although its PDS may still answer for it.
       const { standing, records: indexed } = (await options.index?.open(
         resolved.did,
@@ -294,7 +297,8 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const displayName = readField("displayName", member.profile);
       const description = readField("description", member.profile);
       const chosen = chosenAvatar(member.profile);
-      const avatar = narrowings.some((each) => holds(each) && pictureFile(each) === chosen) ? undefined : chosen;
+      const hidden = chosen !== undefined && isAvatarGone(pictures, chosen, member.profileHad);
+      const avatar = hidden ? undefined : chosen;
       const held = heldLevels(narrowings);
       return {
         ok: true,

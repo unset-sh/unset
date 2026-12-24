@@ -139,9 +139,13 @@ function memoryPds() {
           const [on, path] = [shelf(repo), `${String(body.collection)}/${String(body.rkey)}`];
           const stored = on.records.has(path) ? await recordCid(on.records.get(path)) : null;
           if (body.swapRecord !== undefined && body.swapRecord !== stored) return refused("InvalidSwap");
-          on.records.set(path, body.record);
-          on.next();
-          return Response.json({ uri: `${repo}/${path}`, cid: await recordCid(body.record) });
+          const cid = await recordCid(body.record);
+          // As a PDS (@atproto/pds 0.6.0, putRecord.js): the same version again is no commit.
+          if (cid !== stored) {
+            on.records.set(path, body.record);
+            on.next();
+          }
+          return Response.json({ uri: `${repo}/${path}`, cid });
         }
         case "com.atproto.repo.applyWrites":
           if (body.swapCommit !== (await recordCid({ head: shelf(repo).head }))) return refused("InvalidSwap");

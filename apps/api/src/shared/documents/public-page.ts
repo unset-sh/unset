@@ -298,6 +298,8 @@ export async function publicMember(
   | {
       readonly ok: true;
       readonly profile: unknown;
+      /** How the index has the profile, null when it was read elsewhere. */
+      readonly profileHad: Had | null;
       readonly cards: readonly PublicCard[];
       /** Who the member lets see their page (visibility.ts `readVisibility`). */
       readonly visibility: Visibility;
@@ -320,6 +322,7 @@ export async function publicMember(
     ? {
         ok: true,
         profile: profile.ok ? profile.value : {},
+        profileHad: (profile.ok ? profile.indexed : undefined) ?? null,
         cards: page.cards,
         visibility: page.visibility,
         ...(page.noPage ? { noPage: true } : {}),

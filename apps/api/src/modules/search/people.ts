@@ -7,7 +7,13 @@ import { chosenAvatar, readField } from "../../shared/records/profile.ts";
  * A row the index proposes: the account and its profile record. The index's own handle finds it, and is never shown.
  * `byHandle`: only that handle holds the words searched for, and the account may have changed it since.
  */
-export type PersonCandidate = { readonly did: Did; readonly value: unknown; readonly byHandle: boolean };
+export type PersonCandidate = {
+  readonly did: Did;
+  readonly value: unknown;
+  readonly byHandle: boolean;
+  /** The member deleted the picture the profile names as their avatar (narrowing.ts `isAvatarGone`). */
+  readonly avatarGone?: boolean;
+};
 
 export type Person = HandleNames & {
   readonly did: string;
@@ -28,7 +34,7 @@ export const isStillFound = (row: PersonCandidate, words: string | null, handle:
 export function personOf(row: Omit<PersonCandidate, "byHandle">, handle: HandleVerdict): Person {
   const displayName = readField("displayName", row.value);
   const description = readField("description", row.value);
-  const avatar = chosenAvatar(row.value);
+  const avatar = row.avatarGone === true ? undefined : chosenAvatar(row.value);
   return {
     did: row.did,
     ...namesOf(handle),

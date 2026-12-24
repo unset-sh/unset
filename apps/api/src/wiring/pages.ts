@@ -1,6 +1,5 @@
 // Members' pages: the profile and its avatar, the page's level and the audiences' copies of it, its cards and styles,
 // and whether search and AI may list it. Every write to a page holds that page's lease (shared/documents/page-lease.ts).
-import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
 import { createWebpUpload } from "../libs/atproto/pds/blob-upload.ts";
 import { createRecordStore } from "../libs/atproto/pds/record-store.ts";
 import { createPrivatePages, createPrivateSpace } from "../libs/atproto/pds/space-repo.ts";
@@ -32,12 +31,13 @@ export function wirePages(
     finishPage,
     copies,
     dropAvatar,
+    profileStore,
   }: PageCards,
   { raisePluginEvent }: PluginWiring,
   pageJob: Pick<PageJob, "prompt">,
 ) {
   const profiles = createProfiles({
-    store: createProfileStore(leasedCall),
+    store: profileStore,
     handleOf: async (did) => {
       const verdict = await identity.handleOf(did);
       return verdict.status === "verified" ? verdict.handle : undefined;

@@ -5,10 +5,11 @@
 // Raw SQL: each read answers from several tables at once, which the builder has no FROM for.
 import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
-import { BEHIND, WHOLE_PAGE } from "../../shared/documents/narrowing.ts";
+import { BEHIND, isAvatarGone, type Narrowing, pictureRow, WHOLE_PAGE } from "../../shared/documents/narrowing.ts";
 import { SHARED_VISIBILITIES } from "@unset-sh/authz/visibility";
 import type { PersonCandidate } from "../../modules/search/people.ts";
-import type { RepoKnown } from "../../shared/documents/public-page.ts";
+import type { Had, RepoKnown } from "../../shared/documents/public-page.ts";
+import { chosenAvatar } from "../../shared/records/profile.ts";
 import { newestOf, reachedOf } from "./page-narrowings.ts";
 import type { Pool } from "./pool.ts";
 
@@ -177,8 +178,12 @@ export function createAppviewIndex(pool: Pool) {
       const escaped = words?.replace(/[\\%_]/g, "\\$&") ?? null;
       const contains = escaped === null ? null : `%${escaped}%`;
       const prefix = escaped === null ? null : `${escaped}%`;
-      return await db.execute<PersonCandidate>(sql`
-        SELECT p.did, p.value,
+      const rows = await db.execute<
+        PersonCandidate & Had & { deletion: Pick<Narrowing, "state" | "sourceCid"> | null }
+      >(sql`
+        SELECT p.did, p.value, p.since_rev AS since, coalesce(p.seen_live, false) AS live,
+          (SELECT jsonb_build_object('state', d.state, 'sourceCid', d.source_cid) FROM app.page_narrowing d
+            WHERE d.did = p.did AND d.card = ${pictureRow("")} || (p.value->'avatar'->'ref'->>'$link')) AS deletion,
           (${contains}::text IS NOT NULL AND (p.value->>'displayName' ILIKE ${contains}) IS NOT TRUE
             AND (p.value->>'description' ILIKE ${contains}) IS NOT TRUE) AS "byHandle"
         FROM appview.record p
@@ -207,6 +212,12 @@ export function createAppviewIndex(pool: Pool) {
               THEN (p.value->>'createdAt')::timestamptz END END DESC NULLS LAST,
           p.indexed_at DESC, p.did
         LIMIT ${limit} OFFSET ${offset}`);
+      return rows.map(({ did, value, byHandle, since, live, deletion }) => {
+        const file = chosenAvatar(value);
+        const changes = file === undefined || deletion === null ? [] : [{ ...deletion, card: pictureRow(file) }];
+        const avatarGone = file !== undefined && isAvatarGone(changes, file, { since, live });
+        return { did, value, byHandle, ...(avatarGone ? { avatarGone } : {}) };
+      });
     },
   };
 }
