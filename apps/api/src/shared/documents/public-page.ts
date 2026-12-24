@@ -111,6 +111,12 @@ export function cardRef(did: string, uri: string): CardRef | undefined {
   return { uri, rkey };
 }
 
+/** The record key of this account's card that `entry`, a page's entry of any shape, names; undefined when it names none. */
+export function cardKey(did: string, entry: unknown): string | undefined {
+  const uri = typeof entry === "object" && entry !== null ? (entry as { uri?: unknown }).uri : undefined;
+  return typeof uri === "string" ? cardRef(did, uri)?.rkey : undefined;
+}
+
 /**
  * The stored page as the lexicon reads it, each broken field read as absent: a broken entry drops its card, a broken
  * visibility reads as owner-only. Undefined when the page cannot be read.

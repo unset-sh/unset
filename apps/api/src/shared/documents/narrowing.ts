@@ -5,7 +5,7 @@
 import { isVisibility } from "@unset-sh/authz/visibility";
 import type { Standing } from "../authz/public-page.ts";
 import type { Did } from "../identity/index.ts";
-import { CARD_COLLECTION, cardRef, type Had, type PublicRecordRead, type RepoKnown } from "./public-page.ts";
+import { CARD_COLLECTION, cardKey, type Had, type PublicRecordRead, type RepoKnown } from "./public-page.ts";
 import { cardVisibility, MAIN_PAGE, narrows, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
 
 /** The `card` of a change to the whole page. */
@@ -279,10 +279,6 @@ export async function letGo(narrowings: Narrowings, did: Did, { row, before }: H
 export const heldLevels = (narrowings: readonly Narrowing[]): ReadonlyMap<string, Visibility> =>
   new Map(narrowings.filter((each) => each.card !== WHOLE_PAGE && holds(each)).map((each) => [each.card, each.level]));
 
-const keyOf = (did: string, entry: unknown): string | undefined => {
-  const uri = typeof entry === "object" && entry !== null ? (entry as { uri?: unknown }).uri : undefined;
-  return typeof uri === "string" ? cardRef(did, uri)?.rkey : undefined;
-};
 const objectOf = (value: unknown): Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 
@@ -309,7 +305,7 @@ export function heldPage(did: string, page: unknown, narrowings: readonly Narrow
     ...(Array.isArray(record.cards)
       ? {
           cards: (record.cards as unknown[]).map((entry) => {
-            const level = levels.get(keyOf(did, entry) ?? "");
+            const level = levels.get(cardKey(did, entry) ?? "");
             if (level === undefined) return entry;
             const own = (entry as { visibility?: unknown }).visibility;
             return {
@@ -423,7 +419,7 @@ export function outsideRead(did: string, narrowings: readonly Narrowing[], read:
         ...page,
         ...(capped && limit !== undefined ? { visibility: stricter(readVisibility(page), limit) } : {}),
         ...(Array.isArray(page.cards)
-          ? { cards: (page.cards as unknown[]).filter((entry) => !levels.has(keyOf(did, entry) ?? "")) }
+          ? { cards: (page.cards as unknown[]).filter((entry) => !levels.has(cardKey(did, entry) ?? "")) }
           : {}),
       },
     };
