@@ -12,7 +12,7 @@ import { createDb, type Db, type Pool, type Tx } from "@unset-sh/db";
 import { appviewComparison, appviewPageChange, appviewReaderTurn, appviewRecord } from "@unset-sh/db/schema";
 import { and, eq, gt, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
-import { MAIN_PAGE, narrows, PAGE_COLLECTION, readVisibility } from "../../shared/documents/visibility.ts";
+import { namesLevel, MAIN_PAGE, narrows, PAGE_COLLECTION, readVisibility } from "../../shared/documents/visibility.ts";
 import { revisionTime } from "../atproto/revision.ts";
 import { asIndexed, isMainPage, type TapEvent } from "../tap/event.ts";
 import { PUBLIC_RECORDS } from "../tap/public-records.ts";
@@ -134,14 +134,15 @@ async function writeRecord(db: Tx, event: RecordEvent, limit?: Limit, known = fa
 async function writeMainPage(tx: Tx, event: RecordEvent, limit?: Limit, known = false): Promise<Written> {
   if (limit) await within(limit, tx);
   const { did, collection, rkey, write } = event;
-  const [prior] = await tx.execute<{ visibility: unknown }>(sql`
-    SELECT value->'visibility' AS visibility FROM appview.record
+  const [prior] = await tx.execute<{ value: unknown }>(sql`
+    SELECT value FROM appview.record
     WHERE did = ${did} AND collection = ${collection} AND rkey = ${rkey}
     FOR UPDATE`);
   const written = await writeRecord(tx, event, limit, known);
-  const next = write.action === "delete" ? undefined : (write.value as { visibility?: unknown }).visibility;
-  if (written !== "nothing" && (prior === undefined || !Bun.deepEquals(prior.visibility ?? undefined, next)))
-    await pageChanged(tx, did, limit);
+  const next = write.action === "delete" ? null : write.value;
+  // Its cards ask whether it names a level at all (`cardsLevel`), others only which.
+  const same = (was: unknown) => readVisibility(was) === readVisibility(next) && namesLevel(was) === namesLevel(next);
+  if (written !== "nothing" && (prior === undefined || !same(prior.value))) await pageChanged(tx, did, limit);
   return written;
 }
 
@@ -499,7 +500,9 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
                 : now === undefined || !PUBLIC_RECORDS.has(collection);
               if (!takesAway) continue;
             }
-            if (row.unconfirmed && now?.cid === cid && collection === CARD_COLLECTION)
+            // A card that is confirmed or put right here was not seen being written: the page job asks about one that was
+            // closed. It looks after this is stored, whether or not a look is under way.
+            if (collection === CARD_COLLECTION && now !== undefined && (row.unconfirmed || now.cid !== cid))
               await pageChanged(tx, did, limit);
             if (now?.cid === cid && PUBLIC_RECORDS.has(collection)) {
               right.push({ collection, rkey });

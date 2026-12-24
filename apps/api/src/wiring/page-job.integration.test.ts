@@ -910,8 +910,8 @@ async function publicPage(visibility: string | undefined = "public") {
 }
 /** Later than every revision there is. */
 const LATER = "3zzzzzzzzzz2z";
-/** What is known of the repo becomes the revision it is at, as an operator says it (docs/libs.md). */
-const takenAsItIs = async (who: Member) => {
+/** As if the repo had come past all that is known of it: `LATER` is no revision it can reach. */
+const caughtUp = async (who: Member) => {
   const [rev, { did }] = [await who.rev(), who];
   await sql(`UPDATE appview.deletion SET rev = '${rev}' WHERE did = '${did}' AND rev > '${rev}';
     UPDATE appview.record SET since_rev = '${rev}', seen_live = false WHERE did = '${did}' AND since_rev > '${rev}';
@@ -1052,8 +1052,8 @@ test.each(["in", "out"])(
       [],
     ]);
     expect(app.logged("page.sync_failed")[0]).toMatchObject({ reason: "cards" });
-    // Whoever runs that PDS says that the repo was put back.
-    await takenAsItIs(alice);
+    // It has caught up.
+    await caughtUp(alice);
     await makeDue();
     await until(async () => !(await queued(alice)));
     expect([await level(alice), await pluginMayRead(alice)]).toEqual(["public true", "allow"]);
@@ -1151,7 +1151,7 @@ test("batches of an earlier turn to the repo and the space, at a PDS that was pu
     expect([await level(alice), await deletion(), await alice.rev()]).toEqual(["signed-in true", "moving", before]);
 
     // Caught up: both earlier batches are ended before anything is over or copied.
-    await takenAsItIs(alice);
+    await caughtUp(alice);
     expect(await pass()).toBe("done");
     expect(await deletion()).toBe("finished");
     for (const { release } of batches) release();
@@ -1189,7 +1189,7 @@ test("an older version of a page publishes nothing to its audiences until the PD
   const app = start("only");
   await until(() => app.logged("page.sync_failed").length > 0);
   expect(await alice.friendsHave()).toEqual([]);
-  await takenAsItIs(alice);
+  await caughtUp(alice);
   await makeDue();
   await settles(alice, "first");
 }, 60_000);

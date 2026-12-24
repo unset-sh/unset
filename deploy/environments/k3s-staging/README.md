@@ -197,9 +197,11 @@ of already or that was taken back (`notice-events`,
 commit's own does not stop them.
 
 Some migrations take away what a running API relies on. The manifest has the number of the last one like that
-(`unset.sh/schema`), and when the running copies have another, or none, `deploy.sh` stops both before it migrates. The site is then away until
+(`unset.sh/schema`), and when the running copies have another, or none, `deploy.sh` stops both, and the indexer where one runs, before it migrates. The site is then away until
 the new copies are ready, and stays away if the migration fails: correct it and run it again. The first is
-`20261223175205`, which takes the foreign key that earlier copies sign browsers out by. Whoever adds such a migration
+`20261223175205`, which takes the foreign key that earlier copies sign browsers out by. After `20261224084000` earlier
+copies would leave the proof that a member wants one version of a page or card on another
+([why](../../../apps/api/docs/domains.md#a-repo-put-back-to-an-earlier-state)). Whoever adds such a migration
 puts its number in [kubernetes.yaml](../../services/unset/kubernetes.yaml), in the same commit.
 
 The manifest also names where the API's plugins come from and that an operator approves them (`unset.sh/plugin-source`).

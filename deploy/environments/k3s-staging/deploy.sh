@@ -129,6 +129,8 @@ stop_other() {
   echo "Stopping the running API: its $what (${live:-unnamed}) differ from this commit's (${next:-unnamed})"
   # In the foreground: it ends once the last pod is gone.
   k delete deployment/api --ignore-not-found --cascade=foreground --wait
+  # The indexer writes the same tables, where one runs beside the API.
+  if [[ $mark == schema ]]; then k delete deployment/indexer --ignore-not-found --cascade=foreground --wait; fi
 }
 # Migrations only go forward, so a commit without the last one of those that the database has had cannot run on it. Each
 # database's is kept under its own name: a next one starts empty.

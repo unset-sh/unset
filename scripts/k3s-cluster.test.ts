@@ -427,12 +427,13 @@ test("the schema the manifest names is one of this repository's migrations", () 
   expect(readdirSync(join(root, MIGRATIONS)).filter((name) => name.startsWith(`${SCHEMA}_`))).toHaveLength(1);
 });
 
-test("a schema that earlier copies cannot run on: every running API is gone, and the schema kept, before the migration", async () => {
+test("a schema that earlier copies cannot run on: every running API and indexer is gone, and the schema kept, before the migration", async () => {
   const { code, out, err } = await deployBeside(LOCKS, undefined, undefined, { FAKE_SCHEMA: "" });
   expect({ code, err }).toEqual({ code: 0, err: "" });
   expect(out).toContain("Stopping the running API: its schemas");
   const order = [
     "delete deployment/api --ignore-not-found --cascade=foreground --wait",
+    "delete deployment/indexer --ignore-not-found --cascade=foreground --wait",
     `"SCHEMA.unset": "${SCHEMA}"`,
     "delete job migrate",
     "-l unset.sh/phase=app ",

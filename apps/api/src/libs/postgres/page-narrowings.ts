@@ -251,7 +251,7 @@ export function createPageNarrowings(pool: Pool): Narrowings &
       }>(sql`
         SELECT ${newestOf(did)} AS newest, ${reachedOf(did)} AS reached,
           (SELECT visibility FROM app.profile_level WHERE did = ${did} AND read_at > '-infinity') AS level,
-          (SELECT jsonb_strip_nulls(jsonb_build_object('visibility', value->'visibility')) FROM appview.record
+          (SELECT value FROM appview.record
             WHERE did = ${did} AND collection = ${PAGE_COLLECTION} AND rkey = ${MAIN_PAGE}) AS page,
           (SELECT coalesce(jsonb_object_agg(CASE WHEN r.collection = ${PAGE_COLLECTION} THEN ${WHOLE_PAGE} ELSE r.rkey END,
                     jsonb_build_object('cid', r.cid, 'since', r.since_rev, 'live', r.seen_live)), '{}')

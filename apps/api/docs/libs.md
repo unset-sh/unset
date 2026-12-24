@@ -1175,23 +1175,8 @@ Two more parts are off by default.
   SQLSTATE 55P03 or 57014, and how long transactions of the role `indexer` last.
 - **A repo put back for real.** Its PDS then shows and opens nothing here: what waits stays unseen, and a page stays as closed as
   it was. After the member's next write the comparison takes the repo as it is, and what was closed or deleted here stays
-  hidden until its member chooses ([how](domains.md#a-repo-put-back-to-an-earlier-state)). An operator can end it sooner for one account, as `migrator`, once
-  whoever runs that PDS has said that the repo was put back. `<rev>` is what `com.atproto.sync.getLatestCommit` answers:
-
-  ```sql
-  BEGIN;
-  SELECT appview.hold_records('<did>');
-  UPDATE appview.deletion SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
-  UPDATE appview.record SET since_rev = '<rev>', seen_live = false WHERE did = '<did>' AND since_rev > '<rev>';
-  UPDATE appview.record SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
-  UPDATE app.page_narrowing SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
-  INSERT INTO appview.comparison_due (did, due_at) VALUES ('<did>', now())
-    ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0, version = pg_catalog.gen_random_uuid();
-  COMMIT;
-  ```
-
-  Without `PG_INDEXER_PASSWORD` that shows what waits and corrects nothing else. An old write Tap still holds from after `<rev>` is no longer
-  known to be old.
+  hidden until its member chooses ([how](domains.md#a-repo-put-back-to-an-earlier-state)). Nobody can end it sooner:
+  setting revisions back in the database would make what came back look as if it had been there all along.
 
 - **Work that grows with an account or a backlog.** Choosing 25 of the records that wait goes over all of the account's, and
   choosing who is due over everyone who is. The accounts that wait for their server's turn are kept in memory without a

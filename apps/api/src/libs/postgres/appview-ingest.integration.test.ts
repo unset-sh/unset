@@ -296,6 +296,16 @@ describe("the index", () => {
     expect(await queued()).toBe(0);
     await store.apply(page("3n3ntgxp46p2g", {}, "delete"));
     expect(await queued()).toBe(1);
+    // One that names no level is public, and one that names null is its owner's alone.
+    await store.apply(page("3n3ntgxp46p2h", {}));
+    expect(await queued()).toBe(1);
+    await store.apply(page("3n3ntgxp46p2i", { visibility: null }));
+    expect(await queued()).toBe(1);
+    await store.apply(page("3n3ntgxp46p2j", {}));
+    expect(await queued()).toBe(1);
+    // Both are public, but the member's other cards wait for a page that says so.
+    await store.apply(page("3n3ntgxp46p2k", { visibility: "public" }));
+    expect(await queued()).toBe(1);
   });
 
   test("backend reads the index and cannot add to or change it, only delete an erased member's rows", async () => {
@@ -589,27 +599,6 @@ describe("the index compared with a member's PDS", () => {
       await db.owner`UPDATE appview.record SET value = ${page("public")} WHERE did = ${OWNER} AND rkey = 'self'`;
       await compare(OWNER, READ, CARDS_AND_PAGE, [edited, self("only-me")]);
       expect((await held()).self).toEqual({ rev: READ, value: page("only-me") });
-    });
-
-    test("is taken as it is once an operator says so (docs/libs.md)", async () => {
-      await apply(at("sh.unset.actor.page", "self", NEWER, page("only-me")));
-      await deletedAt(NEWER);
-      await apply(at("sh.unset.card", KEYS.same, BETWEEN, text("same")));
-      await aDayOn();
-      const now = [listed("sh.unset.card", KEYS.same, text("same")), self("public")];
-      await db.owner.begin(async (tx) => {
-        await tx`SELECT appview.hold_records(${OWNER})`;
-        await tx`UPDATE appview.deletion SET rev = ${READ} WHERE did = ${OWNER} AND rev > ${READ}`;
-        await tx`UPDATE appview.record SET rev = ${READ} WHERE did = ${OWNER} AND rev > ${READ}`;
-        await tx`INSERT INTO appview.comparison_due (did, due_at) VALUES (${OWNER}, now())
-          ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0, version = pg_catalog.gen_random_uuid()`;
-      });
-      await settled(READ, CARDS_AND_PAGE, now);
-      expect(await rows()).toEqual([
-        { rkey: KEYS.same, rev: READ, unconfirmed: false },
-        { rkey: "self", rev: READ, unconfirmed: false },
-      ]);
-      expect((await held()).self?.value).toEqual(page("public"));
     });
   });
 

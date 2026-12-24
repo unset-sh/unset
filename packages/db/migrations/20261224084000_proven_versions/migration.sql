@@ -2,6 +2,9 @@
 -- What proves that a version of a page or card is the one its member wants, after a repo was put back to an earlier state
 -- (apps/api shared/documents/narrowing.ts `isCurrent`): since which revision the index has had it without a break, and
 -- whether Tap saw it being written then. And who has signed in and not agreed to the terms.
+-- An API or indexer from before this writes another version without these two, and would leave the proof of the one before
+-- on it. So none may run beside this or after it: `unset.sh/schema` (deploy/services/unset/kubernetes.yaml) has deploy.sh
+-- stop them first and refuses to go back, and deploy/environments/staging/README.md says how it is done by hand.
 ALTER TABLE "appview"."record" ADD COLUMN "since_rev" text;
 --> statement-breakpoint
 ALTER TABLE "appview"."record" ADD COLUMN "seen_live" boolean DEFAULT false NOT NULL;
@@ -9,19 +12,18 @@ ALTER TABLE "appview"."record" ADD COLUMN "seen_live" boolean DEFAULT false NOT 
 -- Nothing says how the records here got their revision, so none was seen being written. They are here from now on.
 UPDATE appview.record SET since_rev = rev WHERE NOT unconfirmed;
 --> statement-breakpoint
--- A page that was closed once and is shown at another level by now stays at that one: until today a finished change did not
--- follow it. A page that names no level is public, and one with a level nobody knows is its owner's alone, as the API reads
--- them. A card that was closed and is public again is hidden until its member says who sees it.
-UPDATE app.page_narrowing n SET level = CASE
-    WHEN NOT r.value ? 'visibility' THEN 'public'
-    WHEN r.value->>'visibility' IN ('public', 'signed-in', 'followers', 'friends', 'chosen', 'only-me') THEN r.value->>'visibility'
-    ELSE 'owner-only' END
-  FROM appview.record r
- WHERE n.card = '' AND n.state = 'finished' AND r.did = n.did AND r.collection = 'sh.unset.actor.page' AND r.rkey = 'self'
-   AND NOT r.unconfirmed AND r.rev > n.rev;
+-- A later revision does not say that a member wanted what is there: what was closed or deleted here stays so. The page job
+-- looks at each that is there again, and asks its member once.
+INSERT INTO appview.page_change (did)
+  SELECT DISTINCT n.did FROM app.page_narrowing n JOIN appview.record r ON r.did = n.did
+   WHERE n.state = 'finished' AND r.rev > n.rev
+     AND ((r.collection = 'sh.unset.card' AND r.rkey = n.card)
+       OR (r.collection = 'sh.unset.actor.page' AND r.rkey = 'self' AND n.card = ''))
+  ON CONFLICT (did) DO UPDATE SET due_at = now(), version = pg_catalog.gen_random_uuid();
 --> statement-breakpoint
 -- As 20261223175301_records_sent_again made it, but that a record its PDS confirms is known to be there from the revision
--- the PDS was at, and not from the one it was sent again with: it may have been deleted in between.
+-- the PDS was at, and not from the one it was sent again with: it may have been deleted in between. Its own revision is
+-- that one too, so that nothing from in between replaces or deletes it when it comes late.
 CREATE OR REPLACE FUNCTION appview.settle_unconfirmed(who text, asked uuid, of_collection text, at_rkey text, at_rev text, repo_rev text, cid_there text)
   RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -46,7 +48,7 @@ BEGIN
     RETURN 'removed';
   END IF;
   IF held <> cid_there THEN RETURN 'changed'; END IF;
-  UPDATE appview.record r SET unconfirmed = false, since_rev = repo_rev, seen_live = false
+  UPDATE appview.record r SET unconfirmed = false, rev = repo_rev, since_rev = repo_rev, seen_live = false
    WHERE r.did = who AND r.collection = of_collection AND r.rkey = at_rkey;
   RETURN 'shown';
 END

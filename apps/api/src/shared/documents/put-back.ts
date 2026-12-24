@@ -94,15 +94,17 @@ async function ask(
   cid: string | null,
 ) {
   const row = seen.changes.find((each) => each.card === card);
+  const level = card === WHOLE_PAGE ? (pageLimit(seen.changes) ?? "only-me") : "only-me";
   const asks = { state: "conflict", sourceCid: cid, ...(cid === null ? {} : { putBack: true as const }) } as const;
   if (row !== undefined)
     return void (await narrowings.update(did, row, {
       putBack: undefined,
+      // The mark, which may be the stricter, ends once this is asked.
+      ...(card === WHOLE_PAGE ? { level } : {}),
       ...asks,
       deletes: undefined,
       unsent: undefined,
     }));
-  const level = card === WHOLE_PAGE ? (pageLimit(seen.changes) ?? "only-me") : "only-me";
   await narrowings.begin(did, { card, level, ownLevel: null, withPage: false, ...asks });
 }
 
@@ -153,7 +155,7 @@ export async function lookAtRepo(
 
 /**
  * Asks about each card that is back. With a mark, every card is looked at, and none left in doubt ends it. False when one
- * could not be looked at.
+ * could not be looked at, or the index has not got the version there yet: nobody can say then, so it is looked at again.
  */
 async function lookAtCards(
   { repo, narrowings }: Look<Pick<CardRepo, "loadCard" | "listRecords">>,
@@ -166,8 +168,8 @@ async function lookAtCards(
     const indexed = card === WHOLE_PAGE || state !== "finished" ? undefined : seen.known.indexed.get(card);
     if (indexed === undefined || isCardCurrent(seen, card, indexed.cid)) continue;
     const there = await repo.loadCard(did, card);
-    if (!there.ok) complete &&= there.failure === "not_found";
-    else if (there.cid === indexed.cid) await ask({ narrowings }, did, seen, card, there.cid);
+    if (there.ok && there.cid === indexed.cid) await ask({ narrowings }, did, seen, card, there.cid);
+    else complete &&= !there.ok && there.failure === "not_found";
   }
   const behind = markOf(seen.changes);
   if (behind === undefined) return complete;
@@ -179,8 +181,9 @@ async function lookAtCards(
     if (indexedAs(seen, rkey, cid) === undefined) doubts += 1;
     else await ask({ narrowings }, did, seen, rkey, cid);
   }
-  if (doubts === 0 && complete) await narrowings.behind(did, null);
-  return complete;
+  if (doubts > 0 || !complete) return false;
+  await narrowings.behind(did, null);
+  return true;
 }
 
 /** The same before a write to the repo that is neither the page nor a card, as the profile's; false when it may not go. */

@@ -273,7 +273,11 @@ and our own saves all ask it:
 - A repo is marked as behind before anything is sent to it (`put-back.ts`: `lookAtRepo` for the page job, `beforeCommit` for every
   commit). The mark ends when the repo is at the very revision R, so that a PDS that was only slow costs no question, or
   once every card in it was looked at and none is in doubt.
-- What could not be looked at is not called done: the page job tries again, as for anything else that is left.
+- With both a choice here and a mark, the later of the two limits the page. Until the choice is known to be the later one,
+  the stricter level does: another app may have closed the page after the member opened it here.
+- What could not be looked at, or what the index has not got yet, is not called done: the page job tries again, as for
+  anything else that is left. A card that a comparison confirms or puts right has the page looked at once more, also when
+  a look is under way.
 - What is asked is written in one step. A process that stops in the middle leaves nothing another one would carry out.
 
 What this does not do:
@@ -286,8 +290,8 @@ What this does not do:
 - A new version by another app of something closed here is hidden until Tap reports it, normally some seconds. If Tap
   only finds it with the whole repo, after a gap or in an index made anew, the member is asked once. So they are about a
   card they had closed and opened again in Unset, when the index is made anew.
-- On a database from before this rule nothing says which records were seen being written. A page stays at the level it was
-  shown at on that day. A card that was closed once and is public again is hidden, and its member is asked once.
+- On a database from before this rule nothing says which records were seen being written. A page or card that was closed
+  here once and is public again is held as it was closed, and its member is asked once, by the page job right after.
 - If another app writes a restored page or card again, that is a new public version like any other.
 
 #### More about unfinished changes

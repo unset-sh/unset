@@ -10,16 +10,21 @@ import { callsTo, type PdsMember, startTestPds, type TestPds } from "../libs/atp
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
+import { createComparisonDue } from "../libs/postgres/comparison-due.ts";
+import { createLeftRepos } from "../libs/postgres/left-repos.ts";
+import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createProfileLevels } from "../libs/postgres/authorizer.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { type CardMoves, setCardVisibility } from "../modules/page/card-visibility.ts";
+import { tryPage } from "../modules/page/page-job.ts";
 import type { DocumentWrite } from "../shared/documents/page-commit.ts";
 import { BEHIND } from "../shared/documents/narrowing.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { PAGE_COLLECTION, type Visibility } from "../shared/documents/visibility.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
+import { createIndexComparison } from "./index-comparison.ts";
 import { wirePageCards } from "./page-cards.ts";
 
 const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => undefined });
@@ -129,13 +134,19 @@ async function member() {
     return head.rev;
   };
   /** Tap reports a record as it is now: `live` for a commit as it happens, else as read with the whole repo. */
-  const reported = async (collection: string, rkey: string, live = true, at?: { rev: string; value: object }) => {
+  const reported = async (
+    collection: string,
+    rkey: string,
+    live = true,
+    at?: { rev: string; value: object | null },
+  ) => {
     const { apply } = await createIndexWriter(indexerPool, { quietMs: 0 }).takeTurn(async () => true);
     const listed = await raw.listRecords(did, collection);
     if (!listed.ok) throw new Error(listed.failure);
-    const value = at?.value ?? (listed.records.find((each) => each.rkey === rkey)?.value as object | undefined);
+    const there = listed.records.find((each) => each.rkey === rkey)?.value as object | undefined;
+    const value = at === undefined ? (there ?? null) : at.value;
     const write =
-      value === undefined
+      value === null
         ? ({ action: "delete" } as const)
         : ({ action: "update", cid: await recordCid(value), value } as const);
     const again = live ? {} : { reread: true as const };
@@ -181,6 +192,43 @@ async function member() {
     });
   const row = async (key: string = KEY) => (await cards.narrowings.of(did)).find((each) => each.card === key);
   const pass = () => inTurn(() => cards.finishPage(did));
+  const changes = createPageChanges(pool);
+  /** What the queue has due is tried, once, as by the page job; `during` happens after the look and before its end. */
+  const scheduled = async (during?: () => Promise<unknown>) => {
+    const { begin, done, waits, rarely } = changes;
+    const sync = async () => {
+      const ended = await pass();
+      await during?.();
+      return ended;
+    };
+    const tried = tryPage({ begin, done, waits, rarely, sync, report: () => undefined });
+    for (const each of await changes.due(10)) await tried(each, new AbortController().signal);
+  };
+  /** The daily comparison of the index with the member's PDS. */
+  const compared = () =>
+    createIndexComparison({
+      log,
+      writer: createIndexWriter(indexerPool),
+      due: createComparisonDue(indexerPool),
+      left: createLeftRepos(indexerPool),
+      isOurs: async () => true,
+      publicRepos: { fetch: (input, init) => fetch(input, init), pdsOf: async () => new URL(pds.url) },
+      doubt: changes.doubt,
+    })(did, new AbortController().signal);
+  /** The PDS says, for the index, that the card is there as the index has it. */
+  const confirmed = async () => {
+    const [cid, at] = (
+      await postgres.sql(database, `SELECT cid, rev FROM appview.record WHERE did = '${did}' AND rkey = '${KEY}'`)
+    ).split("|");
+    const now = await rev();
+    const settled = await postgres.sql(
+      database,
+      `SELECT appview.settle_unconfirmed('${did}', (SELECT version FROM appview.comparison_due WHERE did = '${did}'),
+         '${CARD_COLLECTION}', '${KEY}', '${at}', '${now}', '${cid}')`,
+    );
+    expect(settled).toBe("shown");
+    return now;
+  };
   return {
     did,
     cards,
@@ -194,6 +242,10 @@ async function member() {
     chooses,
     inTurn,
     pass,
+    changes,
+    scheduled,
+    compared,
+    confirmed,
     settled: async () => {
       expect(await pass()).toBe("done");
     },
@@ -593,7 +645,8 @@ test("a page another app closed while the repo was marked is held to that when i
   expect([await alice.visitor(), await alice.recorded()]).toEqual([["only-me"], "owner-only"]);
 });
 
-test("a card sent again after its deletion is not one that was there before, once its server confirms it", async () => {
+/** A card deleted by another app and back with its repo, whose old write Tap sends again as the live one it was. */
+async function sentAgain() {
   const alice = await member();
   const back = pds.keep(alice.did);
   const old = { rev: await alice.rev(), value: card("A") };
@@ -602,17 +655,140 @@ test("a card sent again after its deletion is not one that was there before, onc
   back();
   await alice.pass();
   await alice.savesProfile();
-  // Tap sends the old write again, as the live one it was; the PDS then says that the card is there.
   await alice.reported(CARD_COLLECTION, KEY, true, old);
-  await postgres.sql(
+  return alice;
+}
+const indexed = () =>
+  postgres.sql(
     database,
-    `SELECT appview.settle_unconfirmed('${alice.did}', (SELECT version FROM appview.comparison_due WHERE did = '${alice.did}'),
-       '${CARD_COLLECTION}', '${KEY}', '${old.rev}', '${await alice.rev()}', '${await recordCid(card("A"))}')`,
+    `SELECT cid, rev, since_rev, seen_live, unconfirmed FROM appview.record WHERE rkey = '${KEY}'`,
   );
-  expect(await postgres.sql(database, `SELECT unconfirmed FROM appview.record WHERE rkey = '${KEY}'`)).toBe("f");
+
+test("a card sent again after its deletion is not one that was there before, once its server confirms it", async () => {
+  const alice = await sentAgain();
+  await alice.confirmed();
   expect(await alice.visitor()).toEqual(["public"]);
   await alice.pass();
   expect(await alice.row()).toMatchObject({ state: "conflict", putBack: true });
+});
+
+test.each([
+  ["another version", card("B")],
+  ["a deletion", null],
+])("what a server confirmed is not undone by %s from before that comes late", async (_what, value) => {
+  const alice = await sentAgain();
+  const between = await alice.rev();
+  await alice.savesProfile();
+  const now = await alice.confirmed();
+  const kept = [await recordCid(card("A")), now, now, "f", "f"].join("|");
+  expect(await indexed()).toBe(kept);
+  await alice.reported(CARD_COLLECTION, KEY, true, { rev: between, value });
+  expect(await indexed()).toBe(kept);
+});
+
+test("a card confirmed while the page job looks is looked at after that, and its member asked", async () => {
+  const alice = await sentAgain();
+  await alice.changes.enqueue(alice.did);
+  await alice.scheduled(async () => {
+    await alice.confirmed();
+    await alice.changes.doubt(alice.did);
+  });
+  await alice.scheduled();
+  expect(await alice.row()).toMatchObject({ state: "conflict", putBack: true });
+});
+
+test("a version whose event was lost is asked about once the comparison has found it", async () => {
+  const alice = await member();
+  await takesAway(alice, "deleted");
+  await alice.elsewhere(
+    { op: "create", collection: CARD_COLLECTION, rkey: KEY, record: card("B") },
+    { op: "update", collection: PAGE_COLLECTION, rkey: "self", record: alice.page("public") },
+  );
+  await alice.everything(true);
+  expect(await alice.visitor()).toEqual(["public", "B"]);
+  await alice.elsewhere({ op: "update", collection: CARD_COLLECTION, rkey: KEY, record: card("C") });
+  await alice.changes.enqueue(alice.did);
+  await alice.scheduled();
+  expect(await alice.changes.due(1)).toEqual([]);
+  await alice.compared();
+  expect(await alice.visitor()).toEqual(["public"]);
+  await alice.scheduled();
+  expect(await alice.row()).toMatchObject({ state: "conflict", putBack: true });
+});
+
+test("a look at a card that is another version there than in the index is not the last", async () => {
+  const alice = await member();
+  const back = pds.keep(alice.did);
+  await takesAway(alice, "closed");
+  back();
+  await alice.savesProfile();
+  await alice.everything(false);
+  // Written over by another app before anybody looked, which Tap has not said yet.
+  await alice.elsewhere({ op: "update", collection: CARD_COLLECTION, rkey: KEY, record: card("C") });
+  expect(await alice.pass()).toBe("cards");
+  await alice.compared();
+  expect(await alice.pass()).toBe("done");
+  expect(await alice.row()).toMatchObject({ state: "conflict", putBack: true });
+});
+
+test("a look at a repo the index has not caught up with is not the last", async () => {
+  const alice = await member();
+  const back = pds.keep(alice.did);
+  await alice.elsewhere({ op: "delete", collection: CARD_COLLECTION, rkey: KEY });
+  await alice.reported(CARD_COLLECTION, KEY);
+  back();
+  await alice.pass();
+  await alice.savesProfile();
+  expect(await alice.pass()).toBe("cards");
+  await alice.everything(false);
+  expect(await alice.pass()).toBe("done");
+  expect(await alice.row()).toMatchObject({ state: "conflict", putBack: true });
+});
+
+test.each([
+  { named: "null", said: { visibility: null }, held: "owner-only" },
+  { named: "a word nobody knows", said: { visibility: "everyone" }, held: "owner-only" },
+  { named: "a number", said: { visibility: 5 }, held: "owner-only" },
+  { named: "nothing", said: {}, held: "public" },
+])("a repo put back from a page whose level is $named is held to $held", async ({ said, held }) => {
+  const alice = await member();
+  const back = pds.keep(alice.did);
+  const { visibility: _was, ...page } = alice.page("public");
+  await alice.elsewhere({ op: "update", collection: PAGE_COLLECTION, rkey: "self", record: { ...page, ...said } });
+  await alice.reported(PAGE_COLLECTION, "self");
+  back();
+  await alice.pass();
+  expect(await alice.row(BEHIND)).toMatchObject({ level: held });
+  await alice.savesProfile();
+  await alice.everything(false);
+  await alice.pass();
+  expect([(await alice.visitor())[0], await alice.recorded()]).toEqual([held, held]);
+});
+
+test("a page another app closed after its member opened it here stays closed when it is put back", async () => {
+  const alice = await member();
+  await alice.closesPage();
+  await alice.pageLevel("public");
+  await alice.pass();
+  await alice.everything(true);
+  expect([(await alice.visitor())[0], await alice.recorded()]).toEqual(["public", "public"]);
+  const back = pds.keep(alice.did);
+  await alice.elsewhere({ op: "update", collection: PAGE_COLLECTION, rkey: "self", record: alice.page("only-me") });
+  await alice.reported(PAGE_COLLECTION, "self");
+  // Before the job has looked.
+  back();
+  await alice.pass();
+  expect((await alice.visitor())[0]).toBe("only-me");
+  await alice.savesProfile();
+  expect((await alice.visitor())[0]).toBe("only-me");
+  await alice.everything(false);
+  await alice.pass();
+  expect([(await alice.visitor())[0], await alice.recorded()]).toEqual(["only-me", "owner-only"]);
+  expect(await alice.row("")).toMatchObject({ state: "conflict", putBack: true, level: "only-me" });
+  // What they choose then is what counts.
+  await alice.pageLevel("public");
+  await alice.pass();
+  expect([(await alice.visitor())[0], await alice.recorded()]).toEqual(["public", "public"]);
 });
 
 test.each(["the cards", "one card", "the head"] as const)(

@@ -336,9 +336,17 @@ export function isCurrent(
   return indexed.since !== null && indexed.since <= from.rev;
 }
 
-/** The level a page that is not current is held to: the one it was closed to, or had when the repo was seen behind. */
-export const pageLimit = (changes: readonly Narrowing[]): Visibility | undefined =>
-  (changes.find((each) => each.card === WHOLE_PAGE) ?? changes.find((each) => each.card === BEHIND))?.level;
+/**
+ * The level a page that is not current is held to: the one it was closed to, or had when the repo was seen behind. With
+ * both, what the member did here counts alone only when it is the later; until then the stricter does.
+ */
+export function pageLimit(changes: readonly Narrowing[]): Visibility | undefined {
+  const own = changes.find((each) => each.card === WHOLE_PAGE);
+  const behind = changes.find((each) => each.card === BEHIND);
+  if (own === undefined || behind === undefined) return (own ?? behind)?.level;
+  const later = own.rev !== null && behind.rev !== null && own.rev >= behind.rev;
+  return later ? own.level : stricter(own.level, behind.level);
+}
 
 type Read = (collection: string, rkey: string) => Promise<PublicRecordRead>;
 

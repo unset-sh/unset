@@ -4013,7 +4013,7 @@ describe("a deletion of a card that never was", () => {
     expect(await w.everyone()).toEqual(onlyOther);
     // An earlier state ends nothing, and its head is not moved.
     expect((await rows(w)).map(([, , state]) => state)).toEqual(["settling"]);
-    // Whoever runs that server says that it was put back (docs/libs.md).
+    // As if the server had come past that revision, which no write here reaches.
     await w.index();
     await sql(`UPDATE app.page_narrowing SET rev = (SELECT max(rev) FROM appview.record WHERE did = '${w.owner}')
       WHERE did = '${w.owner}' AND rev = '3n3pzzzzzzzzz'`);
