@@ -215,7 +215,7 @@ export const SavedDocumentsBody = closed({
    */
   undeleted: t.Optional(t.Array(closed({ rkey: Rkey, index: Index, again: t.Boolean() }))),
   picturesPublic: PicturesPublic,
-  stopped: t.Optional(t.Union([t.Literal("pds_unreachable"), t.Literal("session_ended"), t.Literal("scope_missing")])),
+  stopped: t.Optional(t.UnionEnum(["pds_unreachable", "session_ended", "scope_missing", "page_gone"])),
 });
 
 /**

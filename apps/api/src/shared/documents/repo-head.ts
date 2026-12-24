@@ -75,13 +75,16 @@ export const noted = (repo: CardRepo, narrowings: Narrowings): CardRepo => ({
  * Makes sure that no commit sent to the repo before now can still land: when the last one was built on the head the repo
  * still has, the head is moved. Not `ok` when that cannot be done, and then nothing may be called over. Caller holds the
  * page's lease, so nobody sends one meanwhile. The head of a repo that is behind what is known here is not moved, as that
- * would only make an old state the newest one. `unconfirmed`: moving it got no answer that says what became of it.
+ * would only make an old state the newest one. `page_gone`: it has no page and no profile to move it with, and neither is
+ * made for it: the member does by choosing who sees their page. `unconfirmed`: moving it got no answer that says what became of it.
  */
 export async function endLateWrites(
   repo: CardRepo,
   narrowings: Pick<Narrowings, "sentOn" | "known">,
   did: Did,
-): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: StoreFailure | "unconfirmed" }> {
+): Promise<
+  { readonly ok: true } | { readonly ok: false; readonly reason: StoreFailure | "unconfirmed" | "page_gone" }
+> {
   const sent = await narrowings.sentOn(did);
   if (sent === undefined) return { ok: true };
   const head = await repo.latestCommit(did);
@@ -92,6 +95,6 @@ export async function endLateWrites(
   if (!page.ok) return { ok: false, reason: page.failure };
   const moved = await moveHead(repo, did, { head: head.cid, page: page.value });
   // Refused because the head has moved, be it by the late commit itself: what is read from here on includes it.
-  if (moved.ok ? moved.nothing !== true : moved.reason === "conflict") return { ok: true };
-  return { ok: false, reason: moved.ok || moved.reason === "conflict" ? "failed" : moved.reason };
+  if (moved.ok) return moved.nothing === true ? { ok: false, reason: "page_gone" } : { ok: true };
+  return moved.reason === "conflict" ? { ok: true } : { ok: false, reason: moved.reason };
 }

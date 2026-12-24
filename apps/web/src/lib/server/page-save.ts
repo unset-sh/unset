@@ -79,7 +79,12 @@ export async function savePage(
     return fail(saved.sessionEnded ? 401 : ERROR_CODES[saved.code].status, { error: messageOf(saved.code), save });
   }
   return {
-    error: saved.save.stopped === "pds_unreachable" ? messageOf(codes.unreachable) : null,
+    error:
+      saved.save.stopped === "pds_unreachable"
+        ? messageOf(codes.unreachable)
+        : saved.save.stopped === "page_gone"
+          ? messageOf("profile.page_gone")
+          : null,
     save: saved.save,
   };
 }

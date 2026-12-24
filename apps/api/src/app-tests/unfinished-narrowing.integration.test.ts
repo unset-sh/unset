@@ -5832,6 +5832,39 @@ describe("when the member's page is not there", () => {
     });
   });
 
+  test("without a page or a profile what an unanswered save holds up says so, and choosing who sees the page ends it", async () => {
+    const NEAR = "near";
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER },
+      { rkey: NEAR, text: "for friends", level: "friends" },
+    ]);
+    const cids = new Map((await w.own()).cards.map((card) => [card.rkey, card.cid]));
+    w.open.setDown(true);
+    await save(w, [{ rkey: OTHER, cid: cids.get(OTHER), audience: "public", text: "never landed" }]);
+    w.open.setDown(false);
+    // Another app deletes both, and the head is where the save was sent to.
+    for (const path of [PAGE, `${PROFILE_COLLECTION}/self`]) w.open.records.delete(path);
+    await w.index();
+    const removed = await save(w, [{ rkey: OTHER, cid: cids.get(OTHER), delete: true }]);
+    expect(removed.body).toMatchObject({ deleted: [], stopped: "page_gone" });
+    const closed = await w.ask(`/me/page/cards/${NEAR}/visibility`, "PUT", {
+      cid: cids.get(NEAR),
+      visibility: "only-me",
+    });
+    expect([closed.status, closed.body.code]).toEqual([409, "page_gone"]);
+    await settle(w);
+    // No page or profile is made for it, and nobody else sees a card meanwhile.
+    for (const path of [PAGE, `${PROFILE_COLLECTION}/self`]) expect(w.open.records.has(path)).toBe(false);
+    expect((await w.everyone()).visitor).toEqual([]);
+    expect((await w.recorded()).some(([, , state]) => state === "moving")).toBe(true);
+    expect((await setPage(w, "public")).status).toBe(200);
+    await settle(w);
+    expect((await w.recorded()).filter(([, , state]) => state === "moving" || state === "settling")).toEqual([]);
+    expect(w.open.records.has(`${CARD_COLLECTION}/${OTHER}`)).toBe(false);
+    expect((await w.everyone()).visitor).toEqual([]);
+  });
+
   test("the page job makes no page for a change to one that has gone, and leaves it to the member", async () => {
     const w = await world([]);
     w.gate.setAway(true);

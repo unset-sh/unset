@@ -236,7 +236,9 @@ earlier turn before anything read there is relied on. One test needs all of it: 
 and the space" in `page-job.integration.test.ts`.
 
 - A member with neither a page nor a profile in the repo has nothing to commit, so there it stays not done while the head
-  is the kept one.
+  is the kept one. Neither is made again for them, since they or another app deleted it. What waits for it answers
+  `page_gone`, not that their server is away: trying again does not help, and choosing in Settings › Privacy who sees the
+  page makes one, after which unset finishes the rest by itself.
 - A commit sent by an API from before this note has none, so it is not waited for.
 
 #### A repo put back to an earlier state

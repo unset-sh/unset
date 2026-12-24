@@ -115,7 +115,7 @@ export type DraftPicture = ConvertedImage & {
 const NO_DRAFTS: DraftPictures = { draft: () => Promise.resolve(undefined) };
 
 export type DocumentDraft = DocumentEdit | DocumentDelete | DocumentPlace | DocumentRestyle | DocumentContent;
-export type Stopped = "pds_unreachable" | "session_ended" | "scope_missing";
+export type Stopped = "pds_unreachable" | "session_ended" | "scope_missing" | "page_gone";
 
 /** A card as the owner's editor shows it (card-kinds.ts `ownerCardBody`), with its rkey, swap CID and page layout. */
 export type OwnerCard = (CardBody | UnknownCard) & {
@@ -1028,8 +1028,8 @@ export async function saveOwnedPages(
   deletes?: DeleteHolds,
   firstPage = false,
 ): Promise<OwnedSave> {
-  const nothingSaved = (failure: StoreFailure): OwnedSave => {
-    const stopped = stoppedOf(failure);
+  const nothingSaved = (failure: StoreFailure | "page_gone"): OwnedSave => {
+    const stopped = failure === "page_gone" ? failure : stoppedOf(failure);
     return {
       saved: [],
       deleted: [],

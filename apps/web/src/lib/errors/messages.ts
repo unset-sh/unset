@@ -55,6 +55,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "profile.too_long": "Part of your page is too long.",
   "profile.text_refused": "This text can't be saved as it is. Remove what you last added to it, then save again.",
   "profile.name_reserved": "That name is kept for unset's own accounts. Choose another.",
+  "profile.page_gone":
+    "Your page isn't there, so this can't be finished: open Settings › Privacy in another tab, choose who can see your page, then try again here.",
   "profile.conflict": "Your page changed somewhere else since you opened it. Reload to see it, then save again.",
   "profile.forbidden": "Your account is not allowed to see or change this page.",
   "profile.pds_unavailable": "Your account provider is not answering. The save may be incomplete. Try again.",

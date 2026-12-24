@@ -56,6 +56,7 @@ export const ERROR_CODES = {
   "profile.text_refused": { status: 400, public: true },
   "profile.name_reserved": { status: 400, public: true },
   "profile.conflict": { status: 409, public: true },
+  "profile.page_gone": { status: 409, public: true },
   "profile.forbidden": { status: 403, public: true },
   "profile.pds_unavailable": { status: 503, public: true },
   /** The member signed in before the page could ask for pictures, or may not read their private cards (/me/page/documents `scope_missing`). */

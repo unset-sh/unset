@@ -48,6 +48,7 @@ import {
   PictureQuery,
   PicturesBody,
   ReadFailed,
+  CardLevelConflict,
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
@@ -269,7 +270,7 @@ export function plugin({
           401: PageRefused[401],
           403: PageRefused[403],
           404: CardMissing,
-          409: WriteConflict,
+          409: CardLevelConflict,
           502: WriteFailed,
           503: PageRefused[503],
           ...ALWAYS,
@@ -290,7 +291,8 @@ export function plugin({
             "public names a private picture that was replaced since, which publishes nothing. Audience copies are withdrawn " +
             "before the change, and published again after it. For a change to more people `late` says that failed: the " +
             "card is changed, and the server publishes them later. While the caller's PDS does not answer, a change " +
-            "to fewer people is recorded and answered `unfinished`, and one to more people is refused (503).",
+            "to fewer people is recorded and answered `unfinished`, and one to more people is refused (503). `page_gone`: " +
+            "it cannot be finished while the caller has no page; choosing who sees the page makes one, and the server goes on.",
           tags: ["page"],
         },
       },
@@ -333,6 +335,8 @@ export function plugin({
             left.deletes !== true &&
             left.ownLevel === body.visibility &&
             result.unsure !== true;
+          // Trying again does not help until the member has a page.
+          if (reason === "page_gone") return status(409, problem(409, reason));
           if (changing && !NEEDS_SIGN_IN.has(reason)) {
             await pageChanges.enqueue(did);
             return { cid: body.cid, ...level, unfinished: "moving" as const };

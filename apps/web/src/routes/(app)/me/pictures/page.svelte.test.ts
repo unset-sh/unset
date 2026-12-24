@@ -66,6 +66,7 @@ test.each([
   [{ again: true, reason: "session_ended" }, /after you reconnect/],
   [{ again: false, reason: "failed" }, /refused to delete it/],
   [{ again: false, reason: "scope_missing" }, /Sign in again, then delete it again/],
+  [{ again: true, reason: "page_gone" }, /choose who can see your page: unset then deletes the picture/],
   [{ again: false, reason: "card_kept" }, /shows that card to nobody else either/],
 ])("a deletion answered %o never says deleted, also when the pictures cannot be read", (held, says) => {
   render(Page, { props: { data, form: { held, file: FILE } } as unknown as Props });

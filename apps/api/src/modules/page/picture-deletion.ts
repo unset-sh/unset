@@ -17,7 +17,7 @@ import { deletePicture, type PictureGone, pictureGone, type Stores } from "./pic
 import type { StoreFailure } from "../../shared/store-failure.ts";
 
 /** Why a deletion is not done: the PDS or the page's lock, the sign-in, or a card whose text cannot be changed here. */
-export type PictureHeld = "pds_unreachable" | "session_ended" | "scope_missing" | "failed" | "card_kept";
+export type PictureHeld = "pds_unreachable" | "session_ended" | "scope_missing" | "failed" | "card_kept" | "page_gone";
 
 export type PictureDeletion = {
   readonly stores: Stores;
@@ -69,9 +69,9 @@ export async function tryPicture(
     const keys = [...pictureKeys(last)].map(([key, end]) => [key, end ?? { rev, now: others.get(key) }] as const);
     await narrowings.update(did, last, { state: "finished", sourceCid: withPictureKeys(new Map(keys)) });
   };
-  const left = async (failure: WriteFailure | "unconfirmed" | "card_kept") => {
+  const left = async (failure: WriteFailure | "unconfirmed" | "card_kept" | "page_gone") => {
     // Whatever the page is by now, the picture still goes: a change meanwhile is only a reason to try again.
-    const again = failure === "conflict" || mayPass(failure);
+    const again = failure === "conflict" || failure === "page_gone" || mayPass(failure);
     if (!again && last !== null) await narrowings.update(did, last, { state: "conflict" });
     const reason = failure === "conflict" || failure === "unconfirmed" ? "pds_unreachable" : failure;
     return { again, reason };

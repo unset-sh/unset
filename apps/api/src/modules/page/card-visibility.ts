@@ -101,9 +101,10 @@ export type VisibilityChange =
       readonly ok: false;
       /**
        * `two_versions`: the copies differ, a picture is no longer the one the card names, or only the member may open the
-       * card; each waits for them.
+       * card; each waits for them. `page_gone`: as `endLateWrites` says.
        */
-      readonly reason: StoreFailure | "not_found" | "conflict" | "two_versions" | "unconfirmed" | "page_invalid";
+      readonly reason:
+        StoreFailure | "not_found" | "conflict" | "two_versions" | "unconfirmed" | "page_invalid" | "page_gone";
       /** The change on record holds others to the level asked for, and cannot be called saved: see `recordUnread`. */
       readonly unsure?: true;
     };
@@ -606,7 +607,7 @@ export async function setCardVisibility(
   if (mayLand && !narrowing) {
     if (held === undefined) await narrowings.update(did, await record({ level: before }), { state: "conflict" });
     const moved = await moveHead(open.repo, did, open);
-    if (moved.ok && moved.nothing === true) return { ok: false, reason: "failed" };
+    if (moved.ok && moved.nothing === true) return { ok: false, reason: "page_gone" };
     if (!moved.ok && moved.reason !== "conflict") return moved;
     return setCardVisibility(moves, did, rkey, cid, level, by);
   }
@@ -666,7 +667,7 @@ export async function setCardVisibility(
   } else if (narrowing) {
     const moved = await moveHead(open.repo, did, open);
     if (!moved.ok) return moved;
-    if (moved.nothing === true && mayLand) return { ok: false, reason: "failed" };
+    if (moved.nothing === true && mayLand) return { ok: false, reason: "page_gone" };
   }
   if (!narrowing && change !== undefined) {
     // The index may still hold another public version, or hear of one; that stays hidden.
