@@ -20,7 +20,7 @@ import {
 import { type Did, type HandleVerdict, namesOf, parseDid } from "../../shared/identity/index.ts";
 import { within } from "../../utils/within.ts";
 import { authz, type AuthzDeps, isActiveMember } from "../../shared/http/route-guards.ts";
-import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
+import { ALWAYS, Problem, problem, type ProblemBody } from "../../shared/http/problem.ts";
 import { NoBody } from "../../shared/http/schema.ts";
 import { activityEntries, activityPage } from "./activity.ts";
 import { checkFounding } from "./founding.ts";
@@ -125,14 +125,14 @@ function refuseMember<S extends (code: never, body: never) => unknown>(status: S
   return send(MEMBER_FAILURE_STATUS[failure], problem(MEMBER_FAILURE_STATUS[failure], failure));
 }
 
-/** The answer when the tab to edit is of no community unset can name. */
-const refuseTab = <S extends (code: never, body: never) => unknown>(
-  status: S,
+/**
+ * The answer when unset cannot name the community asked for. A route whose `response` declares no 503
+ * `communities_unavailable` does not compile with it.
+ */
+const refuseGroup = <Answer>(
+  status: (code: 503, body: ProblemBody<503, "communities_unavailable">) => Answer,
   failure: MemberFailure | "unavailable",
-) => {
-  if (failure !== "unavailable") return refuseMember(status, failure);
-  return (status as unknown as (code: number, body: unknown) => never)(503, problem(503, "communities_unavailable"));
-};
+) => (failure === "unavailable" ? status(503, problem(503, "communities_unavailable")) : refuseMember(status, failure));
 
 /** The turn a change to the community's about record takes, beside those of its tabs. */
 const aboutTurn = (group: Did) => `${group} about`;
@@ -403,10 +403,7 @@ export function plugin({
       },
       async ({ session, params, body, status }) => {
         const group = await groupOf(params.actor);
-        if (!group.ok)
-          return group.failure === "unavailable"
-            ? status(503, problem(503, "communities_unavailable"))
-            : refuseMember(status, group.failure);
+        if (!group.ok) return refuseGroup(status, group.failure);
         const set = await group.membership.setJoinPolicy(session.did, group.did, body.joinPolicy);
         if (set.ok) return status(204, undefined);
         return refuseMember(status, set.failure);
@@ -428,10 +425,7 @@ export function plugin({
       },
       async ({ session, params, status }) => {
         const group = await groupOf(params.actor);
-        if (!group.ok)
-          return group.failure === "unavailable"
-            ? status(503, problem(503, "communities_unavailable"))
-            : refuseMember(status, group.failure);
+        if (!group.ok) return refuseGroup(status, group.failure);
         const read = await group.membership.avatar(session.did, group.did);
         return read.ok ? { ...read.value } : refuseMember(status, read.failure);
       },
@@ -470,10 +464,7 @@ export function plugin({
           if (draft === "unavailable") return status(503, problem(503, "drafts_unavailable"));
           if (draft === undefined) return status(404, problem(404, "image_draft_missing"));
           const group = await groupOf(params.actor);
-          if (!group.ok)
-            return group.failure === "unavailable"
-              ? status(503, problem(503, "communities_unavailable"))
-              : refuseMember(status, group.failure);
+          if (!group.ok) return refuseGroup(status, group.failure);
           const set = await tabLease.run(aboutTurn(group.did), () =>
             group.membership.setAvatar(session.did, group.did, draft.webp, body.cid),
           );
@@ -511,10 +502,7 @@ export function plugin({
         inChangeTime(async () => {
           if (cid === undefined) return status(409, problem(409, "conflict"));
           const group = await groupOf(params.actor);
-          if (!group.ok)
-            return group.failure === "unavailable"
-              ? status(503, problem(503, "communities_unavailable"))
-              : refuseMember(status, group.failure);
+          if (!group.ok) return refuseGroup(status, group.failure);
           const set = await tabLease.run(aboutTurn(group.did), () =>
             group.membership.setAvatar(session.did, group.did, null, cid),
           );
@@ -587,10 +575,7 @@ export function plugin({
         if (!record.ok) return status(400, problem(400, "invalid_request"));
         if (joinForms === undefined) return status(503, problem(503, "communities_unavailable"));
         const group = await groupOf(params.actor);
-        if (!group.ok)
-          return group.failure === "unavailable"
-            ? status(503, problem(503, "communities_unavailable"))
-            : refuseMember(status, group.failure);
+        if (!group.ok) return refuseGroup(status, group.failure);
         const saved = await saveScreened(
           textScreens({ author: session.did, space: `the join form of community ${group.did}` }),
           { collection: JOIN_FORM_COLLECTION, rkey: JOIN_FORM_KEY, record: record.record },
@@ -653,10 +638,7 @@ export function plugin({
         inReadTime(
           async () => {
             const group = await groupOf(params.actor);
-            if (!group.ok)
-              return group.failure === "unavailable"
-                ? status(503, problem(503, "communities_unavailable"))
-                : refuseMember(status, group.failure);
+            if (!group.ok) return refuseGroup(status, group.failure);
             const read = await group.membership.standing(session.did, group.did);
             if (!read.ok) return refuseMember(status, read.failure);
             // Open so that anyone can leave; managing is for an active member, and no decision is no.
@@ -692,10 +674,7 @@ export function plugin({
       },
       async ({ session, params, body, status }) => {
         const group = await groupOf(params.actor);
-        if (!group.ok)
-          return group.failure === "unavailable"
-            ? status(503, problem(503, "communities_unavailable"))
-            : refuseMember(status, group.failure);
+        if (!group.ok) return refuseGroup(status, group.failure);
         const before = await group.membership.standing(session.did, group.did);
         // Unanswered, it does not say whether the community asks its questions first.
         if (!before.ok) return refuseMember(status, before.failure);
@@ -744,10 +723,7 @@ export function plugin({
       },
       async ({ session, params, status }) => {
         const group = await groupOf(params.actor);
-        if (!group.ok)
-          return group.failure === "unavailable"
-            ? status(503, problem(503, "communities_unavailable"))
-            : refuseMember(status, group.failure);
+        if (!group.ok) return refuseGroup(status, group.failure);
         const left = await group.membership.leave(session.did, group.did);
         if (!left.ok) return refuseMember(status, left.failure);
         // The member has left whether or not their notices are cleared; wiring/communities.ts logs a failure.
@@ -776,10 +752,7 @@ export function plugin({
         const requester = parseDid(params.did);
         if (requester === null) return refuseMember(status, "not_found");
         const group = await groupOf(params.actor);
-        if (!group.ok)
-          return group.failure === "unavailable"
-            ? status(503, problem(503, "communities_unavailable"))
-            : refuseMember(status, group.failure);
+        if (!group.ok) return refuseGroup(status, group.failure);
         // As for someone who did not ask: the list the caller was shown does not name them.
         if ((await inactiveAmong([requester])).has(requester)) return refuseMember(status, "forbidden");
         const admitted = await group.membership.answer(session.did, group.did, requester, true);
@@ -808,10 +781,7 @@ export function plugin({
         const requester = parseDid(params.did);
         if (requester === null) return refuseMember(status, "not_found");
         const group = await groupOf(params.actor);
-        if (!group.ok)
-          return group.failure === "unavailable"
-            ? status(503, problem(503, "communities_unavailable"))
-            : refuseMember(status, group.failure);
+        if (!group.ok) return refuseGroup(status, group.failure);
         const denied = await group.membership.answer(session.did, group.did, requester, false);
         if (denied.ok) return status(204, undefined);
         return refuseMember(status, denied.failure);
@@ -838,10 +808,7 @@ export function plugin({
         inReadTime(
           async () => {
             const group = await groupOf(params.actor);
-            if (!group.ok)
-              return group.failure === "unavailable"
-                ? status(503, problem(503, "communities_unavailable"))
-                : refuseMember(status, group.failure);
+            if (!group.ok) return refuseGroup(status, group.failure);
             const [joined, standing] = await Promise.all([
               group.membership.joined(session.did, group.did),
               group.membership.standing(session.did, group.did),
@@ -881,10 +848,7 @@ export function plugin({
         inReadTime(
           async () => {
             const group = await groupOf(params.actor);
-            if (!group.ok)
-              return group.failure === "unavailable"
-                ? status(503, problem(503, "communities_unavailable"))
-                : refuseMember(status, group.failure);
+            if (!group.ok) return refuseGroup(status, group.failure);
             const listed = await group.membership.members(session.did, group.did, query.cursor);
             if (!listed.ok) return refuseMember(status, listed.failure);
             const { cursor } = listed.value;
@@ -985,7 +949,7 @@ export function plugin({
         inReadTime(
           async () => {
             const tab = await tabOf(params);
-            if (!tab.ok) return refuseTab(status, tab.failure);
+            if (!tab.ok) return refuseGroup(status, tab.failure);
             const store = await tab.openFor(session.did);
             if (!store.ok) return refuseMember(status, store.failure);
             const read = await readOwnedDocuments(store.value, tab.group);
@@ -1015,7 +979,7 @@ export function plugin({
         inReadTime(
           async () => {
             const tab = await tabOf(params);
-            if (!tab.ok) return refuseTab(status, tab.failure);
+            if (!tab.ok) return refuseGroup(status, tab.failure);
             const store = await tab.openFor(session.did);
             if (!store.ok) return refuseMember(status, store.failure);
             const listed = await store.value.listRecords(tab.group, IMAGE_COLLECTION);
@@ -1063,7 +1027,7 @@ export function plugin({
         inChangeTime(async () => {
           if (!namesEachCardOnce(body.documents)) return status(400, problem(400, "invalid_request"));
           const tab = await tabOf(params);
-          if (!tab.ok) return refuseTab(status, tab.failure);
+          if (!tab.ok) return refuseGroup(status, tab.failure);
           // The store reads the tab as it is made, so that is inside the turn too.
           return tabLease.run(`${tab.group} ${params.tab}`, async () => {
             const store = await tab.openFor(session.did);
