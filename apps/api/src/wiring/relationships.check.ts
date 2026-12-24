@@ -1,5 +1,5 @@
 // Two people's relationship on real servers: the API's routes, a PDS each, and Postgres.
-//   bun run check:relationships
+//   bun test ./apps/api/src/wiring/relationships.check.ts
 // It starts its own containers and removes them. It fails, not skips, without Docker and the Postgres PGHOST names.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
