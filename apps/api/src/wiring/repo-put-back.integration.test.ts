@@ -921,3 +921,29 @@ test("another picture under the key of a deleted one is shown in a card seen as 
   await alice.compared();
   expect(await alice.pictures()).toEqual([PICTURE, KEPT]);
 });
+
+test("a page nobody has confirmed does not say who saw the page before a repo was put back", async () => {
+  const alice = await member();
+  const back = pds.keep(alice.did);
+  await alice.elsewhere({ op: "update", collection: PAGE_COLLECTION, rkey: "self", record: alice.page("only-me") });
+  await alice.reported(PAGE_COLLECTION, "self");
+  await alice.pass();
+  expect(await alice.recorded()).toBe("owner-only");
+  // The index lost its rows with a deletion of the account at its host, which was taken back.
+  const last = await alice.rev();
+  await postgres.sql(
+    database,
+    `DELETE FROM appview.record WHERE did = '${alice.did}';
+     INSERT INTO appview.deletion (did, rev) VALUES ('${alice.did}', '${last}')
+       ON CONFLICT (did) DO UPDATE SET rev = EXCLUDED.rev`,
+  );
+  back();
+  await alice.everything(false);
+  await alice.pass();
+  expect(await alice.row(BEHIND)).toMatchObject({ level: "owner-only" });
+  await alice.savesProfile();
+  await alice.everything(false);
+  await alice.compared();
+  await alice.pass();
+  expect([(await alice.visitor())[0], await alice.recorded()]).toEqual(["owner-only", "owner-only"]);
+});
