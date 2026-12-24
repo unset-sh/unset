@@ -27,23 +27,28 @@ export function createNotifications(
   /** Whether which senders the member hides is known, read now if it is due. */
   choicesKnown: (member: { readonly did: Did; readonly userId: string }) => Promise<boolean>,
   nameOf: (did: Did) => Promise<string | undefined> = () => Promise.resolve(undefined),
+  /** Told once for a page some of whose names could not be read; their handles stand alone. */
+  namesUnread: () => void = () => undefined,
 ): NotificationsPort {
   /**
    * An entry about a member names them as they are called now, or by their DID: the handle they had when it was sent
    * can be someone else's since. It says who did something, so the last known handle does not serve either.
    * Anyone may choose any display name, so it is told only beside a handle that is proven.
    */
-  const whoIs = async (did: Did) => {
+  const whoIs = async (did: Did, unread: () => void) => {
     const [verdict, name] = await Promise.all([
       within(handleOf(did), NAME_PATIENCE_MS, { status: "unavailable" }),
-      within(nameOf(did), NAME_PATIENCE_MS, undefined).catch(() => undefined),
+      within(nameOf(did), NAME_PATIENCE_MS, undefined).catch(() => unread()),
     ]);
     if (verdict.status !== "verified") return { topic: did };
-    return { topic: verdict.handle, ...(name === undefined ? {} : { name }) };
+    return { topic: verdict.handle, ...(typeof name === "string" ? { name } : {}) };
   };
   const allNamed = async (entries: readonly Entry[]): Promise<Entry[]> => {
     const abouts = new Set(entries.flatMap(({ about }) => about ?? []));
-    const who = new Map(await Promise.all([...abouts].map(async (did) => [did, await whoIs(did)] as const)));
+    let failed = false;
+    const unread = () => void (failed = true);
+    const who = new Map(await Promise.all([...abouts].map(async (did) => [did, await whoIs(did, unread)] as const)));
+    if (failed) namesUnread();
     return entries.map((entry) => ({ ...entry, ...(entry.about === null ? {} : who.get(entry.about)) }));
   };
   return {

@@ -130,10 +130,8 @@ export function wireAuth(
     (headers) => sessions.viewer(headers),
     identity.handleOf,
     notificationSettings.known,
-    async (did) => {
-      const read = await stores.publicProfiles.read(did);
-      return read.ok ? read.profile.displayName?.trim() || undefined : undefined;
-    },
+    (did) => stores.publicProfiles.displayName(did),
+    () => log.warn("notification.names_unread"),
   );
   const followUps = createSignInFollowUps({
     log,
