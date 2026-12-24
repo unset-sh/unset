@@ -6,6 +6,7 @@ import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
 import { ERROR_CODES, type ErrorCode, isUnanswered, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { againIn } from "#lib/again-in.ts";
 import { extrasDeadline } from "#lib/server/extras.ts";
 import { only } from "#lib/server/only.ts";
 import { refusalCode } from "#lib/server/route.ts";
@@ -129,8 +130,12 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
   const did = form.get("did");
   if (typeof did !== "string" || !did.startsWith("did:")) return fail(400, { error: messageOf("http.bad_request") });
   const ask = form.get("ask") === "1";
-  if (kind === "friend" && ask && !(await services().limiter.consume("friendAsk", { did: `${member.did} ${did}` })).ok)
-    return fail(429, { error: messageOf("http.rate_limited"), kind });
+  if (kind === "friend" && ask) {
+    const counted = await services().limiter.consume("friendAsk", { did: `${member.did} ${did}` });
+    // Hours, not the moment that other limits last.
+    if (!counted.ok)
+      return fail(429, { error: `You asked them recently. You can ask again ${againIn(counted.retryAfterS)}.`, kind });
+  }
   const done = await services().accounts.relate(member.token, did, kind, ask, locals.deadline);
   if (!done.ok) {
     const code = refusalCode(done, cookies);

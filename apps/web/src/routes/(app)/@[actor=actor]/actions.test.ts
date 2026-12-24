@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AppError } from "#lib/errors/index.ts";
 import { actions, load } from "./+page.server.ts";
 
-const { setSafety, publicProfile, community, relationship, bookmarks } = vi.hoisted(() => ({
+const { consume, setSafety, publicProfile, community, relationship, bookmarks } = vi.hoisted(() => ({
+  consume: vi.fn(),
   setSafety: vi.fn(),
   publicProfile: vi.fn(),
   community: vi.fn(),
@@ -13,7 +14,10 @@ const { setSafety, publicProfile, community, relationship, bookmarks } = vi.hois
 vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
 vi.mock("#lib/server/seo.ts", () => ({ publicPageSeo: () => ({}) }));
 vi.mock("#lib/server/compose.ts", () => ({
-  services: () => ({ accounts: { setSafety, publicProfile, community, relationship, bookmarks } }),
+  services: () => ({
+    limiter: { consume },
+    accounts: { setSafety, publicProfile, community, relationship, bookmarks },
+  }),
 }));
 vi.mock("$app/paths", () => ({
   resolve: (route: string, params: { actor: string }) =>
@@ -38,6 +42,17 @@ test("an unavailable backend fails the mute with a message and its kind", async 
   expect(await actions.mute?.(event())).toMatchObject({
     status: 503,
     data: { kind: "mute" },
+  });
+});
+
+test("asking the same person to be friends too often says how long to wait", async () => {
+  consume.mockResolvedValue({ ok: false, retryAfterS: 40_000 });
+  const asking = event();
+  const body = new URLSearchParams({ did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", ask: "1" });
+  asking.request = new Request("https://unset.test/@a", { method: "POST", body });
+  expect(await actions.friend?.(asking)).toMatchObject({
+    status: 429,
+    data: { kind: "friend", error: "You asked them recently. You can ask again in 12 hours." },
   });
 });
 
