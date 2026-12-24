@@ -8,12 +8,12 @@ import { problemOf } from "../../app-tests/test-deps/requests.ts";
 
 describe("downloading the caller's data", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const app = (passkeys: Partial<Pick<PasskeysPort, "gate" | "takeStepUp">>, gathered: { count: number }) =>
+  const app = (passkeys: Partial<Pick<PasskeysPort, "takeStepUp">>, gathered: { count: number }) =>
     internalApi(
       testDeps({
         sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
         authorizer: { may: async () => "allow" },
-        passkeys: { gate: async () => null, takeStepUp: async () => null, ...passkeys },
+        passkeys: { takeStepUp: async () => null, ...passkeys },
         exportOf: async () => {
           gathered.count += 1;
           return "no_session";
@@ -29,7 +29,7 @@ describe("downloading the caller's data", () => {
       ["no_session", 401, "no_session"],
     ] as const) {
       const gathered = { count: 0 };
-      const response = await download(app({ gate: async () => gate }, gathered));
+      const response = await download(app({ takeStepUp: async () => gate }, gathered));
       expect([response.status, gathered.count]).toEqual([status, 0]);
       expect(((await problemOf(response)) as { code: string }).code).toBe(code);
     }
@@ -46,22 +46,10 @@ describe("downloading the caller's data", () => {
   });
 
   test("a confirmation store that does not answer fails closed and gathers nothing", async () => {
-    for (const passkeys of [
-      {
-        gate: async () => {
-          throw new Error("down");
-        },
-      },
-      {
-        takeStepUp: async () => {
-          throw new Error("down");
-        },
-      },
-    ]) {
-      const gathered = { count: 0 };
-      const response = await download(app(passkeys, gathered));
-      expect([response.status, gathered.count]).toEqual([500, 0]);
-    }
+    const takeStepUp = () => Promise.reject(new Error("down"));
+    const gathered = { count: 0 };
+    const response = await download(app({ takeStepUp }, gathered));
+    expect([response.status, gathered.count]).toEqual([500, 0]);
   });
 });
 
@@ -124,7 +112,7 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { gate: async () => null, takeStepUp: async () => null },
+          passkeys: { takeStepUp: async () => null },
           accounts: {
             delete: async (headers) => {
               seen.push(headers.get("authorization"));
@@ -157,7 +145,7 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { gate: async () => gate, takeStepUp: async () => null },
+          passkeys: { takeStepUp: async () => gate },
           clearRecords: async () => {
             cleared += 1;
             return "ok";
@@ -196,7 +184,7 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { gate: async () => "passkey_required", takeStepUp: async () => "passkey_required" },
+          passkeys: { takeStepUp: async () => "passkey_required" },
           accounts: {
             delete: async () => {
               deleted += 1;
@@ -240,7 +228,7 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { gate: async () => "passkey_required", takeStepUp: async () => "passkey_required" },
+          passkeys: { takeStepUp: async () => "passkey_required" },
           accounts: { delete: async () => outcome },
           deletionRequests: {
             ...testDeps().deletionRequests,
@@ -272,7 +260,7 @@ describe("deleting the caller's account", () => {
       [true, "?records=delete", true],
       [true, "?records=keep", false],
     ] as const) {
-      for (const gate of [null, "passkey_required"] as const) {
+      for (const taken of [null, "passkey_required"] as const) {
         const given: boolean[] = [];
         const claim = { ...confirmedClaim, begun };
         const purposes: unknown[] = [];
@@ -280,10 +268,7 @@ describe("deleting the caller's account", () => {
           testDeps({
             sessions: signedIn,
             authorizer: { may: async () => "allow" },
-            passkeys: {
-              gate: async (_headers, purpose) => (purposes.push(purpose), gate),
-              takeStepUp: async (_headers, purpose) => (purposes.push(purpose), null),
-            },
+            passkeys: { takeStepUp: async (_headers, purpose) => (purposes.push(purpose), taken) },
             accounts: { delete: async (_headers, clear) => (given.push(clear !== undefined), "ok") },
             deletionRequests: {
               ...testDeps().deletionRequests,
@@ -294,7 +279,7 @@ describe("deleting the caller's account", () => {
         );
         expect((await remove(app, {}, search)).status).toBe(204);
         expect([begun, search, given]).toEqual([begun, search, [clears]]);
-        expect(new Set(purposes)).toEqual(new Set(["account_deletion"]));
+        expect(purposes).toEqual(["account_deletion"]);
       }
     }
   });
@@ -310,7 +295,7 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { gate: async () => "passkey_required", takeStepUp: async () => "passkey_required" },
+          passkeys: { takeStepUp: async () => "passkey_required" },
           accounts: { delete: async () => outcome },
           deletionRequests: {
             ...testDeps().deletionRequests,
@@ -450,7 +435,6 @@ describe("deleting the caller's account", () => {
         sessions: signedIn,
         authorizer: { may: async () => "allow" },
         passkeys: {
-          gate: async () => null,
           takeStepUp: async (headers) =>
             confirmations.delete(headers.get("authorization") ?? "") ? null : "passkey_required",
         },
@@ -460,6 +444,7 @@ describe("deleting the caller's account", () => {
             return "failed";
           },
         },
+        deletionRequests: { ...testDeps().deletionRequests, deleteWith: async () => ({ ok: false, reason: "none" }) },
       }),
     );
     const first = await remove(app, { authorization: "Bearer t.s" });
@@ -474,7 +459,7 @@ describe("deleting the caller's account", () => {
       testDeps({
         sessions: signedIn,
         authorizer: { may: async () => "allow" },
-        passkeys: { gate: async () => null, takeStepUp: async () => "no_session" },
+        passkeys: { takeStepUp: async () => "no_session" },
         accounts: {
           delete: async () => {
             deletes += 1;

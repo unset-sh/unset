@@ -62,7 +62,7 @@ export type DeletionClaim = {
 export type AccountsPort = {
   /**
    * Deletes the account the session belongs to, and everything unset.sh keeps about its member. It checks no
-   * confirmation itself: its one caller, the account route, passes `PasskeysPort.gate` first. `clearRecords` runs before
+   * confirmation itself: its one caller, the account route, passes `PasskeysPort.takeStepUp` first. `clearRecords` runs before
    * anything on unset.sh is deleted, for the session's member and while nobody can sign in to the account. With a request
    * in `claim` the deletion begins only while that is still kept, and uses it up as it begins; else it is `failed`. The
    * claim is committed before `clearRecords` deletes anything, so no cancel is answered once a record may be gone.

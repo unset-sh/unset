@@ -471,41 +471,47 @@ describe("taking a confirmation for an account deletion", () => {
   const keep = (kept: Map<string, { value: string; expiresAt: Date }>, value: string, inS = STEP_UP_S) =>
     kept.set(stepUpKey("s1"), { value, expiresAt: new Date(Date.now() + inS * 1000) });
 
+  const changes = { alone: <T>(_member: string, work: () => Promise<T>) => work(), tell: () => Promise.resolve() };
+  const take = (auth: Parameters<typeof takeConfirmation>[0], purpose?: "account_deletion") =>
+    takeConfirmation(auth, changes, h, purpose);
+
   test("a deletion confirmation works once", async () => {
     const { auth, kept } = world({ passkeys: 1 });
     keep(kept, confirmedBy("u1", "passkey"));
-    expect(await takeConfirmation(auth, h)).toBeNull();
-    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
+    expect(await take(auth)).toBeNull();
+    expect(await take(auth)).toBe("passkey_required");
   });
 
   test("a code confirmation counts, an expired one or another member's does not", async () => {
     const { auth, kept } = world({ email: "me@example.com" });
     keep(kept, confirmedBy("u1", "email"));
-    expect(await takeConfirmation(auth, h)).toBeNull();
+    expect(await take(auth)).toBeNull();
     keep(kept, confirmedBy("u1", "passkey"), -1);
-    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
+    expect(await take(auth)).toBe("passkey_required");
     keep(kept, confirmedBy("u2", "passkey"));
-    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
-    expect(kept.has(stepUpKey("s1"))).toBe(false);
+    expect(await take(auth)).toBe("passkey_required");
+    // What does not count is not used up either.
+    expect(kept.has(stepUpKey("s1"))).toBe(true);
   });
 
   test("deleting takes only one made for it, which counts for everything else too", async () => {
     const { auth, confirmations, kept } = world({ app: "proven" });
     keep(kept, confirmedBy("u1", "authenticator"));
+    expect(await take(auth, "account_deletion")).toBe("passkey_required");
     expect(await actionGate(auth, h)).toBeNull();
-    expect(await actionGate(auth, h, "account_deletion")).toBe("passkey_required");
     expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP, purpose: "account_deletion" })).toBe(
       "ok",
     );
-    expect([await actionGate(auth, h), await actionGate(auth, h, "account_deletion")]).toEqual([null, null]);
-    expect(await takeConfirmation(auth, h, "account_deletion")).toBeNull();
+    expect(await actionGate(auth, h)).toBeNull();
+    expect(await take(auth, "account_deletion")).toBeNull();
     expect(await actionGate(auth, h)).toBe("passkey_required");
   });
 
-  test("a member with no way to confirm has nothing to take, and no session is no_session", async () => {
-    expect(await takeConfirmation(world().auth, h)).toBeNull();
+  test("a member with no way to confirm needs a sign-in within ten minutes, and no session is no_session", async () => {
+    expect(await take(world().auth)).toBeNull();
+    expect(await take(world({ signedInS: 3600 }).auth)).toBe("sign_in_again");
     const signedOut = world();
     (signedOut.auth.api as unknown as { getSession: () => null }).getSession = () => null;
-    expect(await takeConfirmation(signedOut.auth, h)).toBe("no_session");
+    expect(await take(signedOut.auth)).toBe("no_session");
   });
 });

@@ -112,7 +112,7 @@ export type AccountDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly accounts: AccountsPort;
   readonly clearRecords: MemberRecordsPort;
-  readonly passkeys: Pick<PasskeysPort, "gate" | "takeStepUp">;
+  readonly passkeys: Pick<PasskeysPort, "takeStepUp">;
   readonly authorizer: Authorizer;
   readonly exportOf: ExportPort;
   readonly deletionRequests: DeletionRequestsPort;
@@ -156,9 +156,6 @@ export function plugin({
         },
       },
       async ({ request, session, status }) => {
-        const gate = await passkeys.gate(request.headers);
-        if (gate === "no_session") return status(401, problem(401, gate));
-        if (gate !== null) return status(403, problem(403, gate));
         const taken = await passkeys.takeStepUp(request.headers);
         if (taken === "no_session") return status(401, problem(401, taken));
         if (taken !== null) return status(403, problem(403, taken));
@@ -216,8 +213,8 @@ export function plugin({
         },
       },
       async ({ request, query, status }) => {
-        const gate = await passkeys.gate(request.headers, "account_deletion");
-        if (gate === "no_session") return status(401, problem(401, "no_session"));
+        const taken = await passkeys.takeStepUp(request.headers, "account_deletion");
+        if (taken === "no_session") return status(401, problem(401, taken));
         // One that has begun was to delete the records too, and goes on so unless the member now says otherwise.
         const withRecords = (claim: DeletionClaim) =>
           query.records === "delete" || (query.records === undefined && claim.begun);
@@ -245,7 +242,7 @@ export function plugin({
               return unreachable(outcome);
           }
         };
-        if (gate === "passkey_required") {
+        if (taken === "passkey_required") {
           const waited = await deletionRequests.deleteWith(request.headers, erase);
           if (!waited.ok) {
             if (waited.reason === "no_session") return status(401, problem(401, "no_session"));
@@ -256,9 +253,6 @@ export function plugin({
           if ((gone || going) && waited.email !== null) await deletionRequests.tellDeleted(waited.email, gone);
           return answer(waited.result);
         }
-        if (gate !== null) return status(403, problem(403, gate));
-        const taken = await passkeys.takeStepUp(request.headers, "account_deletion");
-        if (taken === "no_session") return status(401, problem(401, taken));
         if (taken !== null) return status(403, problem(403, taken));
         const claim = await deletionRequests.confirmed(request.headers);
         if (claim === "no_session") return status(401, problem(401, claim));

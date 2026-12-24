@@ -130,7 +130,7 @@ function passkeysAged(
     $context: Promise.resolve({
       createAuthCookie: () => ({ name: "better-auth-passkey" }),
       // One passkey and no other method (confirmations.ts `hasMethod`).
-      adapter: { findOne: () => null, count: () => 1, deleteMany: () => 0 },
+      adapter: { findOne: () => null, count: () => 1, deleteMany: () => 0, findMany: () => [] },
       internalAdapter: {
         findVerificationValue: (key: string) =>
           key === stepUpKey("s1")
