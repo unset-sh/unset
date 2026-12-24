@@ -329,7 +329,11 @@
         <Card.Description>
           {standing.joinPolicy === "open"
             ? "Anyone with this link can join."
-            : "Anyone with this link can ask to join."}
+            : standing.joinPolicy === "approval"
+              ? "Anyone with this link can ask to join."
+              : standing.joinPolicy === "invite"
+                ? "This link shows people the community. They can join only when invited."
+                : "This link shows people the community."}
         </Card.Description>
       </Card.Header>
       <Card.Content class="flex items-center gap-2">
