@@ -109,6 +109,17 @@ export const ofAttempt = (record: unknown, attempt: string | null): boolean =>
   attempt === null || idOf(record) === attempt || field(record, "peerRequestId") === attempt;
 
 /**
+ * Whether `ending`, a notice or the other person's record, is about the friendship `record`. Without ids, which only the
+ * oldest records lack, it is when it is not from before it.
+ */
+export const isEndOf = (ending: unknown, record: unknown): boolean => {
+  const [theirs, ours] = [idOf(ending), idOf(record)];
+  if (theirs === undefined && ours === undefined)
+    return String(field(ending, "createdAt")) >= String(field(record, "createdAt"));
+  return (theirs !== undefined && ofAttempt(record, theirs)) || (ours !== undefined && ofAttempt(ending, ours));
+};
+
+/**
  * Whether `me`'s friendship with `other`, as `record` has it, has ended whatever the record says. Until it is known which
  * one was ended, any between them has; after that a new one is not touched. A request `me` waits on is only over when
  * `me` withdrew it.

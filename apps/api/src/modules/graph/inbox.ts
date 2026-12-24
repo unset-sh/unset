@@ -44,9 +44,9 @@ import {
   sameAttempt,
   spaceOf,
   withdrawn,
-  type Allowance,
   type Notice,
   type NoticeKind,
+  writerShare,
   type Outcome,
   type Read,
   type Request,
@@ -81,13 +81,6 @@ const MOST_WRITERS = 1_000;
  * the newest ones hold where two people stand: the older ones are history.
  */
 const NOTICES_OF_A_KIND = 5;
-
-/**
- * What one writer may leave in one inbox read: far more than two people's requests and notices to each other come to
- * (a notice is about 300 bytes). Anyone may write there, so each has their own share and none can use up another's; a
- * writer past it is one whose host does not answer.
- */
-const writerShare = (): Allowance => ({ memory: 256 * 1024, records: 200 });
 
 type Stored = { readonly value: unknown };
 

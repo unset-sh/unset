@@ -317,3 +317,78 @@ test("someone blocked while they follow is taken off with the next visit when th
   await w.graph.reconcile(A);
   expect([on(w, A, B), w.list(A, "barred").has(B)]).toEqual([[], true]);
 });
+
+describe("a friendship someone ended with another app, which said so in a notice alone", () => {
+  /** What that app does: a notice for the other person, and them off the list. unset's own record stays as it was. */
+  async function endedBy(w: World, me: Did, other: Did) {
+    const { requestId, peerRequestId } = record(w, me, FRIEND, other) as Record<string, string | undefined>;
+    const about = { requestId, ...(peerRequestId === undefined ? {} : { peerRequestId }) };
+    const createdAt = "2026-12-02T01:00:00Z";
+    const notice = { $type: NOTICE, subject: other, kind: "friend-ended", createdAt, ...about };
+    w.spaces.set(`${inboxOf(other)} ${me} ${NOTICE} theirs`, notice);
+    w.list(me, "sh.unset.space.friends").delete(other);
+  }
+  const friendsOf = (w: World, me: Did) => [...w.list(me, "sh.unset.space.friends")];
+  const unread = (w: World, owner: Did, writer: Did) =>
+    breaks(w.ports.reader, "list", (reader: Did, _space: string, from: Did) => reader === owner && from === writer);
+
+  test.each([
+    [A, B],
+    [B, A],
+  ] as const)("lets nobody back in on the visit of whoever ended it, and is over for both (%#)", async (one, two) => {
+    const w = await close();
+    await endedBy(w, one, two);
+    await w.graph.reconcile(one);
+    expect(friendsOf(w, one)).toEqual([]);
+    await visits(w);
+    expect([friendsOf(w, A), friendsOf(w, B)]).toEqual([[], []]);
+    for (const [me, other] of [
+      [A, B],
+      [B, A],
+    ] as const)
+      expect(record(w, me, FRIEND, other)).toMatchObject({ state: "ended" });
+  });
+
+  test("lets nobody back in where the other person took it in before", async () => {
+    const w = await close();
+    await endedBy(w, B, A);
+    await w.graph.reconcile(A);
+    w.spaces.delete(`${inboxOf(A)} ${B} ${NOTICE} theirs`);
+    await visits(w);
+    expect([friendsOf(w, A), friendsOf(w, B)]).toEqual([[], []]);
+  });
+
+  test.each([
+    ["the notice", (w: World) => unread(w, A, B)],
+    ["the other person's record", (w: World) => breaks(w.ports.own, "get", (did: Did) => did === A)],
+  ])("lets nobody back in while %s cannot be read, and a friend after that", async (_what, away) => {
+    const w = await close();
+    w.list(B, "sh.unset.space.friends").delete(A);
+    const back = away(w);
+    await w.graph.reconcile(B);
+    expect(friendsOf(w, B)).toEqual([]);
+    back();
+    await w.graph.reconcile(B);
+    expect(friendsOf(w, B)).toEqual([A]);
+  });
+
+  test.each([
+    [A, B],
+    [B, A],
+  ] as const)("is not taken for the end of the friendship they made after it (%#)", async (me, other) => {
+    const w = await close();
+    await endedBy(w, me, other);
+    await visits(w);
+    await w.graph.ask(me, other, "friend");
+    await w.graph.answer(other, me, true);
+    await visits(w);
+    for (const [one, two] of [
+      [A, B],
+      [B, A],
+    ] as const) {
+      w.list(one, "sh.unset.space.friends").delete(two);
+      await w.graph.reconcile(one);
+      expect(friendsOf(w, one)).toEqual([two]);
+    }
+  });
+});

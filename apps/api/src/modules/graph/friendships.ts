@@ -1,5 +1,6 @@
 // Friendships: asking, answering and ending one, and the journal that finishes each step after a failure part way.
 import type { Did } from "../../shared/identity/index.ts";
+import { within } from "../../utils/within.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
 import type { Context, Watch } from "./context.ts";
 import type { Ended, Seen } from "./contracts.ts";
@@ -8,6 +9,7 @@ import {
   isAsSent,
   keyOf,
   mineIn,
+  LOOK_PATIENCE_MS,
   type Ref,
   refOf,
   refTo,
@@ -24,6 +26,7 @@ import {
   friendEndedBy,
   friendStands,
   isAnswered,
+  isEndOf,
   madeElsewhere,
   madeSince,
   ofAttempt,
@@ -560,6 +563,15 @@ export function createFriendships({
     return { ok: true, value: moved };
   }
 
+  /** Whether `owner`'s own record says that the friendship `record` is over; undefined when that cannot be read. */
+  async function isOverFor(owner: Did, me: Did, record: unknown): Promise<boolean | undefined> {
+    const unread = { ok: false, failure: "pds_unreachable" } as const;
+    const held = await within(own.get(owner, FRIEND, me), LOOK_PATIENCE_MS, unread);
+    if (!held.ok) return undefined;
+    const theirs = held.value?.value;
+    return field(theirs, "state") === "ended" && isEndOf(theirs, record);
+  }
+
   /** Puts a friend back on the list by `me`'s record as it is now. False when that no longer lets them in. */
   async function putBack(me: Did, other: Did): Promise<Outcome<boolean>> {
     const watching = await watch(me, other);
@@ -573,15 +585,18 @@ export function createFriendships({
     if (blocked.value) return { ok: true, value: false };
     // Another app may have ended it and taken them off the list. While that cannot be read, they stay off.
     const requests = requestsOf(record);
-    const [theirs, mine] = await Promise.all([
+    const looks = await Promise.all([
       handshake.isRefused(reader, me, other, requests),
       handshake.isRefused(reader, other, me, requests),
+      handshake.isEndedByNotice(reader, me, other, record),
+      handshake.isEndedByNotice(reader, other, me, record),
+      isOverFor(other, me, record),
     ]);
-    if (theirs === true || mine === true) {
+    if (looks.includes(true)) {
       const over = await endFriend(me, other, record);
       return over.ok ? { ok: true, value: true } : over;
     }
-    if (theirs === undefined || mine === undefined) return { ok: true, value: false };
+    if (looks.includes(undefined)) return { ok: true, value: false };
     const added = await admit(me, other, FRIENDS, watching);
     // Refused: one of the two ended something meanwhile, or is erased. The next visit looks again.
     return added.ok || added.failure === "failed" ? { ok: true, value: added.ok } : fail(added.failure);
@@ -1215,8 +1230,8 @@ export function createFriendships({
     if (blocked.value) return { ok: true, value: false };
     // Read again on each visit. Whoever is missing from the list is put back by `mendFriends`, which looks for a no first.
     const noted = requestsOf(current);
-    const known = noted.length > 0 && refs.every((ref) => refTo(noted, keyOf(ref)) !== undefined);
-    if (handshake.portable && field(current, "state") === "accepted" && known) return { ok: true, value: true };
+    const known = refs.every((ref) => refTo(noted, keyOf(ref)) !== undefined);
+    if (field(current, "state") === "accepted" && known) return { ok: true, value: true };
     // Either may have said no since with another app: whatever told of this yes, a notice or their own record, may be older.
     // The member's own no lies in the other inbox. While one of the two cannot be read, nobody is let in.
     const requests = [...(await restsOn(me, from, current)), ...refs];

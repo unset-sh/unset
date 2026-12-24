@@ -288,3 +288,10 @@ export const withdrawn = (notices: readonly { readonly value: unknown }[], me: D
   );
 export const sameAttempt = (value: unknown, requestId: string | undefined) => idOf(value) === requestId;
 export const version = (requestId: string | undefined) => (requestId === undefined ? {} : { requestId });
+
+/**
+ * What one writer may leave in one inbox read: far more than two people's requests and notices to each other come to
+ * (a notice is about 300 bytes). Anyone may write there, so each has their own share and none can use up another's; a
+ * writer past it is one whose host does not answer.
+ */
+export const writerShare = (): Allowance => ({ memory: 256 * 1024, records: 200 });
