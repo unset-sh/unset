@@ -84,7 +84,7 @@
 
   /** Puts the page back as it opened: saved cards as they were, and every card not saved yet gone. */
   function discard() {
-    const kept = draftsAfterDiscard($state.snapshot(board.documents));
+    const kept = draftsAfterDiscard($state.snapshot(board.documents), data.cards);
     board.documents = kept.length > 0 ? kept : [board.added([])];
     board.undoable = null;
     forms.openItem = null;

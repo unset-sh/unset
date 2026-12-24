@@ -407,9 +407,9 @@ them, so it is not sent, and closing its form takes it away. A new pictures card
 
 - A saved card whose content and surface both changed goes as one `content` entry, since the API takes one entry per
   card (`card_repeated`).
-- When any card moved, or the drafts stand in another order than the page as it was read, every other saved card goes
-  as a `place`, since the page keeps the order of the cards a save names. A saved card's layout goes only when it
-  changed; a new card's always does.
+- When any card moved, every other saved card goes as a `place`, since the page keeps the order of the cards a save
+  names. A page stored in another order than the board shows, as after a change of who sees a card, is no change: it
+  sends nothing. A saved card's layout goes only when it changed; a new card's always does.
 - Empty words are never sent. Emptying a card does not delete it: it keeps its stored words and is still restyled and
   placed.
 
