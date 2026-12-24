@@ -157,9 +157,19 @@ function copy(at: 0 | 1 = 0) {
   });
 }
 
-/** Ends the friendship `me`'s page shows, by its name. */
-const unfriend = async (api: Copy, me: Did, other: Did) => {
-  const { friendship } = (await api.send(me, "GET", `/users/${other}/relationship`)).body as { friendship: string };
+/** The name of the friendship on each member's page, as it was when they loaded it. */
+const onPage = new Map<Did, string>();
+beforeEach(() => onPage.clear());
+/** Loads `me`'s page with `other`. While their data server is away it shows no friendship, and the one before stays open. */
+const load = async (api: Copy, me: Did, other: Did) => {
+  const { body } = await api.send(me, "GET", `/users/${other}/relationship`);
+  const { friendship } = body as { friendship?: string };
+  if (friendship !== undefined) onPage.set(me, friendship);
+};
+/** Ends the friendship on the page `me` loaded before. Nothing is read for it: their data server may be away by now. */
+const unfriend = (api: Copy, me: Did, other: Did) => {
+  const friendship = onPage.get(me);
+  if (friendship === undefined) throw new Error("no page that shows a friendship was loaded");
   return api.send(me, "DELETE", `/users/${other}/friend?friendship=${encodeURIComponent(friendship)}`);
 };
 
@@ -202,6 +212,7 @@ const ENDINGS: readonly Ending[] = [
       // Someone who may not know yet that they were friends asks under the old request until its ending reaches them.
       await api.graph.reconcile(OWNER);
       await befriend(api);
+      await load(api, OWNER, READER);
     },
     end: (api) => unfriend(api, OWNER, READER),
   },
@@ -209,7 +220,10 @@ const ENDINGS: readonly Ending[] = [
     name: "a friendship the reader ends",
     audience: "friends",
     actor: READER,
-    letIn: (api) => befriend(api),
+    letIn: async (api) => {
+      await befriend(api);
+      await load(api, READER, OWNER);
+    },
     end: (api) => unfriend(api, READER, OWNER),
   },
   {
