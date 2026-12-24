@@ -29,7 +29,7 @@ spec:
         }
       containers:
         - name: choose
-          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          image: ghcr.io/restic/restic:0.20.0@sha256:ccb3af1abb107769156f339823d746722eba67bed2d0590a775a566ae7fc2454
           securityContext:
             { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command: [/bin/sh, /backup/choose.sh]
@@ -77,7 +77,7 @@ spec:
         }
       initContainers:
         - name: dump
-          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          image: ghcr.io/restic/restic:0.20.0@sha256:ccb3af1abb107769156f339823d746722eba67bed2d0590a775a566ae7fc2454
           securityContext:
             { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command: [/bin/sh, /backup/find.sh, databases, /data/dumps, /data/dumps]
@@ -92,7 +92,7 @@ spec:
             - { name: tmp, mountPath: /tmp }
             - { name: dumps, mountPath: /data/dumps }
         - name: deletions
-          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          image: ghcr.io/restic/restic:0.20.0@sha256:ccb3af1abb107769156f339823d746722eba67bed2d0590a775a566ae7fc2454
           securityContext:
             { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command: [/bin/sh, /backup/find.sh, deletions, /data/deletions, /data/deletions]
@@ -212,7 +212,7 @@ spec:
         }
       initContainers:
         - name: dump
-          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          image: ghcr.io/restic/restic:0.20.0@sha256:ccb3af1abb107769156f339823d746722eba67bed2d0590a775a566ae7fc2454
           securityContext:
             { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command: [/bin/sh, /backup/find.sh, databases, /data/dumps, /data/dumps]
@@ -283,7 +283,7 @@ spec:
         }
       initContainers:
         - name: dump
-          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          image: ghcr.io/restic/restic:0.20.0@sha256:ccb3af1abb107769156f339823d746722eba67bed2d0590a775a566ae7fc2454
           securityContext:
             { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command: [/bin/sh, /backup/find.sh, databases, /data/dumps, /data/dumps]
@@ -354,7 +354,7 @@ spec:
         }
       initContainers:
         - name: empty
-          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          image: ghcr.io/restic/restic:0.20.0@sha256:ccb3af1abb107769156f339823d746722eba67bed2d0590a775a566ae7fc2454
           securityContext:
             { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command: [/bin/sh, /backup/empty.sh]
@@ -363,7 +363,7 @@ spec:
             - { name: scripts, mountPath: /backup, readOnly: true }
             - { name: volume, mountPath: /volume }
         - name: files
-          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          image: ghcr.io/restic/restic:0.20.0@sha256:ccb3af1abb107769156f339823d746722eba67bed2d0590a775a566ae7fc2454
           securityContext:
             { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command: [/bin/sh, /backup/find.sh, pds, /data/pds, /volume, /data/sqlite/pds, /volume]
@@ -421,7 +421,7 @@ spec:
         }
       initContainers:
         - name: empty
-          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          image: ghcr.io/restic/restic:0.20.0@sha256:ccb3af1abb107769156f339823d746722eba67bed2d0590a775a566ae7fc2454
           securityContext:
             { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command: [/bin/sh, /backup/empty.sh]
@@ -430,7 +430,7 @@ spec:
             - { name: scripts, mountPath: /backup, readOnly: true }
             - { name: volume, mountPath: /volume }
         - name: files
-          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          image: ghcr.io/restic/restic:0.20.0@sha256:ccb3af1abb107769156f339823d746722eba67bed2d0590a775a566ae7fc2454
           securityContext:
             { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command: [/bin/sh, /backup/find.sh, group-host, /data/group-host, /volume, /data/sqlite/group-host, /volume]
@@ -488,7 +488,7 @@ spec:
         }
       initContainers:
         - name: empty
-          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          image: ghcr.io/restic/restic:0.20.0@sha256:ccb3af1abb107769156f339823d746722eba67bed2d0590a775a566ae7fc2454
           securityContext:
             { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command: [/bin/sh, /backup/empty.sh]
@@ -498,7 +498,7 @@ spec:
             - { name: volume, mountPath: /volume }
       containers:
         - name: files
-          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          image: ghcr.io/restic/restic:0.20.0@sha256:ccb3af1abb107769156f339823d746722eba67bed2d0590a775a566ae7fc2454
           securityContext:
             { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command: [/bin/sh, /backup/find.sh, rustfs, /data/rustfs, /volume]
