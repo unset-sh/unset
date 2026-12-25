@@ -45,7 +45,7 @@
   import { resolve } from "$app/paths";
   import { staticRoute } from "#lib/static-route.ts";
   import { Command as CommandPrimitive } from "bits-ui";
-  import { tick } from "svelte";
+  import { getAbortSignal, tick } from "svelte";
   import type { SubmitFunction } from "$app/forms";
 
   let {
@@ -77,23 +77,26 @@
   const webPage = $derived(`${resolve("/(app)/search")}?${new URLSearchParams({ q: words })}`);
   const peoplePage = $derived(`${resolve("/(app)/explore")}?${new URLSearchParams({ q: words })}`);
 
-  // Each change of words cancels the search waiting or running for the old ones, so only a pause sends one.
+  // Each change of words, and closing, cancels the search waiting or running for the old ones, so only a pause in an open
+  // palette sends one.
   $effect(() => {
     const query = words;
-    if (query.length < PEOPLE_MIN_CHARS) return;
-    const controller = new AbortController();
+    if (!open || query.length < PEOPLE_MIN_CHARS) return;
+    const signal = getAbortSignal();
     const lookUp = async () => {
       try {
         // A gate's redirect is not followed: the palette says so and the member stays where they are.
         const response = await fetch(`/search/people?${new URLSearchParams({ q: query })}`, {
-          signal: controller.signal,
+          signal,
           redirect: "manual",
         });
+        signal.throwIfAborted();
         if (response.type === "opaqueredirect") {
           found = { words: query, error: T.peopleNeedsAccount };
           return;
         }
         const text = await response.text();
+        signal.throwIfAborted();
         let body: { results?: Person[]; error?: string } = {};
         try {
           body = JSON.parse(text) as typeof body;
@@ -105,14 +108,11 @@
           ? { words: query, people: body.results }
           : { words: query, error: messageForString(body.error ?? "people.unavailable") };
       } catch {
-        if (!controller.signal.aborted) found = { words: query, error: messageForString("people.unavailable") };
+        if (!signal.aborted) found = { words: query, error: messageForString("people.unavailable") };
       }
     };
     const timer = setTimeout(() => void lookUp(), PEOPLE_PAUSE_MS);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
+    return () => clearTimeout(timer);
   });
 
   let bar = $state<HTMLElement | null>(null);
