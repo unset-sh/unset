@@ -153,6 +153,20 @@ function images(host: Host = {}, hosted: HostedGroups = async () => ({ ok: true,
   return { read, asked };
 }
 
+/**
+ * The tabs listed before the file is asked for and after it, each named once: how many lists a look takes is free. That
+ * the file is asked for once keeps a page of pictures from multiplying what the host sends; that a tab is listed again
+ * after it is what keeps a picture from someone who lost it meanwhile.
+ */
+function looks(asked: readonly { lxm: string; tab: Tab }[]) {
+  const files = asked.filter(({ lxm }) => lxm === GET_SPACE_BLOB);
+  const at = asked.findIndex(({ lxm }) => lxm === GET_SPACE_BLOB);
+  const listed = (part: typeof asked) => [
+    ...new Set(part.filter(({ lxm }) => lxm === LIST_RECORDS).map(({ tab }) => tab)),
+  ];
+  return { before: listed(asked.slice(0, at)), files: files.map(({ tab }) => tab), after: listed(asked.slice(at)) };
+}
+
 const notHere = () => Response.json({ records: [] });
 
 describe("a community tab's picture", () => {
@@ -169,15 +183,8 @@ describe("a community tab's picture", () => {
     const shown = await read(GROUP, RKEY, VERSION, undefined);
     expect(shown.ok).toBe(true);
     if (shown.ok) expect(new TextDecoder().decode(shown.bytes)).not.toContain("Jane");
-    expect(asked.map(({ lxm, auth }) => [lxm, auth])).toEqual([
-      // Its record, then the tab's page and cards.
-      [LIST_RECORDS, `Bearer unset-${HOST}-${LIST_RECORDS}`],
-      [LIST_RECORDS, `Bearer unset-${HOST}-${LIST_RECORDS}`],
-      [LIST_RECORDS, `Bearer unset-${HOST}-${LIST_RECORDS}`],
-      [GET_SPACE_BLOB, `Bearer unset-${HOST}-${GET_SPACE_BLOB}`],
-      // The three again, before it is given.
-      ...Array.from({ length: 3 }, () => [LIST_RECORDS, `Bearer unset-${HOST}-${LIST_RECORDS}`]),
-    ]);
+    expect(looks(asked)).toEqual({ before: ["public"], files: ["public"], after: ["public"] });
+    for (const { lxm, auth } of asked) expect(auth).toBe(`Bearer unset-${HOST}-${lxm}`);
     expect(asked[0]?.query.get("uri")).toBe(uriIn("public"));
     expect(Object.fromEntries(asked.find(({ lxm }) => lxm === GET_SPACE_BLOB)?.query ?? [])).toEqual({
       group: GROUP,
@@ -192,13 +199,9 @@ describe("a community tab's picture", () => {
     expect(await images(host).read(GROUP, RKEY, VERSION, undefined)).toEqual({ ok: false, reason: "not_found" });
     const { read, asked } = images(host);
     expect((await read(GROUP, RKEY, VERSION, ME)).ok).toBe(true);
-    expect(asked.filter(({ tab }) => tab === "members").map(({ auth }) => auth)).toEqual([
-      `Bearer member-${HOST}-${LIST_RECORDS}`,
-      `Bearer member-${HOST}-${LIST_RECORDS}`,
-      `Bearer member-${HOST}-${LIST_RECORDS}`,
-      `Bearer member-${HOST}-${GET_SPACE_BLOB}`,
-      ...Array.from({ length: 3 }, () => `Bearer member-${HOST}-${LIST_RECORDS}`),
-    ]);
+    expect(looks(asked)).toEqual({ before: ["public", "members"], files: ["members"], after: ["members"] });
+    for (const { lxm, tab, auth } of asked)
+      expect(auth).toBe(`Bearer ${tab === "public" ? "unset" : "member"}-${HOST}-${lxm}`);
   });
 
   test("an Admins picture is read as the viewer after Public and Members", async () => {
@@ -207,15 +210,8 @@ describe("a community tab's picture", () => {
     };
     const { read, asked } = images(host);
     expect((await read(GROUP, RKEY, VERSION, ME)).ok).toBe(true);
-    expect(asked.map(({ lxm, tab }) => [lxm, tab])).toEqual([
-      // Each tab's record, page and cards, whether or not the picture is there.
-      ...(["public", "members", "admins"] as const).flatMap((tab) =>
-        Array.from({ length: 3 }, () => [LIST_RECORDS, tab]),
-      ),
-      [GET_SPACE_BLOB, "admins"],
-      // Only the tab that has it is looked in again.
-      ...Array.from({ length: 3 }, () => [LIST_RECORDS, "admins"]),
-    ]);
+    // Only the tab that has it is looked in again.
+    expect(looks(asked)).toEqual({ before: ["public", "members", "admins"], files: ["admins"], after: ["admins"] });
     expect(asked.find(({ lxm }) => lxm === GET_SPACE_BLOB)?.auth).toBe(`Bearer member-${HOST}-${GET_SPACE_BLOB}`);
   });
 

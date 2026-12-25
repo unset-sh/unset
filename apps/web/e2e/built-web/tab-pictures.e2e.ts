@@ -36,6 +36,8 @@ let browser: Browser;
 let refusal: readonly [number, string];
 const asked: string[] = [];
 const saved: unknown[] = [];
+/** The pictures a page's script asked about, apart from those its <img>s asked for. */
+const questions: string[] = [];
 
 test.beforeAll(async () => {
   members = await startMembers();
@@ -76,6 +78,7 @@ test.beforeEach(() => {
   refusal = [403, "scope_missing"];
   asked.length = 0;
   saved.length = 0;
+  questions.length = 0;
 });
 test.afterAll(async () => {
   await browser?.close();
@@ -85,6 +88,9 @@ test.afterAll(async () => {
 async function opened(width: number, query = "?tab=members", signedIn = true) {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   const tab = await context.newPage();
+  tab.on("request", (request) => {
+    if (request.resourceType() === "fetch" && request.url().includes("/images/")) questions.push(request.url());
+  });
   if (signedIn) await signIn(tab, ADA);
   await tab.goto(`${ORIGIN}/communities/${GROUP.handle}${query}`);
   await expect(tab.getByText("Meet at the bridge").first()).toBeVisible();
@@ -107,6 +113,7 @@ for (const width of [1280, 390])
     await expect(notice(tab)).toHaveCount(1);
     await expect(tab.getByRole("button", { name: "Sign in again" })).toHaveCount(1);
     // Each picture once, and the page's one question.
+    expect(questions).toHaveLength(1);
     expect(asked.length).toBeLessThanOrEqual(PICTURES.length + 1);
     expect(tab.url()).toBe(`${ORIGIN}/communities/${GROUP.handle}?tab=members`);
     const next = tab.locator('form[action^="/login/again"] input[name="next"]');
@@ -128,6 +135,7 @@ for (const [status, code] of [
     const before = asked.length;
     // Each twice, and three questions.
     expect(before).toBeLessThanOrEqual(2 * PICTURES.length + 3);
+    expect(questions).toHaveLength(3);
     await tab.waitForTimeout(9_000);
     expect(asked.length).toBe(before);
     await expect(notice(tab)).toHaveCount(0);
@@ -140,6 +148,7 @@ test("a visitor's failed pictures offer no fresh sign-in", async () => {
   await seeAll(tab);
   await tab.waitForTimeout(10_000);
   await expect(notice(tab)).toHaveCount(0);
+  expect(questions).toEqual([]);
   expect(asked.length).toBeLessThanOrEqual(2 * PICTURES.length);
   await tab.context().close();
 });
