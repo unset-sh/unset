@@ -427,6 +427,7 @@ describe("a friend request's notification", () => {
     ["could not be read", { requests: null }],
     ["go on after this part", { requests: others, nextPart: "3kbbb" }],
     ["go on after this part, which is empty", { requests: [], nextPart: "3kbbb" }],
+    ["are read without somebody whose server did not answer", { requests: others, requestsIncomplete: true }],
     ["began before this part", { requests: others, part: "3kaaa" }],
   ])("leads to the requests while they %s, and does not say that this one is gone", (_how, over) => {
     expect(told(over)).toEqual(REQUESTS);

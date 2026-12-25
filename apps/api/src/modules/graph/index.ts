@@ -263,7 +263,7 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
             "first, and the notices others left. Reading applies those notices to the caller's own records (a " +
             "friendship accepted or ended). Anyone may " +
             "write an inbox, so one answer takes the writers it has time for; `cursor` says there are more and asks " +
-            "for them.",
+            "for them. `incomplete` says that somebody in this part could not be read, so a request may be missing.",
           tags: ["graph"],
         },
       },
@@ -271,8 +271,13 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         const read = await graph.inbox(session.did, query.cursor);
         if (!read.ok) return refusal(status, read.failure);
         const requests = await named(read.value.requests);
-        const { cursor } = read.value;
-        return { requests, notices: await named(read.value.notices), ...(cursor === undefined ? {} : { cursor }) };
+        const { cursor, incomplete } = read.value;
+        return {
+          requests,
+          notices: await named(read.value.notices),
+          ...(cursor === undefined ? {} : { cursor }),
+          ...(incomplete && { incomplete }),
+        };
       },
     )
     .post(

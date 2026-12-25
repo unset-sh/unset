@@ -79,7 +79,7 @@
   /** Whether requests are left that this part of the inbox does not list. */
   const moreRequests = $derived((data.nextPart ?? null) !== null);
   /** Whether the page was given every request there is: only then is one that is not among them gone. */
-  const hasAllRequests = $derived(data.requests !== null && !data.part && !moreRequests);
+  const hasAllRequests = $derived(data.requests !== null && !data.requestsIncomplete && !data.part && !moreRequests);
   const NO_REQUESTS = $derived(moreRequests ? "No requests found so far" : "No pending requests");
 
   /** The query of a link that keeps the filter and page (selection mode, part of the requests) and adds `extra`: "f=unread&n=…". */

@@ -43,6 +43,7 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
         )
       : null,
     part,
+    requestsIncomplete: requests?.ok === true && requests.inbox.incomplete === true,
     nextPart: requests?.ok ? (requests.inbox.cursor ?? null) : null,
     chosen: chosen !== null && /^[0-9a-f-]{36}$/.test(chosen) ? chosen : null,
     // Compared against the listed requests' `<kind>:<did>`, never used as anything else.

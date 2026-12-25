@@ -52,9 +52,13 @@ const Person = {
 };
 export const InboxQuery = t.Object({ cursor: t.Optional(t.String({ minLength: 1, maxLength: 512 })) });
 
-/** One part of the inbox. `cursor` is present when writers are left; send it back as `?cursor=` for the next part. */
+/**
+ * One part of the inbox. `cursor` is present when writers are left; send it back as `?cursor=` for the next part.
+ * `incomplete` is present when somebody in this part could not be read, so their request may be missing.
+ */
 export const InboxBody = closed({
   cursor: t.Optional(t.String()),
+  incomplete: t.Optional(t.Literal(true)),
   requests: t.Array(
     closed({
       ...Person,

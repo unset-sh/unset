@@ -200,14 +200,18 @@ describe("graph routes", () => {
         graph: {
           inbox: async (_me: string, cursor?: string) => ({
             ok: true,
-            value: { requests: [], notices: [], ...(cursor === undefined ? { cursor: "3kaaa" } : {}) },
+            value: {
+              requests: [],
+              notices: [],
+              ...(cursor === undefined ? { cursor: "3kaaa" } : { incomplete: true }),
+            },
           }),
         } as never,
       }),
     );
     const part = async (query: string) => app.handle(new Request(`http://backend/me/inbox${query}`));
     expect(await (await part("")).json()).toEqual({ requests: [], notices: [], cursor: "3kaaa" });
-    expect(await (await part("?cursor=3kaaa")).json()).toEqual({ requests: [], notices: [] });
+    expect(await (await part("?cursor=3kaaa")).json()).toEqual({ requests: [], notices: [], incomplete: true });
     expect((await part(`?cursor=${"x".repeat(513)}`)).status).toBe(422);
   });
 
