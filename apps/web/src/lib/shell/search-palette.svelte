@@ -115,6 +115,12 @@
     return () => clearTimeout(timer);
   });
 
+  /**
+   * Takes an element out of the page with the block that made it. Bits UI ranks by moving groups and rows to the end of
+   * their list (bits-ui 2.20.6 command.svelte.js `#sort`), out of the range of siblings Svelte removes a block by.
+   */
+  const leavesWithBlock = (moved: Element) => () => moved.remove();
+
   let bar = $state<HTMLElement | null>(null);
   let barInput = $state<HTMLInputElement | null>(null);
   const listed = $derived(variant === "bar" && open && search.trim() !== "");
@@ -228,7 +234,7 @@
       {/each}
       {#if words !== ""}
         {#if groups.length > 0}<CommandSeparator />{/if}
-        <CommandPrimitive.Group class="cn-command-group" value="people">
+        <CommandPrimitive.Group class="cn-command-group" value="people" {@attach leavesWithBlock}>
           <CommandPrimitive.GroupHeading class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
             {T.people}
           </CommandPrimitive.GroupHeading>
@@ -240,26 +246,29 @@
             {#if live !== null && "people" in live}
               {#each live.people as person (person.did)}
                 {@const actor = person.handle ?? person.did}
-                <CommandLinkItem
-                  value="{PERSON_VALUE}{person.did}"
-                  keywords={[person.displayName, person.handle].filter((name) => name !== undefined)}
-                  href={resolve("/(app)/@[actor=actor]", { actor })}
-                  onSelect={close}
-                >
-                  <span class="relative flex size-6 shrink-0 overflow-hidden rounded-full">
-                    <MemberAvatar did={person.did} size={24} avatar={person.avatar ?? null} class="size-6" />
-                  </span>
-                  <span class="flex min-w-0 flex-col">
-                    <span class="flex min-w-0 items-center gap-1"
-                      ><span dir="auto" class="truncate">{profileName(person)}</span><OfficialBadge
-                        did={person.did}
-                      /></span
-                    >
-                    {#if (person.handle ?? person.lastHandle) !== undefined && hasName(person)}
-                      <span class="truncate text-xs text-muted-foreground">@{person.handle ?? person.lastHandle}</span>
-                    {/if}
-                  </span>
-                </CommandLinkItem>
+                <div class="contents" {@attach leavesWithBlock}>
+                  <CommandLinkItem
+                    value="{PERSON_VALUE}{person.did}"
+                    keywords={[person.displayName, person.handle].filter((name) => name !== undefined)}
+                    href={resolve("/(app)/@[actor=actor]", { actor })}
+                    onSelect={close}
+                  >
+                    <span class="relative flex size-6 shrink-0 overflow-hidden rounded-full">
+                      <MemberAvatar did={person.did} size={24} avatar={person.avatar ?? null} class="size-6" />
+                    </span>
+                    <span class="flex min-w-0 flex-col">
+                      <span class="flex min-w-0 items-center gap-1"
+                        ><span dir="auto" class="truncate">{profileName(person)}</span><OfficialBadge
+                          did={person.did}
+                        /></span
+                      >
+                      {#if (person.handle ?? person.lastHandle) !== undefined && hasName(person)}
+                        <span class="truncate text-xs text-muted-foreground">@{person.handle ?? person.lastHandle}</span
+                        >
+                      {/if}
+                    </span>
+                  </CommandLinkItem>
+                </div>
               {/each}
             {:else if live !== null}
               <p class="px-2 py-1.5 text-sm text-muted-foreground">{live.error}</p>
@@ -269,7 +278,7 @@
           </CommandPrimitive.GroupItems>
         </CommandPrimitive.Group>
         <CommandSeparator />
-        <CommandPrimitive.Group class="cn-command-group" value="web">
+        <CommandPrimitive.Group class="cn-command-group" value="web" {@attach leavesWithBlock}>
           <CommandPrimitive.GroupHeading class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
             {T.web}
           </CommandPrimitive.GroupHeading>

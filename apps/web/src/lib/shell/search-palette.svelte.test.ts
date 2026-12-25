@@ -161,3 +161,14 @@ test("a redirect to a gate says so in the palette", async () => {
   await asked[0]?.answer(redirected());
   expect(screen.getByText(T.peopleNeedsAccount)).toBeInTheDocument();
 });
+
+test("people found for earlier words leave the list with them", async () => {
+  const { user, field } = await typed("ada");
+  await pause();
+  await asked[0]?.answer(people("Ada"));
+  await user.type(field, "m");
+  expect(screen.queryByText("Ada")).not.toBeInTheDocument();
+  await pause();
+  await asked[1]?.answer(people("Adam"));
+  expect(screen.getByText("Adam")).toBeInTheDocument();
+});
