@@ -4,7 +4,7 @@
 // another, has noted it in Postgres: Tap read its repo again, sent a record of it that may be deleted since, or sent an
 // event that could not be stored. A PDS that does not answer leaves the rows as they are until the next time, and the
 // page job asks about the member's page.
-import type { IndexWriter } from "../postgres/appview-ingest.ts";
+import type { IndexWriter, Limit } from "../postgres/appview-ingest.ts";
 import type { ComparisonDue } from "../postgres/comparison-due.ts";
 import type { ComparisonPass } from "../postgres/comparison-pass.ts";
 import type { LeftRepos } from "../postgres/left-repos.ts";
@@ -34,8 +34,6 @@ const END = "end ";
 const PAGE = 100;
 /** How long noting the last account asked for may take. */
 const NOTE_MS = 3_000;
-
-type Limit = Parameters<IndexWriter["compare"]>[4];
 
 type ComparisonDeps = {
   readonly log: Logger;
