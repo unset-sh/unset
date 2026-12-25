@@ -3,14 +3,18 @@
 // something undone, and looks every few seconds for the members who are due.
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createEligibility } from "../libs/postgres/eligibility.ts";
-import type { GraphDue } from "../libs/postgres/graph-due.ts";
+import type { GraphVisit } from "../libs/postgres/graph-due.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
-import type { WriteLease } from "../libs/atproto/pds/pds-call.ts";
 import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
 import { untilStopped } from "../shared/change-time.ts";
 import { type Did, parseDid, workingFor } from "../shared/identity/index.ts";
 import { createPageLease, type HoldLock } from "../shared/documents/page-lease.ts";
-import { NOTIFIED_SWEEP_MS, UNNOTIFIED_SWEEP_MS, visitMember } from "../modules/graph/graph-visit.ts";
+import {
+  type GraphVisitPorts,
+  NOTIFIED_SWEEP_MS,
+  UNNOTIFIED_SWEEP_MS,
+  visitMember,
+} from "../modules/graph/graph-visit.ts";
 import { type Logger, warnOf, warnOnFailure } from "../shared/log/index.ts";
 import { createWaitingHosts } from "../shared/ingestion/waiting-hosts.ts";
 import type { JobsWiring } from "./jobs.ts";
@@ -26,20 +30,40 @@ const VISIT_MS = 5 * 60_000;
 /** What a visit works on: a member's spaces, public repo and notices, with no lock of its own. */
 export type GraphJobPorts = Omit<GraphPorts, "serialize">;
 
-type GraphJobDeps = {
+/** Whether background work may be done for a member now: `gone` is erased or being erased. */
+type Eligibility = (did: Did) => Promise<"gone" | "signed_out" | "signed_in">;
+
+/** The members who are due (libs/postgres/graph-due.ts). */
+type GraphDue<Visit> = Pick<GraphVisitPorts<Visit>, "begin" | "done" | "again"> &
+  Pick<Parameters<typeof createWaitingHosts>[0], "sooner" | "waiting"> & {
+    readonly due: (limit: number) => Promise<readonly Did[]>;
+    /** Whether someone asked for the member while the visit ran. */
+    readonly failed: (visit: Visit, place?: string) => Promise<boolean>;
+    /** Both false, with nothing changed, while the member waits out a failure. */
+    readonly changed: (did: Did) => Promise<boolean>;
+    readonly within: (did: Did, delayMs: number) => Promise<boolean>;
+    readonly sweep: () => Promise<void>;
+    readonly oldestS: () => Promise<number>;
+  };
+
+type GraphJobDeps<Visit> = {
   readonly log: Logger;
-  readonly pool: Pool;
-  readonly graphDue: GraphDue;
+  readonly eligibility: Eligibility;
+  /** Has whoever is still to finish an ending visited (libs/postgres/access-ended.ts). */
+  readonly ended: { readonly wake: () => Promise<void> };
+  readonly graphDue: GraphDue<Visit>;
   /** Whether space hosts tell of changes, so looking at everyone once a day is enough. */
   readonly notified: boolean;
   /** The ports of one visit, whose writes to a member's PDS are made under `lease`. */
-  readonly ports: (lease: WriteLease) => GraphJobPorts;
+  readonly ports: (lease: { readonly stillHeld: (did: Did) => Promise<boolean> }) => GraphJobPorts;
   readonly hold: HoldLock;
   readonly memberUser: (did: Did) => Promise<string | null>;
   /** Where a member's repo is, as of the last minutes; throws when nobody can say. */
   readonly pdsOf: (did: Did) => Promise<URL>;
   /** Looks at the rules of the member's spaces (libs/atproto/pds/space-repo.ts); false when one could not be asked. */
   readonly checkSpaces: (did: Did) => Promise<boolean>;
+  /** Asks the queue for a visit; undefined without one. */
+  readonly enqueue: (did: Did) => Promise<void> | undefined;
 };
 
 /**
@@ -64,9 +88,9 @@ export function onceADay(check: (did: Did) => Promise<boolean>, now: () => numbe
  * away does, so the visit ends as unfinished and the next one starts from the records as they are then.
  */
 function visitPorts(
-  portsUnder: GraphJobDeps["ports"],
+  portsUnder: GraphJobDeps<never>["ports"],
   hold: HoldLock,
-  eligibility: ReturnType<typeof createEligibility>,
+  eligibility: Eligibility,
   me: Did,
   signal: AbortSignal,
 ): GraphPorts {
@@ -125,12 +149,20 @@ export type GraphJob = {
   readonly oldestS: () => Promise<number | undefined>;
 };
 
-export function wireGraphJob(
-  { log, pool, graphDue, notified, ports, hold, memberUser, pdsOf, checkSpaces }: GraphJobDeps,
-  jobs: JobsWiring,
-): GraphJob {
-  const eligibility = createEligibility(pool);
-  const ended = createAccessEnded(pool);
+/** The job, and what the rest of the API asks of it. */
+function graphJob<Visit extends { readonly did: Did }>({
+  log,
+  eligibility,
+  ended,
+  graphDue,
+  notified,
+  ports,
+  hold,
+  memberUser,
+  pdsOf,
+  checkSpaces,
+  enqueue,
+}: GraphJobDeps<Visit>) {
   const hosts = createWaitingHosts({ sooner: graphDue.sooner, waiting: graphDue.waiting, hostOf: pdsOf });
   // In the member's turn, like all else a visit asks of their server, so it leaves room for the members' own requests.
   const checkToday = onceADay((did) => createPageLease(hold).run(did, () => checkSpaces(did)));
@@ -167,10 +199,10 @@ export function wireGraphJob(
     await ended.wake();
     for (const did of await graphDue.due(LOOK)) {
       if (signal.aborted) return;
-      await started?.enqueue(did);
+      await enqueue(did);
     }
   };
-  const started = jobs?.start({
+  const job = {
     name: "graph",
     timeoutMs: VISIT_MS,
     // One host that does not answer holds one of them up.
@@ -179,20 +211,20 @@ export function wireGraphJob(
       { id: DUE, cron: "*/5 * * * * *" },
       { id: MEMBERS, cron: notified ? "0 4 * * *" : "*/10 * * * *" },
     ],
-    run: async (id, signal) => {
+    run: async (id: string, signal: AbortSignal) => {
       signal.throwIfAborted();
       if (id === DUE) return look(signal).catch(warnOf(log, "graph.look_failed"));
       if (id === MEMBERS) return graphDue.sweep();
       const did = parseDid(id);
       if (did !== null) await workingFor({ did, userId: await memberUser(did) }, () => visit(did, signal));
     },
-  });
+  };
   const prompt: GraphPrompt = async (did) => {
     // The next look finds it.
     // ast-grep-ignore: no-silent-catch
-    await started?.enqueue(did).catch(() => undefined);
+    await enqueue(did)?.catch(() => undefined);
   };
-  return {
+  const asked: GraphJob = {
     prompt,
     told: async (did, delayMs) => {
       const taken = await (delayMs === 0 ? graphDue.changed(did) : graphDue.within(did, delayMs));
@@ -203,4 +235,18 @@ export function wireGraphJob(
     // ast-grep-ignore: no-silent-catch
     oldestS: () => graphDue.oldestS().catch(() => undefined),
   };
+  return { job, asked };
+}
+
+type GraphJobStores = Omit<GraphJobDeps<GraphVisit>, "eligibility" | "ended" | "enqueue"> & { readonly pool: Pool };
+
+export function wireGraphJob({ pool, ...stores }: GraphJobStores, jobs: JobsWiring): GraphJob {
+  const { job, asked } = graphJob({
+    ...stores,
+    eligibility: createEligibility(pool),
+    ended: createAccessEnded(pool),
+    enqueue: (did): Promise<void> | undefined => started?.enqueue(did),
+  });
+  const started = jobs?.start(job);
+  return asked;
 }
