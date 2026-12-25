@@ -11,7 +11,7 @@ import {
   publicPage,
   type PublicRecordRead,
 } from "../../../shared/documents/public-page.ts";
-import { PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import type {
   CommunityTab,
   CommunityTabsPort,
@@ -51,7 +51,10 @@ export type TabRecords =
     }
   | { readonly ok: false; readonly failure: MemberFailure };
 
-/** Reads a tab's page and cards, or other `collections`, from the host's space index, as whoever `index.bearer` is for. */
+/**
+ * Reads a tab's page and cards, or other `collections`, from the host's space index, as whoever `index.bearer` is for.
+ * The page is asked for by its URI. The cards are listed: the host takes one URI a call, so a full page would be 100.
+ */
 export async function readTab(
   index: SpaceIndex,
   group: Did,
@@ -63,7 +66,8 @@ export async function readTab(
   const failures = await Promise.all(
     collections.map((collection) => {
       const prefix = `${space}/${group}/${collection}/`;
-      return readIndex(index, { group, space, collection }, (page) => {
+      const asked = collection === PAGE_COLLECTION ? { uri: `${prefix}${MAIN_PAGE}` } : { collection };
+      return readIndex(index, { group, space, ...asked }, (page) => {
         for (const { uri, repo, value, cid } of page) {
           if (repo !== group || !uri.startsWith(prefix)) continue;
           const key = `${collection}/${uri.slice(prefix.length)}`;

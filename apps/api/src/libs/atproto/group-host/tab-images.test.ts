@@ -101,8 +101,9 @@ function images(host: Host = {}, hosted: HostedGroups = async () => ({ ok: true,
     if (lxm === LIST_RECORDS) {
       if (host.unadmitted?.includes(tab) === true)
         return Response.json({ error: "NotAuthorized", message: "no role" }, { status: 401 });
-      const collection = url.searchParams.get("collection");
-      if (collection === null) return host.records?.(tab) ?? Response.json({ records: [record(tab)] });
+      const collection = url.searchParams.get("collection") ?? url.searchParams.get("uri")?.split("/").at(-2) ?? "";
+      if (collection === "sh.unset.embed.image")
+        return host.records?.(tab) ?? Response.json({ records: [record(tab)] });
       const [rkey, value] = collection.endsWith("page")
         ? ["self", host.page === undefined ? pageWith() : host.page(tab)]
         : [RKEY, host.card === undefined ? cardWith({ rkey: RKEY, cid: VERSION }) : host.card(tab)];

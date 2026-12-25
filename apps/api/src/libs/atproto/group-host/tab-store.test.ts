@@ -304,8 +304,11 @@ describe("two saves of one tab at the same time", () => {
       stillHeld: async () => true,
       pdsCall,
       fetch: async (input) => {
-        const collection = new URL(input instanceof Request ? input.url : input).searchParams.get("collection");
-        const records = [...held].filter(([key]) => key.startsWith(`${collection}/`));
+        const query = new URL(input instanceof Request ? input.url : input).searchParams;
+        const [collection, one] = [query.get("collection"), query.get("uri")];
+        const records = [...held].filter(([key]) =>
+          one === null ? key.startsWith(`${collection}/`) : uri(key) === one,
+        );
         return Response.json({ records: records.map(([key, record]) => ({ uri: uri(key), repo: GROUP, ...record })) });
       },
       asGroup,

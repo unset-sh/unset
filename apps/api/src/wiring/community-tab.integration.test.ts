@@ -76,7 +76,8 @@ function groupHost(
     const url = new URL(input instanceof Request ? input.url : input);
     const prefix = `${url.searchParams.get("space")}/${GROUP}/${url.searchParams.get("collection")}/`;
     if (host.empty === true) return Response.json({ error: "NotFound" }, { status: 400 });
-    const found = [...records].filter(([uri]) => uri.startsWith(prefix));
+    const one = url.searchParams.get("uri");
+    const found = [...records].filter(([uri]) => (one === null ? uri.startsWith(prefix) : uri === one));
     return Response.json({ records: found.map(([uri, record]) => ({ uri, repo: GROUP, ...record })) });
   };
   const write = async (token: number, path: string, init: RequestInit) => {

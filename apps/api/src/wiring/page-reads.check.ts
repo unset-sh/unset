@@ -134,7 +134,7 @@ function startHost() {
             return query.get("space") === tabSpace(GROUP, "members")
               ? one(IMAGE_COLLECTION, image.rkey, record)
               : Response.json({ records: [] });
-          return query.get("collection") === PAGE_COLLECTION
+          return query.get("uri")?.includes(PAGE_COLLECTION) === true
             ? one(PAGE_COLLECTION, MAIN_PAGE, {
                 $type: PAGE_COLLECTION,
                 cards: [{ uri: `at://${GROUP}/${CARD_COLLECTION}/${rkeyOf(0)}` }],
