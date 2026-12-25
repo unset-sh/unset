@@ -52,12 +52,12 @@ export function createNotifications(
     return entries.map((entry) => ({ ...entry, ...(entry.about === null ? {} : who.get(entry.about)) }));
   };
   return {
-    async list(headers, limit, after) {
+    async list(headers, limit, after, filter) {
       const viewer = await viewerOf(headers);
       if (viewer === null) return { ok: false, reason: "no_session" };
       const known = await within(choicesKnown(viewer), CHOICES_PATIENCE_MS, false);
       const from = after === undefined ? undefined : (parseCursor(after) ?? undefined);
-      const list = listOf(await store.list(viewer, readSize(limit), from), limit);
+      const list = listOf(await store.list(viewer, readSize(limit), from, filter), limit);
       const last = list.more ? list.entries.at(-1) : undefined;
       const [entries, waiting] = await Promise.all([allNamed(list.entries), known ? false : store.hasWaiting(viewer)]);
       return {

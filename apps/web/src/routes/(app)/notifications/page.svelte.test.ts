@@ -17,7 +17,7 @@ vi.mock("$app/forms", () => ({
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const REQUEST = "id:3lzy2ji4nxx2k";
 const data = {
-  inbox: { entries: [], more: false },
+  inbox: { entries: [], next: null },
   requests: [
     {
       did: DID,
@@ -29,14 +29,16 @@ const data = {
   ],
   chosen: null,
   request: `friend:${DID}`,
-  filter: null,
+  filter: "all",
+  older: null,
   selecting: false,
 };
 type Props = Parameters<typeof Page>[1];
-const statusOf = (container: HTMLElement) => container.querySelector('div[role="status"]');
+const statusOf = (container: HTMLElement) =>
+  container.querySelector('[aria-labelledby="notification-detail-title"] div[role="status"]');
 
 test("an inbox holding notifications back says so, and never that there are none", () => {
-  const inbox = { entries: [], more: false, heldBack: true };
+  const inbox = { entries: [], next: null, heldBack: true };
   render(Page, { props: { data: { ...data, inbox, requests: [], request: null }, form: null } as unknown as Props });
   expect(screen.getByText("Some notifications are waiting")).toBeInTheDocument();
   expect(screen.queryByText("No notifications yet")).not.toBeInTheDocument();
@@ -50,7 +52,7 @@ test("a notice this browser asked for itself says that it stays, in place of the
   const notice = { id: "e1", reason: "account_deletion_requested", topic: null, text: null, plugin: null, place: null };
   const shown = (own: { own?: true }) => {
     const entries = [viewOf({ ...notice, sentAt: "2026-12-01T00:00:00.000Z", seen: true, ...own })];
-    const page = { ...data, inbox: { entries, more: false }, requests: [], request: null, chosen: "e1" };
+    const page = { ...data, inbox: { entries, next: null }, requests: [], request: null, chosen: "e1" };
     return render(Page, { props: { data: page, form: null } as unknown as Props });
   };
   const { unmount } = shown({});
@@ -197,25 +199,96 @@ const listed = {
   filter: "unread",
   inbox: {
     entries: [entry("a", "2026-12-07T10:00:00.000Z"), entry("b", "2026-12-06T10:00:00.000Z")],
-    more: false,
+    next: null,
   },
 };
 
-test("after a reload marked them read, Unread still lists what was new at the visit's start", () => {
-  const { container } = render(Page, {
-    props: { data: { ...listed, since: "2026-12-07T10:00:00.000Z" }, form: null } as unknown as Props,
-  });
-  expect(screen.getByText("Entry a")).toBeInTheDocument();
-  expect(screen.queryByText("Entry b")).not.toBeInTheDocument();
-  expect(container.querySelector('form[action*="?/dismiss"]')).toBeInTheDocument();
-  expect(
-    container.querySelector('form[action="?/dismissSelected&u=2026-12-07T10%3A00%3A00.000Z&f=unread"]'),
-  ).toBeInTheDocument();
+const CURSOR = "1796630400000000_0b0b0b0b-0000-4000-8000-000000000001";
+const shows = (over: object, form: object | null = null) =>
+  render(Page, { props: { data: { ...listed, filter: "all", ...over }, form } as unknown as Props });
+const some = (seen: boolean, next: string | null = null) => ({
+  inbox: { ...listed.inbox, next, entries: listed.inbox.entries.map((each) => ({ ...each, seen })) },
 });
+const markForm = (container: HTMLElement) => container.querySelector('form[action*="?/seen"]');
+
+test("the newest page of All offers to mark or dismiss everything up to the newest entry it shows", () => {
+  const { container } = shows({ ...some(false), selecting: true });
+  expect(screen.getByRole("button", { name: "Mark all as read" })).toBeInTheDocument();
+  expect(markForm(container)?.querySelector('input[name="upTo"]')).toHaveValue("a");
+  expect(screen.getByRole("link", { name: "Dismiss all…" })).toBeInTheDocument();
+});
+
+test.each([
+  ["a filter", { filter: "unread" }],
+  ["an older page", { older: CURSOR }],
+])("%s shows a part of the inbox, so nothing there acts on all of it", (_what, over) => {
+  const { container } = shows({ ...some(false), ...over, selecting: true });
+  expect(markForm(container)).toBeNull();
+  expect(screen.queryByText(/Dismiss all/)).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Dismiss selected" })).toBeInTheDocument();
+});
+
+test("with nothing unread there is nothing to mark, but entries further back may be unread", () => {
+  const { container, unmount } = shows(some(true));
+  expect(markForm(container)).toBeNull();
+  unmount();
+  expect(markForm(shows(some(true, CURSOR)).container)).not.toBeNull();
+});
+
+test("what the list says after marking decides what the page says of it", () => {
+  const { unmount } = shows(some(true), { seen: true });
+  expect(screen.getByText("Everything is marked as read.")).toBeInTheDocument();
+  unmount();
+  shows(some(false), { seen: true });
+  expect(screen.getByText("Some notifications are still unread.")).toBeInTheDocument();
+});
+
+test("older notifications are a link away with the filter kept, and the way back to the newest too", () => {
+  const { unmount } = shows({ ...some(false, CURSOR), filter: "unread" });
+  expect(screen.getByRole("link", { name: "Show older notifications" })).toHaveAttribute(
+    "href",
+    `/notifications?f=unread&older=${CURSOR}`,
+  );
+  expect(screen.queryByRole("link", { name: "Show newest notifications" })).not.toBeInTheDocument();
+  unmount();
+  const { container } = shows({ ...some(false), filter: "unread", older: CURSOR });
+  expect(screen.getByRole("link", { name: "Show newest notifications" })).toHaveAttribute(
+    "href",
+    "/notifications?f=unread",
+  );
+  expect(container.querySelector(`form[action="?/dismissSelected&f=unread&older=${CURSOR}"]`)).toBeInTheDocument();
+});
+
+test("an older page that has emptied says so, and not that there are no notifications", () => {
+  shows({ older: CURSOR, inbox: { entries: [], next: null } });
+  expect(screen.getByRole("heading", { name: "No older notifications" })).toBeInTheDocument();
+  expect(screen.queryByText("No notifications yet")).not.toBeInTheDocument();
+});
+
+test("pending requests stay with the newest page, and older pages do not page them", () => {
+  const { requests } = data;
+  const { unmount } = shows({ ...some(false, CURSOR), requests, nextPart: "3kbbb" });
+  expect(screen.getByText(/wants to be friends/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Show more requests" })).toHaveAttribute("href", "/notifications?more=3kbbb");
+  unmount();
+  shows({ ...some(false), requests, nextPart: "3kbbb", older: CURSOR });
+  expect(screen.queryByText(/wants to be friends/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Show more requests" })).not.toBeInTheDocument();
+});
+
+test.each(["all", "unread", "people"])(
+  "a failed read of %s gives no number and does not say there are none",
+  (filter) => {
+    shows({ inbox: null, filter });
+    expect(screen.getByText("Your notifications couldn't be loaded")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Filter notifications" }).textContent).not.toMatch(/\d/);
+    expect(screen.queryByText(/all caught up|No notifications|No unread|Nothing here|marked as read/)).toBeNull();
+  },
+);
 
 test("a failed load says so with a way to try again, never 'No notifications yet'", () => {
   render(Page, {
-    props: { data: { ...listed, filter: null, inbox: null }, form: null } as unknown as Props,
+    props: { data: { ...listed, filter: "all", inbox: null }, form: null } as unknown as Props,
   });
   expect(screen.getByText("Your notifications couldn't be loaded")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Try again/ })).toBeInTheDocument();
@@ -225,7 +298,7 @@ test("a failed load says so with a way to try again, never 'No notifications yet
 test("a long inbox says more requests are left and leads to them, and an empty part never says there are none", () => {
   render(Page, {
     props: {
-      data: { ...listed, filter: "requests", part: "3kaaa", nextPart: "3kbbb" },
+      data: { ...listed, inbox: { entries: [], next: null }, filter: "requests", part: "3kaaa", nextPart: "3kbbb" },
       form: null,
     } as unknown as Props,
   });
@@ -239,7 +312,10 @@ test("a long inbox says more requests are left and leads to them, and an empty p
 test("failed requests get the same problem with a Try again link, never 'No pending requests'", () => {
   at.url = new URL("https://unset.test/notifications?f=requests");
   render(Page, {
-    props: { data: { ...listed, filter: "requests", requests: null }, form: null } as unknown as Props,
+    props: {
+      data: { ...listed, inbox: { entries: [], next: null }, filter: "requests", requests: null },
+      form: null,
+    } as unknown as Props,
   });
   expect(screen.getByText("Your friend requests couldn't be loaded")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Try again/ })).toHaveAttribute("href", "/notifications?f=requests");
@@ -247,49 +323,19 @@ test("failed requests get the same problem with a Try again link, never 'No pend
   at.url = new URL("https://unset.test/notifications");
 });
 
-test("a source filter lists only that source's entries, and People keeps the pending requests", () => {
-  const entry = (id: string, reason: string, title: string) => ({
-    id,
-    reason,
-    title,
-    hint: "",
-    body: "",
-    action: "",
-    icon: "apps",
-    href: "/(app)/notifications",
-    topic: null,
-    sentAt: "2026-12-01T00:00:00.000Z",
-    seen: true,
-  });
-  const inbox = {
-    entries: [
-      entry("a", "plugin", "Hello says hi"),
-      entry("b", "sign_in", "New sign-in"),
-      entry("c", "new_follower", "Ada follows you"),
-    ],
-    more: false,
-  };
-  const shown = (filter: string) =>
-    render(Page, { props: { data: { ...data, inbox, request: null, filter }, form: null } as unknown as Props });
-  const plugins = shown("plugins");
-  expect(screen.getByText("Hello says hi")).toBeInTheDocument();
-  expect(screen.queryByText("New sign-in")).not.toBeInTheDocument();
-  expect(screen.queryByText(/wants to be friends/)).not.toBeInTheDocument();
-  plugins.unmount();
-  const people = shown("people");
-  expect(screen.getByText("Ada follows you")).toBeInTheDocument();
+test("People keeps the pending requests, and the other sources leave them out", () => {
+  const { unmount } = shows({ requests: data.requests, filter: "people" });
   expect(screen.getByText(/wants to be friends/)).toBeInTheDocument();
-  expect(screen.queryByText("Hello says hi")).not.toBeInTheDocument();
-  people.unmount();
-  shown("security");
-  expect(screen.getByText("New sign-in")).toBeInTheDocument();
+  unmount();
+  shows({ requests: data.requests, filter: "plugins" });
+  expect(screen.queryByText(/wants to be friends/)).not.toBeInTheDocument();
 });
 
 test("the notice itself shows the proven handle beside a chosen name, where a narrow screen hides the list", () => {
   const shown = (topic: string, name?: string) => {
     const wire = { id: "e1", reason: "new_follower", topic, text: null, plugin: null, place: null, seen: true };
     const entries = [viewOf({ ...wire, sentAt: "2026-12-01T00:00:00.000Z", ...(name === undefined ? {} : { name }) })];
-    const page = { ...data, inbox: { entries, more: false }, requests: [], request: null, chosen: "e1" };
+    const page = { ...data, inbox: { entries, next: null }, requests: [], request: null, chosen: "e1" };
     const { unmount } = render(Page, { props: { data: page, form: null } as unknown as Props });
     const detail = screen.getByRole("region", { name: /followed you/ }).textContent;
     unmount();
