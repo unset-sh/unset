@@ -187,7 +187,7 @@ const EVENTS = [
   // A revocation that failed when a grant ended (libs/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
   "oauth.revoke_failed",
-  // Members' page levels in Postgres at each daily page sweep (wiring/page-job.ts), by kind: verified, unverified or missing.
+  // Members' page levels in Postgres at each daily page sweep (modules/page/jobs.ts), by kind: verified, unverified or missing.
   "authz.levels",
   "authz.levels_uncounted",
   // One call a running plugin made to Core (libs/plugin-sandbox): how it was answered as reason, and ms. No operation

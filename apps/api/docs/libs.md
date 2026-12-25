@@ -335,7 +335,7 @@ restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis
 Jobs run inside the API on [BullMQ](https://docs.bullmq.io/), in the queue Valkey. `jobs.ts` owns the connections,
 retries and shutdown; what a job does stays with its feature. [Housekeeping](#housekeeping-wiringcleanupts) is jobs too. Two delete old rows at start and hourly
 (`wiring/housekeeping.ts`): expired sign-in state, and rows of `app.work_lease` unused for an hour, at most 20,000 in a
-run. Another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)), one runs plugins for
+run. Another finishes and repairs members' pages (`modules/page/jobs.ts`, [below](#page-work)), one runs plugins for
 their member's events ([below](#plugin-events)), and one screens pictures from other servers
 ([domains.md](domains.md#pictures-and-uploads)).
 
@@ -722,7 +722,7 @@ for each device. Each token lives only for the call that uses it.
 ## Page work
 
 Some of what a page needs happens in other places than Postgres: at the member's PDS and in
-their audiences' spaces. A request does it at once when it can. What is left goes to the job `page` (`wiring/page-job.ts`), which works
+their audiences' spaces. A request does it at once when it can. What is left goes to the job `page` (`modules/page/jobs.ts`), which works
 inside the API.
 
 Four tables remember what is left; the queue holds DIDs and nothing else.

@@ -1,4 +1,4 @@
-// One try at one member's page, the page job's work (wiring/page-job.ts): counted in Postgres before it starts, and the
+// One try at one member's page, the page job's work (./jobs.ts): counted in Postgres before it starts, and the
 // page leaves the queue only when nothing is left to do for it. What must happen and when the next try is stay in
 // Postgres (libs/postgres/page-changes.ts), so losing the job queue or the process costs time and never the change.
 import type { Did } from "../../shared/identity/index.ts";
