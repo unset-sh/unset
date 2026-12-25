@@ -14,6 +14,8 @@ declare global {
       steps: import("./lib/server/timing.ts").StepTime[];
       /** The member's chat setup, asked at most once a request (setup.ts `chatSetupOf`). */
       chatSetup?: Promise<import("./lib/shell/nav.ts").ChatSetup | null>;
+      /** The member's deletion state, asked at most once a request (deletion.ts `deletionStateOf`). */
+      deletionState?: ReturnType<import("./lib/server/backend/accounts.ts").Accounts["deletionState"]>;
       /** Aborts at the route's deadline, or when the caller hangs up: loads and actions pass it to every call they make. */
       deadline: AbortSignal;
       /** The client's address as the edge named it, or null: unknown, a probe route, or socket mode (the peer is a proxy). */

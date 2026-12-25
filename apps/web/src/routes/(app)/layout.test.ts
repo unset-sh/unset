@@ -45,18 +45,19 @@ test("the shell's load depends on the bell and chat count, never the address", a
 
 test("a pending deletion request reaches every page, and one that cannot be read says so", async () => {
   notifications.mockResolvedValue({ ok: true, list: { entries: [], count: 0, more: false } });
-  const event = {
-    depends: () => undefined,
-    request: new Request("https://unset.test/home"),
-    cookies: {},
-    locals: { member: { token: "t", did: "did:plc:alice" }, deadline: AbortSignal.timeout(5000) },
-  } as unknown as Parameters<typeof load>[0];
+  const event = () =>
+    ({
+      depends: () => undefined,
+      request: new Request("https://unset.test/home"),
+      cookies: {},
+      locals: { member: { token: "t", did: "did:plc:alice" }, deadline: AbortSignal.timeout(5000) },
+    }) as unknown as Parameters<typeof load>[0];
   deletionState.mockResolvedValue(state(pending));
-  expect(await load(event)).toMatchObject({ deletion: { request: pending, begun: null } });
+  expect(await load(event())).toMatchObject({ deletion: { request: pending, begun: null } });
   deletionState.mockResolvedValue(state(null, begun));
-  expect(await load(event)).toMatchObject({ deletion: { request: null, begun } });
+  expect(await load(event())).toMatchObject({ deletion: { request: null, begun } });
   deletionState.mockResolvedValue({ ok: false, code: "api.unavailable" });
-  expect(await load(event)).toMatchObject({ deletion: "unavailable" });
+  expect(await load(event())).toMatchObject({ deletion: "unavailable" });
   deletionState.mockRejectedValue(new Error("backend down"));
-  expect(await load(event)).toMatchObject({ deletion: "unavailable" });
+  expect(await load(event())).toMatchObject({ deletion: "unavailable" });
 });

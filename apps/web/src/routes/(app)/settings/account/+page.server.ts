@@ -10,6 +10,7 @@ import { confirmsDeletion, type ShownAccount } from "#lib/account/confirm-delete
 import { ERROR_CODES, type ErrorCode, messageOf } from "#lib/errors/index.ts";
 import type { Trust } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { deletionStateOf } from "#lib/server/deletion.ts";
 import { only } from "#lib/server/only.ts";
 import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
 import { dropSignedIn } from "#lib/server/sign-in/cookies.ts";
@@ -55,8 +56,7 @@ export const load: PageServerLoad = async ({ locals, cookies, url }) => {
       .accounts.trust(member.token, locals.deadline)
       .then((read) => (read.ok ? trustOf(read.trust) : null))
       .catch(() => null),
-    services()
-      .accounts.deletionState(member.token, locals.deadline)
+    deletionStateOf(locals, member)
       .then((read) => (read.ok ? only(read.state, "request", "begun", "waitS", "windowS", "deleted", "kept") : null))
       .catch(() => null),
   ]);
