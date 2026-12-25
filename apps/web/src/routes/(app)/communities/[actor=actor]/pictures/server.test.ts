@@ -63,6 +63,31 @@ describe("a community tab's pictures for the chooser", () => {
     );
   });
 
+  test("an address that names no tab means Public, and one that names no one tab there is lists nothing", async () => {
+    communityTabPictures.mockResolvedValueOnce({ ok: true, did: GROUP, pictures: [] });
+    expect((await GET(event(true, ""))).status).toBe(200);
+    expect(communityTabPictures.mock.lastCall?.[2]).toBe("public");
+    const calls = communityTabPictures.mock.calls.length;
+    for (const search of [
+      "?tab=",
+      "?tab=staff",
+      "?tab=activity",
+      "?tab=public&tab=members",
+      "?tab=public&tab=public",
+    ]) {
+      const refused = await GET(event(true, search));
+      expect({ search, status: refused.status }).toEqual({ search, status: 409 });
+      expect((await refused.text()).trim()).toBe("community.changed");
+    }
+    expect(communityTabPictures.mock.calls.length).toBe(calls);
+  });
+
+  test("a tab the member may no longer edit is refused as itself, not answered with the Public one", async () => {
+    communityTabPictures.mockResolvedValueOnce({ ok: false, code: "community.not_an_editor" });
+    expect((await GET(event(true, "?tab=admins"))).status).toBe(403);
+    expect(communityTabPictures.mock.lastCall?.[2]).toBe("admins");
+  });
+
   test("a member the host lets edit nothing, and a visitor, are refused", async () => {
     communityTabPictures.mockResolvedValueOnce({
       ok: false,
