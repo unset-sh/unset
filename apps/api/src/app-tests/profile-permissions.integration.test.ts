@@ -340,6 +340,49 @@ async function indexRepo(owner: Did, records: ReadonlyMap<string, unknown>): Pro
 /** What stands behind the API for one test, by what is away: the database decisions are made from, the viewer's own grant, or the blocks. */
 type Outage = { authorizer?: boolean; viewerGrant?: boolean; blocks?: boolean };
 
+/** The public pages as their members' own repos and the index of them give them. */
+const profilesOnRecord = () =>
+  createPublicProfiles(
+    online({
+      index,
+      narrowings: createPageNarrowings(pool),
+      // The directory knows every DID; the PDS holds only what `served` says.
+      fetch: async (input) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus") {
+          const who = url.searchParams.get("did") as Did;
+          statusAsked.push(who);
+          const says = hosted.get(who);
+          return says === "no answer"
+            ? Response.json({ error: "InternalServerError" }, { status: 503 })
+            : Response.json({ did: who, active: says === undefined, ...(says && { status: "deactivated" }) });
+        }
+        if (url.pathname === "/xrpc/com.atproto.sync.getLatestCommit") {
+          const head = heads.get(url.searchParams.get("did") as Did) ?? REV;
+          return head === "no answer"
+            ? Response.json({ error: "InternalServerError" }, { status: 503 })
+            : Response.json({ cid: COMMIT, rev: head });
+        }
+        if (url.host !== "plc.test") {
+          const [repo, path] = [
+            url.searchParams.get("repo"),
+            `${url.searchParams.get("collection")}/${url.searchParams.get("rkey")}`,
+          ];
+          const value = served.get(repo as Did)?.get(path);
+          return value === undefined
+            ? Response.json({ error: "RecordNotFound" }, { status: 400 })
+            : Response.json({ uri: `at://${repo}/${path}`, value });
+        }
+        return Response.json({
+          "@context": ["https://www.w3.org/ns/did/v1"],
+          id: decodeURIComponent(url.pathname.slice(1)),
+          alsoKnownAs: [],
+          service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
+        });
+      },
+    }),
+  );
+
 function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
   const { authorizer, publicPages } = deciding[outage.authorizer ? "down" : "up"];
   const { sessions } = members;
@@ -348,46 +391,7 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
       sessions: { current: (headers) => sessions.current(headers), list: (headers) => sessions.list(headers) },
       authorizer,
       publicPages,
-      publicProfiles: createPublicProfiles(
-        online({
-          index,
-          narrowings: createPageNarrowings(pool),
-          // The directory knows every DID; the PDS holds only what `served` says.
-          fetch: async (input) => {
-            const url = new URL(input instanceof Request ? input.url : String(input));
-            if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus") {
-              const who = url.searchParams.get("did") as Did;
-              statusAsked.push(who);
-              const says = hosted.get(who);
-              return says === "no answer"
-                ? Response.json({ error: "InternalServerError" }, { status: 503 })
-                : Response.json({ did: who, active: says === undefined, ...(says && { status: "deactivated" }) });
-            }
-            if (url.pathname === "/xrpc/com.atproto.sync.getLatestCommit") {
-              const head = heads.get(url.searchParams.get("did") as Did) ?? REV;
-              return head === "no answer"
-                ? Response.json({ error: "InternalServerError" }, { status: 503 })
-                : Response.json({ cid: COMMIT, rev: head });
-            }
-            if (url.host !== "plc.test") {
-              const [repo, path] = [
-                url.searchParams.get("repo"),
-                `${url.searchParams.get("collection")}/${url.searchParams.get("rkey")}`,
-              ];
-              const value = served.get(repo as Did)?.get(path);
-              return value === undefined
-                ? Response.json({ error: "RecordNotFound" }, { status: 400 })
-                : Response.json({ uri: `at://${repo}/${path}`, value });
-            }
-            return Response.json({
-              "@context": ["https://www.w3.org/ns/did/v1"],
-              id: decodeURIComponent(url.pathname.slice(1)),
-              alsoKnownAs: [],
-              service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
-            });
-          },
-        }),
-      ),
+      publicProfiles: profilesOnRecord(),
       discoverability: { get: async () => ({ searchEngines: false, aiSearch: false }) as never },
       pictureServers: createPictureServers(pool),
       searchPeople: async (words, excluded) => ({
@@ -1386,6 +1390,7 @@ describe("the pages search engines are told of", () => {
         store,
         // The records themselves, which an erased member's PDS still serves.
         pageVisibility: async (owner) => LEVEL_ON_RECORD.get(owner),
+        hasProfile: async () => "yes",
         openToVisitors: (owners) => publicPages.openToVisitors(owners),
         handleOf: async () => ({ status: "invalid" }),
       });
@@ -1398,6 +1403,46 @@ describe("the pages search engines are told of", () => {
     // Someone unset knows nothing about needs no decision, only their standing.
     expect(await listed("no decision")).toEqual([OUTSIDER]);
     expect(await listed("down")).toEqual([]);
+  });
+
+  test("a member who deleted only their profile has no page, so is not listed until it is back", async () => {
+    const owner = OWNERS.public;
+    await createDiscoverabilityStore(pool).save(asUser(owner), {
+      searchEngines: true,
+      aiSearch: true,
+      title: "",
+      description: "",
+    });
+    const profiles = profilesOnRecord();
+    const discoverability = createDiscoverability({
+      store: createDiscoverabilityStore(pool),
+      pageVisibility: (did) => profiles.pageVisibility(did),
+      hasProfile: (did) => profiles.hasProfile(did),
+      openToVisitors: (owners) => deciding.up.publicPages.openToVisitors(owners),
+      handleOf: async () => ({ status: "invalid" }),
+    });
+    /** Whether the sitemap's and the AI listing name them. */
+    const named = () =>
+      Promise.all(
+        ["search-engines", "ai-search"].map(async (kind) => {
+          const { status, body } = await ask(`/discoverable-profiles?for=${kind}`, null, {}, {}, { discoverability });
+          expect(status).toBe(200);
+          return (body.data as { did: Did }[]).some((each) => each.did === owner);
+        }),
+      );
+    expect(await named()).toEqual([true, true]);
+    await sql.run(`DELETE FROM appview.record WHERE did = '${owner}' AND collection = 'sh.unset.actor.profile'`);
+    try {
+      expect(await seen(owner, null)).toBe("404 not_found");
+      expect(await named()).toEqual([false, false]);
+      // Their server does not say whether it is behind, so nobody knows that the profile is gone.
+      heads.set(owner, "no answer");
+      expect(await named()).toEqual([false, false]);
+    } finally {
+      heads.delete(owner);
+      await indexed(owner, "sh.unset.actor.profile", PROFILE);
+    }
+    expect(await named()).toEqual([true, true]);
   });
 });
 

@@ -307,6 +307,7 @@ async function world() {
       discoverability: createDiscoverability({
         store: createDiscoverabilityStore(pool),
         pageVisibility: (did: Did) => publicProfiles.pageVisibility(did),
+        hasProfile: (did: Did) => publicProfiles.hasProfile(did),
         openToVisitors: (dids: readonly Did[]) => publicPages.openToVisitors(dids),
         handleOf: () => Promise.resolve({ status: "unknown" }),
       } as never),

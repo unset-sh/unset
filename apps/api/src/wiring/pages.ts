@@ -53,10 +53,11 @@ export function wirePages(
     },
   });
   // Search and AI: the member's choices in Postgres; a page counts as public for the listing when the member's own
-  // repo says so, read as a signed-out visitor reads it, and a visitor may read it.
+  // repo has a profile and says so, read as a signed-out visitor reads it, and a visitor may read it.
   const discoverability = createDiscoverability({
     store: createDiscoverabilityStore(pool),
     pageVisibility: (did) => publicProfiles.pageVisibility(did),
+    hasProfile: (did) => publicProfiles.hasProfile(did),
     openToVisitors: (dids) => publicPages.openToVisitors(dids),
     handleOf: identity.handleOf,
   });

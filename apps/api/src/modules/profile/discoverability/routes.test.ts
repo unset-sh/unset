@@ -49,6 +49,7 @@ function app(setup: Setup = {}) {
       const page = setup.pages?.[did];
       return page === null ? undefined : (page ?? "public");
     },
+    hasProfile: async () => "yes",
     openToVisitors: async (dids) => new Set(dids),
     handleOf: async (did) => setup.verdicts?.[did] ?? { status: "invalid" },
   });

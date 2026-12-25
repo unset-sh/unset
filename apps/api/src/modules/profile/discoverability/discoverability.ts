@@ -110,6 +110,8 @@ export type DiscoverabilityOptions = {
    * `publicPage`), or undefined when the repo could not be read.
    */
   readonly pageVisibility: (did: Did) => Promise<Visibility | undefined>;
+  /** Whether the member has a profile record: without one their page answers 404, whatever its level. Never throws. */
+  readonly hasProfile: (did: Did) => Promise<"yes" | "no" | "unknown">;
   /** Those whose public page a signed-out visitor may read (authz/public-page.ts). Never throws. */
   readonly openToVisitors: (dids: readonly Did[]) => Promise<ReadonlySet<Did>>;
   /** The member's handle verdict (libs/atproto/identity.ts), cached there. Never throws. */
@@ -139,9 +141,9 @@ export function createDiscoverability(options: DiscoverabilityOptions) {
     },
 
     /**
-     * The members whose page is public in their own repo and open to a visitor, and who turned `kind` on, capped
-     * (LISTING_CAPS), with the handle their page is addressed by when it verifies, else by DID. A member whose repo or
-     * permission cannot be checked now, or whose handle nobody could check for an hour, is left out.
+     * The members with a profile whose page is public in their own repo and open to a visitor, and who turned `kind` on,
+     * capped (LISTING_CAPS), with the handle their page is addressed by when it verifies, else by DID. A member whose repo
+     * or permission cannot be checked now, or whose handle nobody could check for an hour, is left out.
      */
     async listed(kind: ListingKind): Promise<readonly ListedMember[]> {
       const dids = await store.optedIn(kind, LISTING_CAPS[kind]);
@@ -151,12 +153,11 @@ export function createDiscoverability(options: DiscoverabilityOptions) {
         const checked = await Promise.all(
           group.map(async (did) => {
             const [visibility, verdict] = await Promise.all([options.pageVisibility(did), options.handleOf(did)]);
-            return { did, visibility, verdict };
+            const isPage = visibility === "public" && (await options.hasProfile(did)) === "yes";
+            return { did, isPage, verdict };
           }),
         );
-        const listable = checked.filter(
-          ({ visibility, verdict }) => visibility === "public" && verdict.status !== "unavailable",
-        );
+        const listable = checked.filter(({ isPage, verdict }) => isPage && verdict.status !== "unavailable");
         const open = await options.openToVisitors(listable.map(({ did }) => did));
         for (const { did, verdict } of listable) {
           if (!open.has(did)) continue;

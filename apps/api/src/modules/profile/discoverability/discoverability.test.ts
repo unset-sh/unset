@@ -77,11 +77,38 @@ describe("listed", () => {
     const operations = createDiscoverability({
       store: { get: async () => DISCOVERABILITY_OFF, save: async () => undefined, optedIn: async () => dids },
       pageVisibility: async (did) => (did === dids[0] ? "signed-in" : "public"),
+      hasProfile: async () => "yes",
       openToVisitors: async (group) => new Set(group.filter((did) => did !== dids[1] && did !== dids[17])),
       handleOf: async () => ({ status: "invalid" }),
     });
     const listed = (await operations.listed("search-engines")).map(({ did }) => did);
     expect(listed).toEqual(dids.filter((_, i) => ![0, 1, 17].includes(i)));
+  });
+
+  test("a public page without a profile, or whose profile cannot be read now, is left out, and no other is asked for one", async () => {
+    const [none, unknown, closed, held] = ["a", "b", "c", "d"].map((letter) => `did:plc:${letter.repeat(24)}` as Did);
+    const profiles = new Map([
+      [none, "no"],
+      [unknown, "unknown"],
+      [held, "yes"],
+    ] as const);
+    const asked: Did[] = [];
+    const operations = createDiscoverability({
+      store: {
+        get: async () => DISCOVERABILITY_OFF,
+        save: async () => undefined,
+        optedIn: async () => [none, unknown, closed, held] as Did[],
+      },
+      pageVisibility: async (did) => (did === closed ? "signed-in" : "public"),
+      hasProfile: async (did) => {
+        asked.push(did);
+        return profiles.get(did) ?? "yes";
+      },
+      openToVisitors: everyone,
+      handleOf: async () => ({ status: "invalid" }),
+    });
+    expect(await operations.listed("search-engines")).toEqual([{ did: held as Did }]);
+    expect(asked).not.toContain(closed as Did);
   });
 
   test("asks the store for at most each listing's cap", async () => {
@@ -96,6 +123,7 @@ describe("listed", () => {
         },
       },
       pageVisibility: async () => "public",
+      hasProfile: async () => "yes",
       openToVisitors: everyone,
       handleOf: async () => ({ status: "invalid" }),
     });
@@ -121,6 +149,7 @@ describe("listed", () => {
         inFlight -= 1;
         return (["public", "signed-in", "public", "owner-only"] as const)[dids.indexOf(did) % 4];
       },
+      hasProfile: async () => "yes",
       openToVisitors: everyone,
       handleOf: async () => ({ status: "invalid" }),
     });
@@ -140,6 +169,7 @@ describe("listed", () => {
         optedIn: async () => [down, unchecked, verified],
       },
       pageVisibility: async (did) => (did === down ? undefined : "public"),
+      hasProfile: async () => "yes",
       openToVisitors: everyone,
       handleOf: async (did) =>
         did === unchecked ? { status: "unavailable" } : { status: "verified", handle: "someone.example" as Handle },
@@ -152,6 +182,7 @@ describe("listed", () => {
     const operations = createDiscoverability({
       store: { get: async () => DISCOVERABILITY_OFF, save: async () => undefined, optedIn: async () => [did] },
       pageVisibility: async () => "public",
+      hasProfile: async () => "yes",
       openToVisitors: everyone,
       handleOf: async () => ({ status: "last_known", handle: "someone.example" as Handle }),
     });
