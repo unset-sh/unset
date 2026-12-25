@@ -107,6 +107,11 @@ function pds(
                 ],
         });
       case "/xrpc/com.atproto.space.applyWrites":
+        for (const write of body.writes as { $type: string; collection: string; rkey: string; value?: unknown }[]) {
+          const each = [body.space, write.collection, write.rkey].join("/");
+          if (write.$type.endsWith("#delete")) records.delete(each);
+          else records.set(each, write.value);
+        }
         return Response.json({
           results: (body.writes as { collection: string; rkey: string }[]).map(({ collection, rkey }) => ({
             uri: `${body.space as string}/${DID}/${collection}/${rkey}`,
@@ -273,7 +278,7 @@ describe("a space with other rules than unset gave it", () => {
     const member = pds([space], undefined, { rules: { [space]: OPEN } });
     expect((await member.own.put(DID, NOTE, "a", note("a"))).ok).toBe(true);
     expect(member.policyOf(space)).toEqual({ $type: PERSONAL });
-    expect(member.asked.indexOf("updateSpace")).toBeLessThan(member.asked.indexOf("putRecord"));
+    expect(member.asked.indexOf("updateSpace")).toBeLessThan(member.asked.indexOf("applyWrites"));
     // Read again after the change, not taken from its answer.
     expect(member.asked.slice(member.asked.indexOf("updateSpace"))).toContain("getSpace");
     expect(member.told).toEqual([`${PRIVATE} open`, `${PRIVATE} closed`]);

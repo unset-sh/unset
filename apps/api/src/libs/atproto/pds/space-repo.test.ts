@@ -13,7 +13,6 @@ import {
   createPrivateImages,
   createPrivatePages,
   createPrivateRecord,
-  createFencedRecords,
   createPrivateRecords,
   createMemberRecordsCleanup,
   createSpaceCardRepo,
@@ -1198,7 +1197,7 @@ describe("a member's records that a later turn may overtake", () => {
   const [BLOCK, FENCE, OTHER] = ["sh.unset.graph.block", "sh.unset.fence", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"];
   const setUp = () => {
     const w = pds();
-    const own = createFencedRecords(w.pdsCall);
+    const own = createPrivateRecords(w.pdsCall);
     const fence = () => [...w.state.records.keys()].filter((key) => key.startsWith(FENCE)).toSorted();
     return { ...w, own, fence, there: () => w.state.records.get(`${BLOCK}/${OTHER}`) };
   };
@@ -1329,7 +1328,7 @@ describe("removing a private record as the version it was read at", () => {
   const FOLLOW = "sh.unset.graph.follow";
   async function held() {
     const w = pds();
-    const own = createFencedRecords(w.pdsCall);
+    const own = createPrivateRecords(w.pdsCall);
     const saved = await own.put(DID, FOLLOW, "a", { $type: FOLLOW, subject: "a" });
     if (!saved.ok) throw new Error(saved.failure);
     return { own, state: w.state, version: saved.value, there: () => w.state.records.has(`${FOLLOW}/a`) };

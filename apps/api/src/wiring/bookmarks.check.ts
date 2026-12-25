@@ -6,13 +6,14 @@ import { describe, expect, test } from "bun:test";
 import { agentOf, identity, newAccount, pdsCall } from "../libs/atproto/accounts.check.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { memberClient } from "../libs/atproto/pds/repo-client.ts";
-import { createFencedRecords, createPrivateRecords, newRecordKey } from "../libs/atproto/pds/space-repo.ts";
+import { context, ensureSpace, putRecord } from "../libs/atproto/pds/space-client.ts";
+import { createPrivateRecords, newRecordKey } from "../libs/atproto/pds/space-repo.ts";
 import { createSpaceReader } from "../libs/atproto/space-reader.ts";
 import { COMMUNITY_BOOKMARK, createBookmarks } from "../modules/bookmarks/service.ts";
 import { parseTarget, type Target } from "../modules/bookmarks/targets.ts";
 import type { Did } from "../shared/identity/index.ts";
 
-const own = createFencedRecords(pdsCall);
+const own = createPrivateRecords(pdsCall);
 const member = async (): Promise<Did> => (await newAccount()).did;
 
 function target(uri: string): Target {
@@ -26,10 +27,18 @@ const FRIENDS_CARD = target(`at:space/${OWNER}/sh.unset.space.friends/self/${OWN
 const LINK = target("https://example.com/a?b=c#d");
 
 type Ports = Parameters<typeof createBookmarks>[0];
-/** `createFencedRecords`, whose saves end no fence. */
+/** `createPrivateRecords`, but with saves that end no fence. */
 const unfenced = (calls: PdsCall): Ports["own"] => ({
-  ...createFencedRecords(calls),
-  put: createPrivateRecords(calls).put,
+  ...createPrivateRecords(calls),
+  put: async (did, collection, rkey, record) => {
+    const saved = await calls(
+      context(),
+      did,
+      async (_agent, client) => putRecord(client, await ensureSpace(client, did), { collection, rkey }, record),
+      { idempotent: true },
+    );
+    return saved.kind === "ok" ? { ok: true, value: String(saved.value) } : { ok: false, failure: "pds_unreachable" };
+  },
 });
 /** One member's writes one after another, as the bookmark lock has them in every process. */
 function oneByOne(): Ports["serialize"] {
@@ -81,7 +90,7 @@ test("a bookmark is in the member's private space: not in their public repositor
 
 describe("a write that is still on its way when a later one is made", () => {
   /** An API process whose first write is answered as lost, and reaches the PDS only when `land` is called. */
-  function losingTheFirst(records: (calls: PdsCall) => Ports["own"] = createFencedRecords) {
+  function losingTheFirst(records: (calls: PdsCall) => Ports["own"] = createPrivateRecords) {
     let held: (() => Promise<Response>) | undefined;
     let lost = false;
     const calls = (async (_context, did, op) => {
@@ -107,8 +116,8 @@ describe("a write that is still on its way when a later one is made", () => {
   }
 
   test.each([
-    ["is one record under the key both carry", newRecordKey(), createFencedRecords, 400, 1],
-    ["is one record under two keys as well", undefined, createFencedRecords, 400, 1],
+    ["is one record under the key both carry", newRecordKey(), createPrivateRecords, 400, 1],
+    ["is one record under two keys as well", undefined, createPrivateRecords, 400, 1],
     ["would be two then without the fence", undefined, unfenced, 200, 2],
   ] as const)(
     "a save sent again %s",
