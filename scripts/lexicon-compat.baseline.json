@@ -76,6 +76,13 @@
       "kind": "removed-lexicon",
       "detail": "removed",
       "reason": "Never published, and only our own Hello plugin asked for it. A plugin may only add a bookmark, by an address that opens on its own, and is not told whether the member had it."
+    },
+    {
+      "nsid": "sh.unset.graph.declaration",
+      "path": "sh.unset.graph.declaration",
+      "kind": "removed-lexicon",
+      "detail": "removed",
+      "reason": "Never published, and only unset wrote it. The same record is sh.unset.declaration now."
     }
   ],
   "lexicons": {
@@ -1290,6 +1297,34 @@
         }
       }
     },
+    "sh.unset.declaration": {
+      "lexicon": 1,
+      "id": "sh.unset.declaration",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "literal:self",
+          "description": "Public declaration that this account accepts the friendship protocol, independent of application registration. Written only after the private inbox exists. Does not publish any relationships.",
+          "record": {
+            "type": "object",
+            "required": ["version", "inbox"],
+            "properties": {
+              "version": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Protocol version. Version 1 uses request identities and replay-safe notices. Readers must explicitly support the declared version."
+              },
+              "inbox": {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 2048,
+                "description": "The declaring account's at:space/<DID>/sh.unset.space.inbox/self address. The authority must match the public record author."
+              }
+            }
+          }
+        }
+      }
+    },
     "sh.unset.embed.defs": {
       "lexicon": 1,
       "id": "sh.unset.embed.defs",
@@ -1527,34 +1562,6 @@
             "properties": {
               "subject": { "type": "string", "format": "did", "description": "The account blocked." },
               "createdAt": { "type": "string", "format": "datetime", "description": "When the record was written." }
-            }
-          }
-        }
-      }
-    },
-    "sh.unset.graph.declaration": {
-      "lexicon": 1,
-      "id": "sh.unset.graph.declaration",
-      "defs": {
-        "main": {
-          "type": "record",
-          "key": "literal:self",
-          "description": "Public declaration that this account accepts the friendship protocol, independent of application registration. Written only after the private inbox exists. Does not publish any relationships.",
-          "record": {
-            "type": "object",
-            "required": ["version", "inbox"],
-            "properties": {
-              "version": {
-                "type": "integer",
-                "minimum": 1,
-                "description": "Protocol version. Version 1 uses request identities and replay-safe notices. Readers must explicitly support the declared version."
-              },
-              "inbox": {
-                "type": "string",
-                "format": "uri",
-                "maxLength": 2048,
-                "description": "The declaring account's at:space/<DID>/sh.unset.space.inbox/self address. The authority must match the public record author."
-              }
             }
           }
         }

@@ -1073,7 +1073,7 @@ describe("friendship protocol provisioning", () => {
         if (url.pathname.endsWith("repo.putRecord")) {
           if (failure !== undefined) return Response.json({ error: failure, message: failure }, { status: 403 });
           publications.push(JSON.parse(init.body as string));
-          return Response.json({ uri: `at://${DID}/sh.unset.graph.declaration/self`, cid: CID });
+          return Response.json({ uri: `at://${DID}/sh.unset.declaration/self`, cid: CID });
         }
         if (url.pathname.endsWith("listSpaces"))
           return Response.json({ spaces: [{ space: `at:space/${DID}/${url.searchParams.get("spaceType")}/self` }] });
@@ -1107,9 +1107,9 @@ describe("friendship protocol provisioning", () => {
     expect(publications).toEqual([
       {
         repo: DID,
-        collection: "sh.unset.graph.declaration",
+        collection: "sh.unset.declaration",
         rkey: "self",
-        record: { $type: "sh.unset.graph.declaration", version: 1, inbox },
+        record: { $type: "sh.unset.declaration", version: 1, inbox },
       },
     ]);
   });

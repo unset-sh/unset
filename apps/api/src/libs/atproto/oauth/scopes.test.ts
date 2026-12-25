@@ -8,7 +8,7 @@ import {
   allowsKeyCopy,
   COMING_SPACE_SCOPES,
   UNDECIDED_SCOPES,
-  GRAPH_DECLARATION_SCOPE,
+  DECLARATION_SCOPE,
   PRIVATE_SPACE,
   PLUGIN_SPACES_SCOPE,
   REPORT_SCOPE,
@@ -188,7 +188,7 @@ describe("scopes", () => {
     expect(SCOPE).toBe(
       "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card " +
         "blob:image/webp repo:sh.unset.embed.image repo:sh.unset.actor.style blob:application/json " +
-        `${GRAPH_DECLARATION_SCOPE} ` +
+        `${DECLARATION_SCOPE} ` +
         `repo:sh.unset.graph.follow repo:sh.unset.graph.friend ${SPACES_SCOPE} ${COMING_SPACE_SCOPES.join(" ")} ` +
         `${PLUGIN_SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
         `${REPORT_SCOPE} ${GROUP_FOUNDING_SCOPES.join(" ")} ${GROUP_MEMBER_SCOPES.join(" ")}`,
@@ -230,9 +230,10 @@ describe("scopes", () => {
 
   test("the declaration and public list copies are asked for", () => {
     const permissions = new ScopePermissions(SCOPE.split(" "));
-    expect(permissions.allowsRepo({ collection: "sh.unset.graph.declaration", action: "create" })).toBe(true);
+    expect(permissions.allowsRepo({ collection: "sh.unset.declaration", action: "create" })).toBe(true);
     expect(permissions.allowsRepo({ collection: "sh.unset.graph.friend", action: "create" })).toBe(true);
-    expect(permissions.allowsRepo({ collection: "sh.unset.graph.block", action: "create" })).toBe(false);
+    for (const collection of ["sh.unset.graph.block", "sh.unset.graph.declaration"])
+      expect(permissions.allowsRepo({ collection, action: "create" })).toBe(false);
   });
 
   test("the_report_scope_allows_createReport_to_any_service_and_no_other_call", () => {

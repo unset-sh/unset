@@ -41,7 +41,7 @@ describe("a space's address", () => {
 
 describe("friendship inbox discovery", () => {
   const space = `at:space/${DID}/sh.unset.space.inbox/self`;
-  const declaration = { $type: "sh.unset.graph.declaration", version: 1, inbox: space };
+  const declaration = { $type: "sh.unset.declaration", version: 1, inbox: space };
   function discovery(value: unknown = declaration, status = 200) {
     const asked: string[] = [];
     const reader = createSpaceReader(
@@ -61,13 +61,13 @@ describe("friendship inbox discovery", () => {
           expect(url.host).toBe("pds.test");
           expect(Object.fromEntries(url.searchParams)).toEqual({
             repo: DID,
-            collection: "sh.unset.graph.declaration",
+            collection: "sh.unset.declaration",
             rkey: "self",
           });
           return Response.json(
             status === 200
               ? {
-                  uri: `at://${DID}/sh.unset.graph.declaration/self`,
+                  uri: `at://${DID}/sh.unset.declaration/self`,
                   cid: "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm",
                   value,
                 }
@@ -92,6 +92,7 @@ describe("friendship inbox discovery", () => {
       { ...declaration, inbox: space.replace(DID, "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") },
       {},
       { ...declaration, $type: "sh.unset.actor.profile" },
+      { ...declaration, $type: "sh.unset.graph.declaration" },
     ]) {
       expect(await discovery(value).reader.discoverInbox(DID)).toEqual({ ok: false, reason: "unsupported" });
     }

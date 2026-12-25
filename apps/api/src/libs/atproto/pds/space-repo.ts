@@ -505,7 +505,7 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
             const inbox = `at:space/${did}/${INBOX}/self` as const;
             if (space !== inbox) throw new Error("Unsupported inbox address");
             try {
-              await client.putRecord(sh.unset.graph.declaration.$build({ version: 1, inbox }), "self", UNCHECKED);
+              await client.putRecord(sh.unset.declaration.$build({ version: 1, inbox }), "self", UNCHECKED);
             } catch (error) {
               // Existing grants can still synchronize their inbox before consenting to public discovery.
               if (opFailure(error).kind !== "scope_missing") throw error;
@@ -839,13 +839,13 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.card.$type,
   sh.unset.chat.keyBackup.$type,
   sh.unset.community.joinForm.$type,
+  sh.unset.declaration.$type,
   sh.unset.embed.image.$type,
   sh.unset.friendship.request.$type,
   sh.unset.friendship.response.$type,
   sh.unset.gallery.$type,
   sh.unset.graph.answer.$type,
   sh.unset.graph.block.$type,
-  sh.unset.graph.declaration.$type,
   sh.unset.graph.delivery.$type,
   sh.unset.graph.follow.$type,
   sh.unset.graph.followRequest.$type,

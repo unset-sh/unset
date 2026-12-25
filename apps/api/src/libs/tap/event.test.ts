@@ -131,6 +131,16 @@ describe("a Tap message", () => {
     });
   });
 
+  test("a declaration is held under its own name, and one under another name is not", () => {
+    const declared = (collection: string) => {
+      const value = { $type: collection, version: 1, inbox: `at:space/${DID}/sh.unset.space.inbox/self` };
+      const parsed = parseEvent(record({ action: "create", collection, rkey: "self", cid: CID, record: value }));
+      return parsed.ok && parsed.event.type === "record" ? parsed.event.write.action : parsed;
+    };
+    expect(declared("sh.unset.declaration")).toBe("create");
+    expect(declared("sh.unset.graph.declaration")).not.toBe("create");
+  });
+
   test("a main page that fails its lexicon is still stored as the repo holds it, so its visibility applies", () => {
     const page = { $type: "sh.unset.actor.page", visibility: "only-me", title: 123 };
     const event = record({ collection: "sh.unset.actor.page", rkey: "self", action: "update", cid: CID, record: page });

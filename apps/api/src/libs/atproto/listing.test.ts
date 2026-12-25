@@ -55,7 +55,7 @@ function memberPds(pages: Pages, { callTimeoutMs, most = 300 }: { callTimeoutMs?
       return pages(url.searchParams);
     }
     if (method === "space.getRecord") return Response.json({ error: "RecordNotFound" }, { status: 400 });
-    return Response.json({ uri: `at://${ME}/sh.unset.graph.declaration/self`, cid: CID });
+    return Response.json({ uri: `at://${ME}/sh.unset.declaration/self`, cid: CID });
   };
   // The OAuth client's own fetch is bounded the same way (oauth/oauth-client.ts).
   const bounded = boundAtprotoFetch(answer);

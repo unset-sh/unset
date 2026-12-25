@@ -77,7 +77,7 @@ async function found() {
   const { status, body } = await app.send(null, "GET", `/users/${member.did}/profile`);
   const page = status !== 200 ? status : body.restricted === true ? "restricted" : "open";
   const people = (await app.send(null, "GET", "/search/people")).body.data as { did: string }[];
-  const declared = `repo=${member.did}&collection=sh.unset.graph.declaration&rkey=self`;
+  const declared = `repo=${member.did}&collection=sh.unset.declaration&rkey=self`;
   const inboxes = await xrpc(`com.atproto.space.listSpaces?spaceType=sh.unset.space.inbox&spaceDid=${member.did}`);
   return {
     page,

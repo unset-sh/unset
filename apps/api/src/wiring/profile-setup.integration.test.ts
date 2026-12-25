@@ -8,7 +8,7 @@ import { type SetupApp, startSetupApp } from "./test-setup-app.ts";
 
 const PROFILE = "sh.unset.actor.profile";
 const PAGE = "sh.unset.actor.page";
-const DECLARATION = "sh.unset.graph.declaration";
+const DECLARATION = "sh.unset.declaration";
 const INBOX = "sh.unset.space.inbox";
 
 let postgres: TestPostgres;
