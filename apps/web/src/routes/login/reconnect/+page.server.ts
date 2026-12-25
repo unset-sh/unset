@@ -2,8 +2,8 @@
 // page asks that server for nothing; its form starts a new grant for the same account, and the callback keeps this
 // session. lib/server/sign-in does the work.
 import { fail } from "@sveltejs/kit";
-import { AppError, ERROR_CODES, messageOf } from "#lib/errors/index.ts";
-import { memberOf, refusalCode } from "#lib/server/route.ts";
+import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
+import { asRefusal, memberOf, refusalCode } from "#lib/server/route.ts";
 import { SITE_PATH } from "#lib/server/sign-in/cookies.ts";
 import { single, startReconnect } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
@@ -17,12 +17,7 @@ export const load: PageServerLoad = ({ url, setHeaders }) => {
 export const actions = {
   default: async ({ request, cookies, locals }) => {
     const next = single(await request.formData(), "next");
-    const refused = await startReconnect(request, memberOf(locals), next, cookies, locals.deadline).catch(
-      (cause: unknown) => {
-        if (cause instanceof AppError) return { ok: false as const, code: cause.code };
-        throw cause;
-      },
-    );
+    const refused = await startReconnect(request, memberOf(locals), next, cookies, locals.deadline).catch(asRefusal);
     const code = refusalCode(refused, cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code), next });
   },

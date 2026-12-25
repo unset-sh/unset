@@ -1117,6 +1117,61 @@ describe("a member and their communities", () => {
     expect(((await problemOf(response)) as { code: string }).code).toBe("communities_unavailable");
   });
 
+  const DRAFT = "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f";
+  test.each([
+    ["PATCH", "/communities/riders.c.unset.test", { joinPolicy: "open" }],
+    ["GET", "/communities/riders.c.unset.test/avatar"],
+    ["PUT", "/communities/riders.c.unset.test/avatar", { draft: DRAFT, cid: "about-1" }],
+    ["DELETE", "/communities/riders.c.unset.test/avatar?cid=about-1"],
+    ["PUT", "/communities/riders.c.unset.test/join-form", { rules: [], questions: [] }],
+    ["GET", "/me/communities/riders.c.unset.test"],
+    ["PUT", "/me/communities/riders.c.unset.test"],
+    ["DELETE", "/me/communities/riders.c.unset.test"],
+    ["PUT", `/communities/riders.c.unset.test/members/${OTHER}`],
+    ["DELETE", `/communities/riders.c.unset.test/requests/${OTHER}`],
+    ["GET", "/communities/riders.c.unset.test/activity"],
+    ["GET", "/communities/riders.c.unset.test/members"],
+    ["GET", "/communities/riders.c.unset.test/tabs/members/documents"],
+    ["GET", "/communities/riders.c.unset.test/tabs/members/pictures"],
+    ["PATCH", "/communities/riders.c.unset.test/tabs/members/documents", { documents: [] }],
+  ] as const)("%s %s says which: no group host, no such community, or a host out of reach", async (...route) => {
+    const [method, path, body] = route;
+    const answered = async (deps: Parameters<typeof testDeps>[0]) => {
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: ownWrites,
+          images: {
+            draft: async () => ({ webp: new Uint8Array(), width: 1, height: 1, saved: async () => undefined }),
+          },
+          ...deps,
+        }),
+      );
+      const response = await app.handle(
+        new Request(`http://backend${path}`, {
+          method,
+          ...(body === undefined
+            ? {}
+            : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+        }),
+      );
+      return [response.status, await problemOf(response)];
+    };
+    const problem = (status: number, title: string, code: string) => [
+      status,
+      { type: "about:blank", title, status, code },
+    ];
+    expect(await answered({ communities: undefined })).toEqual(
+      problem(503, "Service Unavailable", "communities_unavailable"),
+    );
+    expect(await answered({ communities: async () => ({ ok: false, reason: "not_found" }) })).toEqual(
+      problem(404, "Not Found", "not_found"),
+    );
+    expect(await answered({ communities: async () => ({ ok: false, reason: "unavailable" }) })).toEqual(
+      problem(503, "Service Unavailable", "host_unreachable"),
+    );
+  });
+
   test("the Public tab is open to anyone; the Members and Admins tabs are read as the caller", async () => {
     const read: unknown[] = [];
     const card = {

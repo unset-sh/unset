@@ -1,11 +1,12 @@
-// The member's sh.unset.actor.profile record, read over pdsCall. The XRPC client is the real @atproto/api Agent over a fake
+// One record in the member's own repo, read and written over pdsCall, here their profile. The XRPC client is the real @atproto/api Agent over a fake
 // fetchHandler, so the request it sends and the error it parses are the library's own.
 
 import { expect, test } from "bun:test";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { createPdsCall } from "./pds-call.ts";
-import { loadProfileRecord, saveProfileRecord } from "./profile-record.ts";
+import { PROFILE } from "./profile-record.ts";
+import { loadRecord, saveRecord } from "./repo-record.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm";
@@ -29,7 +30,7 @@ function load(answer: (url: URL) => Response) {
     log,
   });
   const ctx = { memo: new Map(), deadline: new AbortController().signal, deadlineAt: performance.now() + 60_000 };
-  return { result: loadProfileRecord(pdsCall, ctx, DID), urls };
+  return { result: loadRecord(pdsCall, ctx, DID, PROFILE), urls };
 }
 
 test("reads the self record of the member's own repo", async () => {
@@ -79,7 +80,7 @@ function save(answer: (url: URL, body: unknown) => Response) {
   });
   const ctx = { memo: new Map(), deadline: new AbortController().signal, deadlineAt: performance.now() + 60_000 };
   const seen: unknown[] = [];
-  const result = saveProfileRecord(pdsCall, ctx, DID, (existing) => {
+  const result = saveRecord(pdsCall, ctx, DID, PROFILE, (existing) => {
     seen.push(existing);
     return {
       ok: true,
@@ -148,7 +149,7 @@ test("a refused build writes nothing", async () => {
     log,
   });
   const ctx = { memo: new Map(), deadline: new AbortController().signal, deadlineAt: performance.now() + 60_000 };
-  const result = await saveProfileRecord(pdsCall, ctx, DID, () => ({ ok: false, code: "profile.name_required" }));
+  const result = await saveRecord(pdsCall, ctx, DID, PROFILE, () => ({ ok: false, code: "profile.name_required" }));
   expect(result).toEqual({ kind: "ok", value: { kind: "refused", code: "profile.name_required" } });
   expect(calls.map((url) => url.pathname)).toEqual(["/xrpc/com.atproto.repo.getRecord"]);
 });

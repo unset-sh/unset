@@ -2,11 +2,10 @@
 // before reading a byte, reads the form within its budget, and hands the file to backend under its own deadline. The
 // place is held while the body can be in memory. Answers are a catalog code as plain text, or the draft as JSON.
 import { MAX_PICTURE_BYTES } from "#lib/image-library/picture-limit.ts";
-import { AppError } from "#lib/errors/index.ts";
 import type { ImageDraft, Refusal } from "#lib/server/accounts/index.ts";
 import { BACKEND_MS, BODY_READ_MS, CUT_AFTER_MS } from "./limits.ts";
 import type { UploadPlaces } from "./upload-places.ts";
-import { plainRefusal as refused } from "#lib/server/route.ts";
+import { asRefusal, plainRefusal as refused } from "#lib/server/route.ts";
 
 type Upload = (picture: Blob, deadline: AbortSignal) => Promise<{ ok: true; draft: ImageDraft } | Refusal>;
 
@@ -70,10 +69,7 @@ export async function receivePicture(input: {
       request.signal,
       AbortSignal.timeout(input.backendMs ?? BACKEND_MS),
     ]);
-    const answer = await input.upload(picture, deadline).catch((cause: unknown) => {
-      if (cause instanceof AppError) return { ok: false as const, code: cause.code };
-      throw cause;
-    });
+    const answer = await input.upload(picture, deadline).catch(asRefusal);
     if (!answer.ok) return refused(answer.code);
     return Response.json(answer.draft, { status: 201, headers: { "cache-control": "no-store" } });
   } finally {

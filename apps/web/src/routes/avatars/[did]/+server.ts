@@ -3,8 +3,9 @@
 // the generated avatar beneath shows.
 import { error } from "@sveltejs/kit";
 import { CID, DID } from "#lib/image-library/library-image.ts";
-import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
+import { ERROR_CODES } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { asRefusal } from "#lib/server/route.ts";
 import type { RequestHandler } from "./$types";
 
 const NONE = Uint8Array.from(
@@ -18,12 +19,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
   if (params.did.length > 2048 || !DID.test(params.did) || (version !== undefined && !CID.test(version))) {
     error(404, "http.not_found");
   }
-  const read = await services()
-    .accounts.avatarImage(params.did, version, locals.deadline)
-    .catch((cause: unknown) => {
-      if (cause instanceof AppError) return { ok: false as const, code: cause.code };
-      throw cause;
-    });
+  const read = await services().accounts.avatarImage(params.did, version, locals.deadline).catch(asRefusal);
   if (!read.ok && read.code !== "http.not_found") error(ERROR_CODES[read.code].status, { message: read.code });
   return new Response(read.ok ? read.bytes : NONE, {
     headers: {

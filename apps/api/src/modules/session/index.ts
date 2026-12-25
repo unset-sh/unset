@@ -1,6 +1,6 @@
 // The session routes: sign in with AT Protocol, sign out, who the caller is, and the member's signed-in browsers.
 // Each wraps a Better Auth server call (src/libs/auth); Better Auth's own routes are not mounted.
-import { Elysia, t } from "elysia";
+import { Elysia, status as answer, t } from "elysia";
 import { authz } from "../../shared/http/route-guards.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../shared/http/problem.ts";
@@ -66,6 +66,29 @@ const body = (s: SessionSummary) => ({
   lastActiveAt: s.lastActiveAt.toISOString(),
 });
 
+/** What every route that starts at an authorization server can answer. */
+const START_ANSWERS = {
+  200: SignInStarted,
+  403: UNTRUSTED_ORIGIN,
+  502: StartRefused[502],
+  503: StartRefused[503],
+  ...ALWAYS,
+  // After ALWAYS, so these routes' codes stay with the shared `invalid_request`.
+  400: StartRefused[400],
+};
+
+/** The URL to go to, or why there is none. */
+function startReply(result: Awaited<ReturnType<SessionsPort["create"]>>) {
+  if (result.ok) return { url: result.url };
+  // One branch per status, so each answer is checked against that status's schema; a reason with no status
+  // left is `never`, so a new one fails the type check until it has a status.
+  const { reason } = result;
+  if (answers(START_STATUS, reason, 400)) return answer(400, problem(400, reason));
+  if (answers(START_STATUS, reason, 502)) return answer(502, problem(502, reason));
+  if (answers(START_STATUS, reason, 503)) return answer(503, problem(503, reason));
+  return unreachable(reason);
+}
+
 export function plugin({
   sessions,
   passkeys,
@@ -113,15 +136,7 @@ export function plugin({
         public: true,
         parse: "json",
         body: SignInBody,
-        response: {
-          200: SignInStarted,
-          403: UNTRUSTED_ORIGIN,
-          502: StartRefused[502],
-          503: StartRefused[503],
-          ...ALWAYS,
-          // After ALWAYS, so this route's codes stay with the shared `invalid_request`.
-          400: StartRefused[400],
-        },
+        response: START_ANSWERS,
         detail: {
           summary: "Start a sign-in: the authorization server's URL for a handle",
           description:
@@ -132,17 +147,7 @@ export function plugin({
           tags: ["auth"],
         },
       },
-      async ({ request, body, status }) => {
-        const result = await sessions.start(body.handle, body.nonce, bearerOf(request));
-        if (result.ok) return { url: result.url };
-        // One branch per status, so each answer is checked against that status's schema; a reason with no status
-        // left is `never`, so a new one fails the type check until it has a status.
-        const { reason } = result;
-        if (answers(START_STATUS, reason, 400)) return status(400, problem(400, reason));
-        if (answers(START_STATUS, reason, 502)) return status(502, problem(502, reason));
-        if (answers(START_STATUS, reason, 503)) return status(503, problem(503, reason));
-        return unreachable(reason);
-      },
+      async ({ request, body }) => startReply(await sessions.start(body.handle, body.nonce, bearerOf(request))),
     )
     .post(
       "/auth/sign-up/atproto",
@@ -150,14 +155,7 @@ export function plugin({
         public: true,
         parse: "json",
         body: SignUpBody,
-        response: {
-          200: SignInStarted,
-          403: UNTRUSTED_ORIGIN,
-          502: StartRefused[502],
-          503: StartRefused[503],
-          ...ALWAYS,
-          400: StartRefused[400],
-        },
+        response: START_ANSWERS,
         detail: {
           summary: "Start creating an account: the sign-up server's URL (prompt=create)",
           description:
@@ -166,15 +164,7 @@ export function plugin({
           tags: ["auth"],
         },
       },
-      async ({ body, status }) => {
-        const result = await sessions.create(body.nonce);
-        if (result.ok) return { url: result.url };
-        const { reason } = result;
-        if (answers(START_STATUS, reason, 400)) return status(400, problem(400, reason));
-        if (answers(START_STATUS, reason, 502)) return status(502, problem(502, reason));
-        if (answers(START_STATUS, reason, 503)) return status(503, problem(503, reason));
-        return unreachable(reason);
-      },
+      async ({ body }) => startReply(await sessions.create(body.nonce)),
     )
     .post(
       "/me/reconnect",
@@ -183,15 +173,7 @@ export function plugin({
         caller: { whileInactive: "signing in" },
         parse: "json",
         body: SignUpBody,
-        response: {
-          200: SignInStarted,
-          401: NoSession,
-          403: UNTRUSTED_ORIGIN,
-          502: StartRefused[502],
-          503: StartRefused[503],
-          ...ALWAYS,
-          400: StartRefused[400],
-        },
+        response: { ...START_ANSWERS, 401: NoSession },
         detail: {
           summary: "Start reconnecting the caller's AT Protocol account: its authorization server's URL",
           description:
@@ -203,13 +185,7 @@ export function plugin({
       },
       async ({ request, body, status }) => {
         const result = await sessions.reconnect(request.headers, body.nonce);
-        if (result === "no_session") return status(401, problem(401, result));
-        if (result.ok) return { url: result.url };
-        const { reason } = result;
-        if (answers(START_STATUS, reason, 400)) return status(400, problem(400, reason));
-        if (answers(START_STATUS, reason, 502)) return status(502, problem(502, reason));
-        if (answers(START_STATUS, reason, 503)) return status(503, problem(503, reason));
-        return unreachable(reason);
+        return result === "no_session" ? status(401, problem(401, result)) : startReply(result);
       },
     )
     .post(

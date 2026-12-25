@@ -117,37 +117,4 @@ describe("GET /me/trust", () => {
     const response = await app.handle(get());
     expect([response.status, ((await response.json()) as { code: string }).code]).toEqual([503, "trust_unavailable"]);
   });
-
-  test("no session is no_session, a refusal is forbidden, an unavailable authorizer is 503, and no review is made", async () => {
-    const reviewed: string[] = [];
-    const trustStatus = {
-      review: async (did: Did) => (reviewed.push(did), expect.unreachable()),
-      used: async () => expect.unreachable(),
-    };
-    const none = internalApi(
-      testDeps({
-        sessions: { current: async () => null },
-        authorizer: allowed,
-        trustStatus,
-      }),
-    );
-    expect((await none.handle(get())).status).toBe(401);
-    const denied = internalApi(
-      testDeps({
-        sessions: signedIn,
-        authorizer: { may: async () => "deny" as const },
-        trustStatus,
-      }),
-    );
-    expect((await denied.handle(get())).status).toBe(403);
-    const down = internalApi(
-      testDeps({
-        sessions: signedIn,
-        authorizer: { may: async () => "unavailable" as const },
-        trustStatus,
-      }),
-    );
-    expect((await down.handle(get())).status).toBe(503);
-    expect(reviewed).toEqual([]);
-  });
 });

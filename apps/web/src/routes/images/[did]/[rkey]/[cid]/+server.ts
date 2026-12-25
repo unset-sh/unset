@@ -3,19 +3,15 @@
 // picture is gone on unset as soon as its card is closed to the viewer.
 import { error } from "@sveltejs/kit";
 import { libraryImageAddress } from "#lib/image-library/library-image.ts";
-import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
+import { ERROR_CODES } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { asRefusal } from "#lib/server/route.ts";
 import type { RequestHandler } from "./$types";
 
 export const GET: RequestHandler = async ({ params, locals }) => {
   const address = libraryImageAddress(params.did, params.rkey, params.cid);
   if (address === undefined) error(404, "http.not_found");
-  const read = await services()
-    .accounts.libraryImage(address, locals.deadline, locals.member?.token)
-    .catch((cause: unknown) => {
-      if (cause instanceof AppError) return { ok: false as const, code: cause.code };
-      throw cause;
-    });
+  const read = await services().accounts.libraryImage(address, locals.deadline, locals.member?.token).catch(asRefusal);
   if (!read.ok) error(ERROR_CODES[read.code].status, { message: read.code });
   return new Response(read.bytes, {
     headers: {

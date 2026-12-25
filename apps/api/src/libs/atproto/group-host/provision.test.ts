@@ -64,7 +64,11 @@ function founding(
   const asked: { path: string; auth?: string | null; body?: unknown }[] = [];
   const logged: [string, unknown][] = [];
   const ended: string[] = [];
-  const pdsCall = (async () => pds) as PdsCall;
+  const calls: { ctx: Parameters<PdsCall>[0]; opts: Parameters<PdsCall>[3]; at: number }[] = [];
+  const pdsCall = (async (ctx, _did, _op, opts) => {
+    calls.push({ ctx, opts, at: performance.now() });
+    return pds;
+  }) as PdsCall;
   const found = createGroupFounding({
     url: new URL("https://groups.unset.test"),
     did: HOST,
@@ -91,7 +95,7 @@ function founding(
       return url.pathname === LIST && founders === undefined ? founderBy("did:web:unset.test") : answer;
     },
   });
-  return { found, asked, logged, ended };
+  return { found, asked, logged, ended, calls };
 }
 
 const describeServer = (path: string) =>
@@ -140,6 +144,16 @@ describe("founding a community on the group host", () => {
       lxm: "org.atgrp.internal.redeemAdmission",
       sub: MEMBER,
     });
+  });
+
+  test("the member's service auth is asked for once, with ten seconds for it", async () => {
+    const { found, calls } = founding({ kind: "scope_missing" }, (path) => describeServer(path) ?? new Response());
+    await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" });
+    expect(calls.map(({ opts }) => opts)).toEqual([{ idempotent: true }]);
+    const [call] = calls;
+    expect(call?.ctx?.memo).toEqual(new Map());
+    expect(call?.ctx?.deadline.aborted).toBe(false);
+    expect((call?.ctx?.deadlineAt ?? 0) - (call?.at ?? 0)).toBeWithin(9_000, 10_001);
   });
 
   test("an unexpected failure while provisioning is no outage, and says where it failed", async () => {

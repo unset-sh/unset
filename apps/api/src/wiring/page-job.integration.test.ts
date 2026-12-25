@@ -635,6 +635,11 @@ test("two copies of the API do each page once at a time, and every page", async 
   for (const copy of copies) expect(copy.logged("page.sync_failed")).toEqual([]);
 }, 120_000);
 
+/** Who has the turn on the member's page, and for how long by Postgres's clock. */
+const leaseOf = ({ did }: Member) =>
+  sql(`SELECT holder || ', ends in ' || extract(epoch FROM expires_at - clock_timestamp())::int || ' s'
+    FROM app.work_lease WHERE key = '${did}'`);
+
 test("a process that slept past its lease and lost its page to another changes nothing when it wakes", async () => {
   const alice = await member();
   await alice.owe();
@@ -645,9 +650,27 @@ test("a process that slept past its lease and lost its page to another changes n
   await slow.prompt(alice.did);
   await held.reached;
   slow.pause();
+  const asleep = await leaseOf(alice);
   // Nobody renews its lease now, which ends within 15 seconds.
   await alice.save("third");
-  start("quick");
+  const quick = start("quick");
+  const tries = async () => Number(await sql(`SELECT attempts FROM appview.page_change WHERE did = '${alice.did}'`));
+  const ended = () => [...quick.logged("page.sync_done"), ...quick.logged("page.sync_failed")];
+  const gaveUp = async (error: unknown) => {
+    const next = await sql(`SELECT extract(epoch FROM due_at - now())::int FROM appview.page_change
+      WHERE did = '${alice.did}'`);
+    const page = `tries: ${await tries()}, next in ${next} s`;
+    const lease = `lease of the one asleep: ${asleep}, now: ${await leaseOf(alice)}`;
+    throw new Error([page, lease, quick.log()].join("\n"), { cause: error });
+  };
+  // The one asleep had the first try, so the second is the takeover. It begins within that lease and a look of 5 seconds,
+  // and outwaits the lease (JOB_WAIT_MS).
+  await until(async () => (await tries()) === 2 || ended().length > 0, 20_000).catch(gaveUp);
+  await until(() => ended().length > 0).catch(gaveUp);
+  const [failed] = quick.logged("page.sync_failed");
+  if (failed !== undefined) process.stderr.write(`the takeover failed and is tried again: ${JSON.stringify(failed)}\n`);
+  // Then the next try is a minute after that one began (libs/postgres/page-changes.ts), and the look 5 seconds later.
+  await until(async () => !(await queued(alice)), 75_000).catch(gaveUp);
   await settles(alice, "third");
   const before = pds.batches.length;
   held.release();
@@ -655,7 +678,7 @@ test("a process that slept past its lease and lost its page to another changes n
   await until(() => pds.batches.length > before);
   await Bun.sleep(3_000);
   expect(await alice.friendsHave()).toEqual(["third"]);
-}, 90_000);
+}, 180_000);
 
 test("a PDS that stays away wears nothing out: the page is counted, reported, and done once it is back", async () => {
   const alice = await member();

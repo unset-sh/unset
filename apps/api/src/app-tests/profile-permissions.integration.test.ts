@@ -2,7 +2,7 @@
 // the AppView index in Postgres, the decisions made there, and the pages the real publishing leaves in each space. Only the network stands in: the DID
 // directory, the owner's PDS, and the space hosts, which admit whoever `ADMITTED` names. Fails, never skips, without
 // Postgres.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { type Authorizer, principalOf, type ProfileVisibility } from "../shared/authz/index.ts";
 import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
@@ -497,6 +497,8 @@ async function hostWithList(
           ? host.credential({ input: request })
           : Response.json({ error: "NotAuthorized", message: "not on the list" }, { status: 403 });
       }
+      // As a request goes: one whose time is over already is not sent.
+      (init?.signal ?? (input instanceof Request ? input.signal : undefined))?.throwIfAborted();
       asked.push(url.searchParams.get("rkey") ?? "");
       await answers();
       const value = records.get(`${url.searchParams.get("collection")}/${url.searchParams.get("rkey")}`);
@@ -838,11 +840,28 @@ describe("a page with something missing", () => {
           ] as const,
       ),
     ]);
-    const { reading, list, asked } = await hostWithList(viewer, records, () => Bun.sleep(150));
+    // The host answers a few of the cards, and the rest once the test lets it.
+    const [few, rest] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let holds = false;
+    const { reading, list, asked } = await hostWithList(viewer, records, async () => {
+      if (!holds || asked.length <= 6) return;
+      few.resolve();
+      await rest.promise;
+    });
+    const reads: Promise<unknown>[] = [];
+    const pages = createAudiencePages(() => createSpaceReader(reading));
+    const audiencePages: typeof pages = {
+      ...pages,
+      read: (...what) => {
+        const found = pages.read(...what);
+        reads.push(found);
+        return found;
+      },
+    };
     const read = (readMs: number) =>
       seen(owner, viewer, {}, "", {
         readMs,
-        audiencePages: createAudiencePages(() => createSpaceReader(reading)),
+        audiencePages,
         privatePages: {
           read: async (_owner, keep) => {
             const listed = names.map((rkey) => ({
@@ -854,22 +873,35 @@ describe("a page with something missing", () => {
           },
         },
       });
-    const whole = await read(5_000);
+    const whole = await read(60_000);
     expect(whole).toEqual(names.toSorted());
 
     // Each audience's space is asked for its copy.
     const all = asked.splice(0).length;
-    const began = performance.now();
-    const under = read(400);
-    while (asked.length === 0) await Bun.sleep(5);
-    // The host gave them a credential, and does not look at its list again for the cards.
-    list.delete(viewer);
-    expect(await under).toBe("503 pds_unreachable");
-    expect(performance.now() - began).toBeLessThan(550);
-    const sent = asked.length;
-    await Bun.sleep(400);
-    expect(asked).toHaveLength(sent);
-    expect(sent).toBeLessThan(all);
+    // `readMs` is what one read may take in all, and the read begins its one budget as `AbortSignal.timeout(readMs)`
+    // (shared/change-time.ts). No call in it is given this number, so the signal asked for with it is the budget: that
+    // is over when the test says so, and the time of each call goes by as it does.
+    const READ = 61_000;
+    const over = new AbortController();
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const timed = spyOn(AbortSignal, "timeout").mockImplementation((ms) => (ms === READ ? over.signal : timeout(ms)));
+    try {
+      holds = true;
+      const under = read(READ);
+      await few.promise;
+      // The host gave them a credential, and does not look at its list again for the cards.
+      list.delete(viewer);
+      const sent = asked.length;
+      over.abort();
+      rest.resolve();
+      expect(await under).toBe("503 pds_unreachable");
+      await Promise.allSettled(reads);
+      expect(asked).toHaveLength(sent);
+      expect(sent).toBeLessThan(all);
+      expect(timed.mock.calls.filter(([ms]) => ms === READ)).toHaveLength(1);
+    } finally {
+      timed.mockRestore();
+    }
   });
 
   test("a reader whose account's deletion begins while the page is read gets nothing of it", async () => {

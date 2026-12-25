@@ -123,13 +123,24 @@ const QUERIES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "DELETE /me/account/deletion-request": { id: "2026-12-01T00:00:00.000Z 00000000-0000-4000-8000-000000000001" },
 };
 
+/** The other body of a route that takes one of two, each with a call of its own behind it. */
+const OTHER_BODIES: Record<string, unknown> = {
+  "POST /me/notifications/dismissals": { upTo: "00000000-0000-4000-8000-000000000001" },
+};
+
 /** The path with its query, and the request options, of a valid request to `route` ("METHOD /path"). */
-export function sampleOf(route: string) {
+export function sampleOf(route: string, body = BODIES[route]) {
   const [method = "", template = ""] = route.split(" ");
   const path = PARAMS.reduce((at, [name, value]) => at.replace(name, value), template);
   const query = QUERIES[route];
   return {
     path: query === undefined ? path : `${path}?${new URLSearchParams(query).toString()}`,
-    init: { method, ...requestBody(BODIES[route]) },
+    init: { method, ...requestBody(body) },
   };
 }
+
+/** A valid request to `route` for each body it takes. */
+export const samplesOf = (route: string) => [
+  sampleOf(route),
+  ...(route in OTHER_BODIES ? [sampleOf(route, OTHER_BODIES[route])] : []),
+];

@@ -1,9 +1,8 @@
 // GET /settings/account/export: everything unset.sh keeps about the member, as a JSON file to keep. A refusal goes
 // back to Settings › Account, which says what to do; a session that ended goes to sign in.
 import { redirect } from "@sveltejs/kit";
-import { AppError } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
-import { plainRefusal as refused, refusalCode } from "#lib/server/route.ts";
+import { asRefusal, plainRefusal as refused, refusalCode } from "#lib/server/route.ts";
 import type { RequestHandler } from "./$types";
 
 /** Where a refusal lands, its code in `export_error`. */
@@ -17,12 +16,7 @@ export const GET: RequestHandler = async ({ request, locals, cookies }) => {
   // that sends none is believed, as for notifications.
   if ((request.headers.get("sec-fetch-site") ?? "same-origin") !== "same-origin")
     redirect(303, "/settings/account#your-data");
-  const read = await services()
-    .accounts.exportData(member.token, locals.deadline)
-    .catch((cause: unknown) => {
-      if (cause instanceof AppError) return { ok: false as const, code: cause.code };
-      throw cause;
-    });
+  const read = await services().accounts.exportData(member.token, locals.deadline).catch(asRefusal);
   if (!read.ok) redirect(303, back(refusalCode(read, cookies)));
   const day = new Date().toISOString().slice(0, 10);
   return new Response(JSON.stringify(read.data, null, 2), {

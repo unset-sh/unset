@@ -1,5 +1,5 @@
 // GET /users/:actor/profile is public. The resolver's handle string is returned as-is, including handle.invalid.
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { internalApi } from "../../app.ts";
 import { problemOf } from "../../app-tests/test-deps/requests.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
@@ -646,6 +646,38 @@ describe("a signed-in reader while a data server does not answer", () => {
     ]);
   });
 
+  afterEach(() => {
+    // What a silent server left waiting goes with the case's own clock.
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+  /**
+   * Asks for a page on a clock that only the test moves, so a busy machine cannot make one budget look like two. It is
+   * there once the page's read has begun, and its budgets with it; `goBy` answers with the page if it came by then.
+   */
+  async function onOwnClock(
+    viewer: string,
+    servers: Parameters<typeof ask>[1],
+    visibility: "public" | "signed-in",
+    rest: Parameters<typeof testDeps>[0],
+  ) {
+    jest.useFakeTimers();
+    const begun = Promise.withResolvers<void>();
+    const current = async () => {
+      begun.resolve();
+      return { did: viewer, expiresAt: new Date() } as never;
+    };
+    let answer: Response | undefined;
+    void ask(viewer, servers, visibility, { ...rest, sessions: { current } }).then(
+      (response) => void (answer = response),
+    );
+    await begun.promise;
+    return async (ms: number) => {
+      await jest.advanceTimersByTimeAsync(ms);
+      return answer;
+    };
+  }
+
   const LATE = PATIENCE_MS + 100;
   test.each([
     ["the owner's never says who is blocked", { safety: silent }],
@@ -687,14 +719,18 @@ describe("a signed-in reader while a data server does not answer", () => {
     ["who is blocked is never said", READER, { safety: silent }, "signed-in"],
     ["the owner's own server never answers them", DID, { own: silent }, "public"],
   ])("a page that is not public is given up after its one time: %s", async (_what, viewer, servers, visibility) => {
-    const began = performance.now();
-    const response = await ask(viewer, servers, visibility, { readMs: 250 });
-    const took = performance.now() - began;
-    expect(response.status).toBe(503);
-    expect(await problemOf(response)).toMatchObject({ code: "pds_unreachable" });
-    expect(took).toBeGreaterThan(200);
-    expect(took).toBeLessThan(380);
+    const goBy = await onOwnClock(viewer, servers, visibility, { readMs: 250 });
+    expect(await goBy(249)).toBeUndefined();
+    const response = await goBy(1);
+    expect(response?.status).toBe(503);
+    expect(await problemOf(response as Response)).toMatchObject({ code: "pds_unreachable" });
   });
+
+  test("a page whose data server never answers is given up by the real clock as well", async () => {
+    // Without its budget it would wait for as long as the test may take.
+    const response = await ask(READER, { members: silent }, "signed-in", { readMs: 50 });
+    expect(response.status).toBe(503);
+  }, 30_000);
 
   test("a last look that comes too late gives nothing of the page", async () => {
     const response = await ask(READER, {}, "signed-in", {
@@ -712,8 +748,7 @@ describe("a signed-in reader while a data server does not answer", () => {
 
   test("a page that changes meanwhile is read again within the same wait", async () => {
     let reads = 0;
-    const began = performance.now();
-    const response = await ask(READER, { space: silent }, "public", {
+    const goBy = await onOwnClock(READER, { space: silent }, "public", {
       viewerPatienceMs: 1_000,
       publicProfiles: {
         read: async () => {
@@ -734,10 +769,11 @@ describe("a signed-in reader while a data server does not answer", () => {
         lastLook: async () => ({ changes: ["change"], owner: "member", reader: "member" }),
       },
     });
-    const took = performance.now() - began;
-    expect([response.status, reads, await textsOf(response)]).toEqual([200, 2, ["For everyone"]]);
-    expect(took).toBeGreaterThan(900);
-    expect(took).toBeLessThan(1_800);
+    expect([await goBy(999), reads]).toEqual([undefined, 1]);
+    // The second read finds the wait used up, and is answered at once.
+    const response = await goBy(10);
+    expect([response?.status, reads]).toEqual([200, 2]);
+    expect(await textsOf(response as Response)).toEqual(["For everyone"]);
   });
 });
 

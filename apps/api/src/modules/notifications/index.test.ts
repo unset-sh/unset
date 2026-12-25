@@ -16,10 +16,10 @@ describe("the caller's notification inbox", () => {
   const NEXT = `1766000000000000_${SECOND}`;
   const SENT = new Date("2026-11-28T06:30:25.000Z");
   const routes = [
-    ["GET", "/me/notifications", undefined, "read_notifications"],
-    ["POST", "/me/notifications/seen", { upTo: FIRST }, "manage_notifications"],
-    ["POST", "/me/notifications/dismissals", { ids: [FIRST] }, "manage_notifications"],
-    ["POST", "/me/notifications/dismissals", { upTo: FIRST }, "manage_notifications"],
+    ["GET", "/me/notifications", undefined],
+    ["POST", "/me/notifications/seen", { upTo: FIRST }],
+    ["POST", "/me/notifications/dismissals", { ids: [FIRST] }],
+    ["POST", "/me/notifications/dismissals", { upTo: FIRST }],
   ] as const;
   const send = (app: ReturnType<typeof internalApi>, method: string, path: string, body?: unknown) =>
     app.handle(
@@ -33,46 +33,6 @@ describe("the caller's notification inbox", () => {
             }),
       }),
     );
-
-  test("every route asks about the caller's own account, and a refusal reaches no inbox", async () => {
-    for (const [decision, status, code] of [
-      ["deny", 403, "forbidden"],
-      ["unavailable", 503, "authorization_unavailable"],
-    ] as const) {
-      const asked: unknown[] = [];
-      // testDeps' notifications fail the test if called, so reaching one fails here.
-      const app = internalApi(
-        testDeps({
-          sessions: signedIn,
-          authorizer: {
-            may: async (_principal, action, resource) => {
-              asked.push({ action, resource });
-              return decision;
-            },
-          },
-        }),
-      );
-      for (const [method, path, body] of routes) {
-        const response = await send(app, method, path, body);
-        expect({
-          path,
-          status: response.status,
-          code: ((await problemOf(response)) as { code: string }).code,
-        }).toEqual({ path, status, code });
-      }
-      expect(asked).toEqual(
-        routes.map(([, , , action]) => ({
-          action,
-          resource: { kind: "account", id: ME },
-        })),
-      );
-    }
-  });
-
-  test("without a session, every route is 401 before the authorizer is asked", async () => {
-    const app = internalApi(testDeps({ sessions: { current: async () => null } }));
-    for (const [method, path, body] of routes) expect((await send(app, method, path, body)).status).toBe(401);
-  });
 
   test("the list is the newest page, with a cursor only when older entries exist", async () => {
     const limits: number[] = [];

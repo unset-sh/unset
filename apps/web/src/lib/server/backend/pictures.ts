@@ -40,14 +40,13 @@ const PICTURES = {
   unavailable: "pictures.unavailable",
   invalid_request: "pictures.not_found",
 } as const satisfies Record<PictureCodes, ErrorCode>;
-const LIBRARY_DRAFT = {
+/** What making a draft can answer, whether from the member's own library or an uploaded file. */
+const DRAFT = {
   no_session: "login.session_ended",
   session_ended: "login.reconnect",
   forbidden: "picture.forbidden",
   authorization_unavailable: "picture.unavailable",
   uploads_off: "picture.off",
-  invalid_request: "pictures.not_found",
-  not_found: "pictures.not_found",
   unsupported: "picture.unsupported",
   animated: "picture.animated",
   unreadable: "picture.unreadable",
@@ -59,27 +58,17 @@ const LIBRARY_DRAFT = {
   busy: "picture.busy",
   unavailable: "picture.unavailable",
   failed: "picture.unavailable",
+} as const;
+const LIBRARY_DRAFT = {
+  ...DRAFT,
+  invalid_request: "pictures.not_found",
+  not_found: "pictures.not_found",
 } as const satisfies Record<LibraryDraftCodes, ErrorCode>;
 const IMAGES = {
-  no_session: "login.session_ended",
-  session_ended: "login.reconnect",
-  forbidden: "picture.forbidden",
-  authorization_unavailable: "picture.unavailable",
-  uploads_off: "picture.off",
+  ...DRAFT,
   payload_too_large: "picture.too_large",
   too_large: "picture.too_large",
   invalid_request: "picture.unsupported",
-  unsupported: "picture.unsupported",
-  animated: "picture.animated",
-  unreadable: "picture.unreadable",
-  too_detailed: "picture.too_detailed",
-  refused: "picture.refused",
-  too_many: "picture.too_many",
-  new_member_limit: "picture.new_member_limit",
-  trust_unavailable: "picture.unavailable",
-  busy: "picture.busy",
-  unavailable: "picture.unavailable",
-  failed: "picture.unavailable",
 } as const satisfies Record<ImageCodes, ErrorCode>;
 
 /** Whether `value` is a draft as POST /me/images answers it (apps/api src/modules/image/model.ts `DraftBody`). */
@@ -90,6 +79,12 @@ function isDraft(value: unknown): value is ImageAnswer {
   return (
     typeof id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) && side(width) && side(height)
   );
+}
+
+/** A picture's file. Backend answers application/octet-stream, which Eden reads as an ArrayBuffer. */
+function bytesOf(data: unknown) {
+  if (!(data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
+  return { ok: true as const, bytes: data };
 }
 
 export function createPictures(client: BackendClient) {
@@ -106,10 +101,7 @@ export function createPictures(client: BackendClient) {
           .users({ actor: did })
           .images({ rkey })({ cid })
           .get(token === undefined ? { fetch: { signal: deadline } } : as(token, deadline));
-        if (result.error) return mapped(result.error, LIBRARY_IMAGE);
-        // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
-        if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
-        return { ok: true as const, bytes: result.data };
+        return result.error ? mapped(result.error, LIBRARY_IMAGE) : bytesOf(result.data);
       }),
 
     /** The WebP picture `did` chose as their avatar, only if its CID is `cid` when given. No session. */
@@ -119,10 +111,7 @@ export function createPictures(client: BackendClient) {
           query: cid === undefined ? {} : { cid },
           fetch: { signal: deadline },
         });
-        if (result.error) return mapped(result.error, LIBRARY_IMAGE);
-        // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
-        if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
-        return { ok: true as const, bytes: result.data };
+        return result.error ? mapped(result.error, LIBRARY_IMAGE) : bytesOf(result.data);
       }),
 
     /** The member's pictures, newest first, read from their PDS. */

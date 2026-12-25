@@ -13,6 +13,7 @@ import { com } from "@unset-sh/lexicons/atproto";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { FoundFailure, FoundOutcome, NewCommunity } from "../../../modules/communities/contracts.ts";
 import type { PdsResult } from "../pds/pds-call.ts";
+import { operationContext } from "../pds/record-store.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { type Fetch, isUnreachable } from "../../egress/index.ts";
 import { type Logger, warnOf } from "../../../shared/log/index.ts";
@@ -140,11 +141,7 @@ export function createGroupFounding(options: GroupFoundingOptions) {
 
   const serviceAuth = (member: Did, lxm: string) =>
     options.pdsCall(
-      {
-        memo: new Map(),
-        deadline: AbortSignal.timeout(CALL_TIMEOUT_MS),
-        deadlineAt: performance.now() + CALL_TIMEOUT_MS,
-      },
+      operationContext(CALL_TIMEOUT_MS),
       member,
       async (agent) => (await agent.com.atproto.server.getServiceAuth({ aud: options.did, lxm })).data.token,
       { idempotent: true },

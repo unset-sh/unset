@@ -2,10 +2,11 @@
 // Rows are private server state with no PDS record; the shape follows Bluesky's app.bsky.notification.
 import type { Did } from "./identity/index.ts";
 
-/** Every reason a notification may have. Closed: the table's CHECK holds the same list. */
-export const REASONS = [
-  "sign_in",
-  // Follows and friendships (modules/graph): a pointer to the inbox, which holds the request itself.
+/**
+ * The reasons about another member (modules/graph): a pointer to the inbox, which holds the request itself. The topic
+ * shows their handle then, or their DID (wiring/graph.ts `tell`), so their erasure takes these entries by it.
+ */
+export const GRAPH_REASONS = [
   "follow_request",
   "friend_request",
   "follow_accepted",
@@ -16,6 +17,12 @@ export const REASONS = [
   "follower_removed",
   // Follows need no answer.
   "new_follower",
+] as const;
+
+/** Every reason a notification may have. Closed: the table's CHECK holds the same list. */
+export const REASONS = [
+  "sign_in",
+  ...GRAPH_REASONS,
   // Chat (modules/chat): the time is the topic.
   "chat_key_reset",
   "chat_history_deleted",
