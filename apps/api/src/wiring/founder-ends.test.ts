@@ -17,7 +17,12 @@ const founder = (letter: string, minutes: number, admittedBy: string | undefined
 });
 
 /** A host with these founders, a page of two at a time; `leads` is the cursor its last page gives all the same. */
-function host(listed: Entry[], refuses: string[] = [], leads?: unknown) {
+function host(
+  listed: Entry[],
+  refuses: string[] = [],
+  leads?: unknown,
+  refusal = () => new Response(null, { status: 502 }),
+) {
   const [logged, ended]: [unknown[], string[]] = [[], []];
   const log = {
     info: (event: string, fields: unknown) => void logged.push([event, fields]),
@@ -33,7 +38,7 @@ function host(listed: Entry[], refuses: string[] = [], leads?: unknown) {
       expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer unset-${url.pathname.slice(6)}`);
       if (url.pathname.endsWith("removeFounder")) {
         const { did } = JSON.parse(init?.body as string) as { did: string };
-        if (refuses.includes(did)) return new Response(null, { status: 502 });
+        if (refuses.includes(did)) return refusal();
         ended.push(did);
         return Response.json({});
       }
@@ -83,6 +88,17 @@ describe("founders a founding left on the group host", () => {
 
   test("one the host keeps is logged, without who, and the others still end", async () => {
     const { run, ended, logged } = host([founder("a", 60), founder("b", 60)], [person("a")]);
+    await run();
+    expect(ended).toEqual([person("b")]);
+    expect(logged).toEqual([
+      ["community.founder_kept", { status: 502 }],
+      ["community.founder_ended", { count: 1 }],
+    ]);
+  });
+
+  test("an answer that is not the host's own ends nobody, and the others still end", async () => {
+    const page = () => new Response("<p>Back soon</p>", { headers: { "content-type": "text/html" } });
+    const { run, ended, logged } = host([founder("a", 60), founder("b", 60)], [person("a")], undefined, page);
     await run();
     expect(ended).toEqual([person("b")]);
     expect(logged).toEqual([

@@ -84,7 +84,12 @@ export function createGroupFounders(options: GroupFoundersOptions) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ did: member }),
       });
-      return response.status;
+      if (!response.ok) return response.status;
+      // Without the host's JSON, a 200 is a page of something in between, and nobody was ended.
+      return response.json().then(
+        () => response.status,
+        () => 502,
+      );
     },
     /**
      * Those unset's own admissions made founders before `before`, each once, by the host's clock, and whether that is all of them.
