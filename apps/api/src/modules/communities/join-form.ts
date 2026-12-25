@@ -1,9 +1,9 @@
 // What a community asks of people who want in, when it lets members in by approval: its rules, and questions whose
-// answers travel in the join request's message (packages/lexicons/lexicons/sh/unset/community/joinForm.json). The record is public.
+// answers travel in the join request's message (packages/lexicons/lexicons/sh/unset/atgrp/joinForm.json). The record is public.
 import { sh } from "@unset-sh/lexicons";
 import { fitsGraphemes } from "../../shared/graphemes.ts";
 
-const lexicon = sh.unset.community.joinForm;
+const lexicon = sh.unset.atgrp.joinForm;
 export const JOIN_FORM_COLLECTION = lexicon.$nsid;
 export const JOIN_FORM_KEY = "self";
 

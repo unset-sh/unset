@@ -176,9 +176,7 @@ describe("a community tab as its admins edit it", () => {
     expect(tabPolicy(GROUP, "public")).toEqual({
       $type: "org.atgrp.policy",
       publicRead: true,
-      grants: [
-        { role: "admin", read: true, permissions: [edits("public", "&collection=sh.unset.community.joinForm")] },
-      ],
+      grants: [{ role: "admin", read: true, permissions: [edits("public", "&collection=sh.unset.atgrp.joinForm")] }],
     });
     expect(tabPolicy(GROUP, "members")).toEqual({
       $type: "org.atgrp.policy",

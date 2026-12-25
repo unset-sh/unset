@@ -6,7 +6,7 @@ describe("a community's join form", () => {
     expect(readJoinForm(undefined)).toEqual({ rules: [], questions: [] });
     expect(
       readJoinForm({
-        $type: "sh.unset.community.joinForm",
+        $type: "sh.unset.atgrp.joinForm",
         rules: [{ title: "Be kind", text: "No insults." }, { title: "" }],
         questions: ["Why join?"],
       }),
@@ -28,7 +28,7 @@ describe("a community's join form", () => {
       }),
     ).toEqual({
       ok: true,
-      record: { $type: "sh.unset.community.joinForm", rules: [{ title: "Be kind" }], questions: ["Why join?"] },
+      record: { $type: "sh.unset.atgrp.joinForm", rules: [{ title: "Be kind" }], questions: ["Why join?"] },
     });
     expect(joinFormRecord({ rules: [], questions: ["q".repeat(121)] })).toEqual({ ok: false });
     expect(joinFormRecord({ rules: [{ title: "t".repeat(65) }], questions: [] })).toEqual({ ok: false });

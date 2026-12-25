@@ -59,7 +59,7 @@ under a policy built from that list that also gives the editing role (`admin`) i
   `org.atgrp.requestJoin`, signed for by their own PDS. unset does not write their `org.atgrp.confirmation` yet; membership does not depend
   on it. Admins see and turn down requests with `listJoinRequests` and `denyJoinRequest`, and
   let someone in by writing their membership.
-- Asking to join: a community that approves members keeps a join form, `sh.unset.community.joinForm/self` in its
+- Asking to join: a community that approves members keeps a join form, `sh.unset.atgrp.joinForm/self` in its
   Public space (anyone reads it): up to 10 rules and 5 questions. Admins save it on the settings page as the group; a
   Public space whose policy does not give that write refuses it ([Saving a tab](#saving-a-tab)). Someone
   who asks to join is told to try again while the host does not say how the community lets people in, so its questions

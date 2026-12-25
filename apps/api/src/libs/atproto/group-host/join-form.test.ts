@@ -9,7 +9,7 @@ import { tabSpace } from "./tabs.ts";
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
 const SPACE = tabSpace(GROUP, "public");
-const FORM = "sh.unset.community.joinForm";
+const FORM = "sh.unset.atgrp.joinForm";
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
 const identity = { signServiceJwt: async () => "unset-jwt" } as unknown as ServiceIdentity;
 const RECORD = { $type: FORM, rules: [{ title: "Be kind" }], questions: ["Why join?"] };
@@ -67,6 +67,14 @@ describe("a community's join form on the group host", () => {
     expect(seen).toEqual(["Bearer unset-jwt"]);
     expect(await forms(index(undefined)).read(GROUP)).toEqual({ ok: true, value: { rules: [], questions: [] } });
     expect(await forms(index(null)).read(GROUP)).toEqual({ ok: true, value: { rules: [], questions: [] } });
+  });
+
+  test("a form under another name is not taken for one, even when the host lists it", async () => {
+    const other = "sh.unset.community.joinForm";
+    const value = { ...RECORD, $type: other };
+    const listed = async () =>
+      Response.json({ records: [{ uri: `${SPACE}/${GROUP}/${other}/self`, repo: GROUP, cid: CID, value }] });
+    expect(await forms(listed).read(GROUP)).toEqual({ ok: true, value: { rules: [], questions: [] } });
   });
 
   test("an admin's save puts the record in the Public space as the group", async () => {
