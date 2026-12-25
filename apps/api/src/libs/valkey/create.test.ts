@@ -120,6 +120,27 @@ test("a queue that counts is ready beside an older cache, and is asked for the c
   valkeys.queue?.close();
 });
 
+test("those who ask while the queue is being asked share its answer, and the next one asks anew", async () => {
+  const relay = await startRelay();
+  const valkeys = createValkeys({ ...base, VALKEY_URL: relay.url, VALKEY_PASSWORD: new Secret(password) });
+  expect(await valkeys.ready()).toBe(true);
+  const pings = () => relay.sent.split("PING").length - 1;
+  const before = pings();
+  relay.mode = "late";
+  const asked = [valkeys.ready(), valkeys.queueAway(), valkeys.ready(), valkeys.queueAway()];
+  await Bun.sleep(100);
+  relay.mode = "open";
+  expect(await Promise.all(asked)).toEqual([true, false, true, false]);
+  expect(pings() - before).toBe(1);
+  relay.mode = "mute";
+  expect(await valkeys.queueAway()).toBe(true);
+  relay.mode = "open";
+  await Bun.sleep(50);
+  expect(await valkeys.queueAway()).toBe(false);
+  expect(pings() - before).toBe(3);
+  valkeys.cache?.close();
+});
+
 test("a queue URL gets its own URL, user and password with the cache timeout and CA", () => {
   const { queueOptions } = createValkeys({
     ...base,
