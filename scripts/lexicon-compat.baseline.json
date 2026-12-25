@@ -887,7 +887,7 @@
         "main": {
           "type": "record",
           "key": "literal:self",
-          "description": "The earlier place of an account's look, read only while its main page (sh.unset.actor.page, key self) carries no `style`. How an account's pages look, chosen by the account: an accent colour and a pairing of typefaces, each a name from a fixed list that readers map to their own checked colours and fonts. Never CSS: a reader draws only choices it knows. Public in the account's repo, so the look travels with the account to any app that honours it. Absent means each reader's default look.",
+          "description": "The earlier place of an account's look, read only while its main page (sh.unset.actor.page, key self) carries no `style`. New looks are written in the page. How an account's pages look, chosen by the account: an accent colour and a pairing of typefaces, each a name from a fixed list that readers map to their own checked colours and fonts. Never CSS: a reader draws only choices it knows. Public in the account's repo, so the look travels with the account to any app that honours it. Absent means each reader's default look.",
           "record": {
             "type": "object",
             "properties": {
