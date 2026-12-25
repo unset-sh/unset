@@ -2,15 +2,23 @@
   A library image drawn in its picture tile (brand's data-picture, a `@container-size`). With a crop, that window covers
   the tile; it is an SVG whose viewBox is the window, since the CSP refuses a style attribute. Without one the picture
   covers the tile. A window that does not hold for the file's pixel size (crop.ts acceptedCrop) is dropped once the file
-  loads. An empty `name` draws it as decoration. `onbroken` runs when the file fails.
+  loads. An empty `name` draws it as decoration. `onbroken` runs when the file fails, and the page is told, which may
+  ask why (pictures-sign-in.ts).
 -->
 <script lang="ts">
   import type { Crop } from "#lib/card-board/cards.ts";
   import { acceptedCrop } from "#lib/image-library/crop.ts";
   import { onBroken } from "#lib/components/cards/picture-drawing.ts";
+  import { picturesSignIn } from "#lib/image-library/pictures-sign-in.ts";
 
   let { src, name, crop, onbroken }: { src: string; name: string; crop: Crop | undefined; onbroken: () => void } =
     $props();
+
+  const signIn = picturesSignIn();
+  const broken = () => {
+    signIn?.failed(src);
+    onbroken();
+  };
 
   /** The smallest box of the window's shape that covers a size container (cq units: the tile's own width and height). */
   const FIT: Record<Crop["aspect"], string> = {
@@ -27,7 +35,7 @@
     const probe = new Image();
     probe.onload = () =>
       (held = acceptedCrop({ width: probe.naturalWidth, height: probe.naturalHeight }, shown) !== undefined);
-    probe.onerror = () => onbroken();
+    probe.onerror = broken;
     probe.src = src;
     return () => {
       probe.onload = probe.onerror = null;
@@ -50,5 +58,5 @@
     </svg>
   </span>
 {:else}
-  <img {src} alt={name} loading="lazy" decoding="async" {@attach onBroken(onbroken)} />
+  <img {src} alt={name} loading="lazy" decoding="async" {@attach onBroken(broken)} />
 {/if}

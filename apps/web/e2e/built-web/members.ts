@@ -2,7 +2,7 @@
 import type { Page } from "@playwright/test";
 import type { Setting } from "@unset-sh/plugin-contract";
 import type { OwnedCard } from "../../src/lib/card-board/cards.ts";
-import { json, ORIGIN, problem } from "../../src/test/built-web.ts";
+import { type Api, type ApiAnswer, json, ORIGIN, problem } from "../../src/test/built-web.ts";
 import { LEGAL, SIGN_IN_HOST, startSite } from "./site.ts";
 
 export const ADA = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "ada.example.com", displayName: "Ada" };
@@ -32,13 +32,18 @@ export async function startMembers() {
     /** Whose notifications a member can choose about, and every list of changes that was sent. */
     senders: [] as Sender[],
     choices: [] as unknown[],
+    /** What a test answers itself, before anything here; undefined leaves the call to the rest. */
+    also: undefined as ((call: Parameters<Api>[0]) => ApiAnswer | undefined) | undefined,
   };
   /** The session that asked to reconnect, by the nonce it did so with. */
   const reconnecting = new Map<string, string>();
   let signIns = 0;
   const later = () => new Date(Date.now() + 86_400_000).toISOString();
   const site = await startSite(
-    ({ method, path, token, body }) => {
+    (call) => {
+      const own = state.also?.(call);
+      if (own !== undefined) return own;
+      const { method, path, token, body } = call;
       const sent = () => JSON.parse(body.toString("utf8")) as Record<string, string>;
       if (path === "/auth/sign-in/atproto") {
         return json({ url: `https://${SIGN_IN_HOST}/?as=${sent()["identifier"] ?? sent()["handle"] ?? ""}` });

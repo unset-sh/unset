@@ -18,6 +18,7 @@
     type SensitivePictures,
     verdictOf,
   } from "#lib/image-library/sensitive.ts";
+  import { picturesSignIn } from "#lib/image-library/pictures-sign-in.ts";
   import { askAgainMs } from "./picture-drawing.ts";
   import CroppedImage from "../../image-library/cropped-image.svelte";
 
@@ -47,9 +48,11 @@
   let failed = $state.raw<{ src: string; times: number; asking: boolean } | undefined>(undefined);
   const drawn = $derived(src !== undefined && (src !== failed?.src || failed.asking));
   const broke = (at: string) => (failed = { src: at, times: failed?.src === at ? failed.times + 1 : 1, asking: false });
+  const signIn = picturesSignIn();
   $effect(() => {
     const last = failed;
-    if (last === undefined || last.asking || last.times > 1) return;
+    // Until they sign in again, asking once more finds the same.
+    if (last === undefined || last.asking || last.times > 1 || signIn?.needed) return;
     const timer = setTimeout(() => (failed = { ...last, asking: true }), askAgainMs());
     return () => clearTimeout(timer);
   });

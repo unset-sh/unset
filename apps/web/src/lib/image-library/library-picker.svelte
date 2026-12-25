@@ -9,11 +9,14 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
   import { LibraryChooser, type Listed, pictureSrc, type Shown } from "#lib/image-library/chooser.ts";
+  import { onBroken } from "#lib/components/cards/picture-drawing.ts";
+  import { picturesSignIn } from "#lib/image-library/pictures-sign-in.ts";
   import { OWN_PICTURES, type PictureLibrary, pictureLibraries } from "#lib/image-library/libraries.ts";
 
   let { onpick, disabled = false }: { onpick: (file: File) => void; disabled?: boolean } = $props();
 
   const offered = pictureLibraries();
+  const signIn = picturesSignIn();
   const libraries = $derived(offered());
   const chooser = new LibraryChooser();
   let library = $state.raw<PictureLibrary>(OWN_PICTURES);
@@ -72,13 +75,20 @@
       {@const from = shown}
       <ul class="m-0 grid list-none grid-cols-3 gap-2 p-0 sm:grid-cols-4">
         {#each from.pictures as picture (picture.file)}
+          {@const src = pictureSrc(from.did, picture)}
           <li>
             <button
               type="button"
               class="focus-visible:ring-ring relative block aspect-square w-full overflow-hidden rounded-md bg-muted outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
               onclick={() => pick(from, picture)}
             >
-              <img src={pictureSrc(from.did, picture)} alt="" loading="lazy" class="size-full object-cover" />
+              <img
+                {src}
+                alt=""
+                loading="lazy"
+                class="size-full object-cover"
+                {@attach onBroken(() => signIn?.failed(src))}
+              />
               <span class="sr-only">Use this picture{picture.private ? " (private for now)" : ""}</span>
               {#if picture.private}
                 <span class="absolute right-1 bottom-1 rounded bg-background/80 p-0.5" aria-hidden="true"

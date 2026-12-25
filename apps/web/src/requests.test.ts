@@ -88,6 +88,23 @@ async function until(ready: () => boolean, what: string): Promise<void> {
   }
 }
 
+test.each([
+  [403, "scope_missing", 403, "community.pictures_sign_in_again"],
+  [404, "not_found", 404, "http.not_found"],
+  [502, "failed", 503, "service.unavailable"],
+  [503, "pds_unreachable", 503, "service.unavailable"],
+] as const)(
+  "a picture refused with %d %s says why to its page, and no cache keeps it",
+  async (status, code, ...said) => {
+    special = (call) => (call.path.includes("/images/") ? problem(status, code) : undefined);
+    const cid = "bafkreictnq2rvyk6l5pd3q33zro6vcvwihtq7qcddieiuhlijlxs5pz6lm";
+    const headers = cookieOf(tokenOf("anna"));
+    const answer = await web.call(`/images/${didOf("anna")}/3lbxyz2kl5c2a/${cid}`, { headers });
+    expect([answer.status, answer.body.trim()]).toEqual(said);
+    expect(answer.headers["cache-control"]).toBe("no-store");
+  },
+);
+
 describe("the session cookie", () => {
   const image = `/images/${didOf("anna")}/3lbxyz2kl5c2a/bafkreictnq2rvyk6l5pd3q33zro6vcvwihtq7qcddieiuhlijlxs5pz6lm`;
   async function* parts() {

@@ -6,6 +6,7 @@
   import type { PublicCard } from "#lib/card-board/cards.ts";
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
   import CardBoard from "#lib/components/cards/card-board.svelte";
+  import PicturesSignIn from "#lib/image-library/pictures-sign-in.svelte";
   import PageEditor from "#lib/page-editor/page-editor.svelte";
   import { communityTarget } from "#lib/page-editor/target.ts";
   import ProfileCard from "#lib/components/cards/profile-card.svelte";
@@ -217,28 +218,30 @@
       <noscript><p class="text-sm">Editing this page needs JavaScript. Turn it on to change these cards.</p></noscript>
       <!-- One editor for one tab of one community: another's never opens with these cards' unsaved words. -->
       {#key where}
-        <PageEditor
-          data={{ cards: editing, asPublic: false, profile: data.community, pageLevel: cardTab }}
-          form={form !== null && "save" in form ? form : null}
-          target={communityTarget(data.community.did, data.self, saveAction, data.community.handle, cardTab)}
-        >
-          {#snippet header()}
-            <p class="text-sm text-muted-foreground">
-              {data.tab === "public"
-                ? "Anyone can see these cards."
-                : data.tab === "admins"
-                  ? "Only admins can see these cards."
-                  : "Only members can see these cards."}
-            </p>
-          {/snippet}
-          {#snippet publicLink()}
-            <a
-              href="{resolve('/(app)/communities/[actor=actor]', {
-                actor: data.community.handle,
-              })}{data.tab === 'public' ? '' : `?tab=${data.tab}`}">{page.url.host}{here}</a
-            >
-          {/snippet}
-        </PageEditor>
+        <PicturesSignIn signedIn={data.shell.signedIn}>
+          <PageEditor
+            data={{ cards: editing, asPublic: false, profile: data.community, pageLevel: cardTab }}
+            form={form !== null && "save" in form ? form : null}
+            target={communityTarget(data.community.did, data.self, saveAction, data.community.handle, cardTab)}
+          >
+            {#snippet header()}
+              <p class="text-sm text-muted-foreground">
+                {data.tab === "public"
+                  ? "Anyone can see these cards."
+                  : data.tab === "admins"
+                    ? "Only admins can see these cards."
+                    : "Only members can see these cards."}
+              </p>
+            {/snippet}
+            {#snippet publicLink()}
+              <a
+                href="{resolve('/(app)/communities/[actor=actor]', {
+                  actor: data.community.handle,
+                })}{data.tab === 'public' ? '' : `?tab=${data.tab}`}">{page.url.host}{here}</a
+              >
+            {/snippet}
+          </PageEditor>
+        </PicturesSignIn>
       {/key}
     {:else if data.signInAgain}
       <Alert.Root>
@@ -261,16 +264,21 @@
             : "Nothing for members here yet."}
       </p>
     {:else}
-      <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
-        {#snippet cell({ item, position, count: total, place }: Shown<PublicCard>)}
-          <ProfileCard
-            card={item}
-            label="{cardName(item.kind)}, {position + 1} of {total}"
-            size={place}
-            owner={data.community.did}
-          />
-        {/snippet}
-      </CardBoard>
+      <!-- A tab at a time: what one tab's pictures said is not said of another's. -->
+      {#key where}
+        <PicturesSignIn signedIn={data.shell.signedIn}>
+          <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
+            {#snippet cell({ item, position, count: total, place }: Shown<PublicCard>)}
+              <ProfileCard
+                card={item}
+                label="{cardName(item.kind)}, {position + 1} of {total}"
+                size={place}
+                owner={data.community.did}
+              />
+            {/snippet}
+          </CardBoard>
+        </PicturesSignIn>
+      {/key}
     {/if}
   </section>
 
