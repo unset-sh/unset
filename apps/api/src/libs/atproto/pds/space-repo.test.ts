@@ -1062,6 +1062,35 @@ test("the erasure reaches every sh.unset record type the lexicons define", async
   expect([...UNSET_RECORD_COLLECTIONS].sort()).toEqual(records.sort());
 });
 
+test("a declaration and a join form in the member's public repo are erased, and another app's record stays", async () => {
+  const repo = new Set(["sh.unset.declaration", "sh.unset.atgrp.joinForm", "org.atgrp.declaration"]);
+  const agent = {
+    fetchHandler: async (path: string) => {
+      const url = new URL(path, "https://pds.test");
+      const collection = url.searchParams.get("collection") ?? "";
+      if (url.pathname.endsWith("listSpaces")) return Response.json({ spaces: [] });
+      const records = repo.has(collection) ? [{ uri: `at://${DID}/${collection}/self`, cid: CID, value: {} }] : [];
+      return Response.json({ records });
+    },
+    com: {
+      atproto: {
+        repo: {
+          describeRepo: async () => ({ data: { collections: [...repo] } }),
+          applyWrites: async ({ writes }: { writes: { collection: string }[] }) => {
+            for (const { collection } of writes) repo.delete(collection);
+          },
+        },
+      },
+    },
+  } as unknown as Agent;
+  const pdsCall = (async (_ctx: unknown, _did: unknown, op: PdsOperation<unknown>) => ({
+    kind: "ok",
+    value: await op(agent, memberClient(agent, DID)),
+  })) as never;
+  expect(await createMemberRecordsCleanup(pdsCall)(DID)).toBe("ok");
+  expect([...repo]).toEqual(["org.atgrp.declaration"]);
+});
+
 describe("friendship protocol provisioning", () => {
   function adapter(failure?: string, repeat = false) {
     const publications: unknown[] = [];
