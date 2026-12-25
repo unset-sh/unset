@@ -1261,7 +1261,8 @@ their spaces (`SPACE_COLLECTIONS`, following [spaces](../../../docs/protocol/spa
 its entry, named by type and key, also when there are two of one type; one that can't be read, or a type whose spaces can't all be found, is
 marked `available: false` rather than failing the export; one read in part has that mark beside an entry with what was read.
 A list of spaces or of records that does not
-say that it ended counts as read in part, and so does a space with a record that is named without its content.
+say that it ended, or that fails after its first page, counts as read in part, and so does a space with a record that is
+named without its content. A space whose data server no longer lets the member in is marked with nothing read from it.
 `coverage.incomplete` names every such part, and a chat server that did not answer; `coverage.outside` lists what is never in the file.
 A store of unset.sh that does not answer still fails the whole export. Notifications, noted events and sign-in
 addresses past their 30 days stay out also while the sweep is late, and so does what the inbox would not tell the browser that asks

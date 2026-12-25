@@ -145,7 +145,7 @@ export type SpaceList = (
   collection: string,
   /** What the listing may still take, in memory and in records. */
   left: { memory: number; records: number },
-  /** A list that does not say that it ended is not `whole`. */
+  /** A list that does not say that it ended, or failed after its first page, is not `whole`. */
   clearEnd: true,
 ) => Promise<
   | {
@@ -174,7 +174,8 @@ const SPACES_MS = 29_000;
 /**
  * Every collection of each of the member's own spaces, two of one type included, read as the member; a space they never made, or a collection with no records, is
  * empty. Every call ends once `stop` aborts or `ms` have passed. A space not read whole by then, or that failed on the
- * way, has what was read of it and beside that an entry that says some is missing.
+ * way, has what was read of it and beside that an entry that says some is missing; one that no longer lets the member in
+ * has that entry alone.
  */
 export async function spacesOf(
   find: SpaceFind,
@@ -190,6 +191,11 @@ export async function spacesOf(
     const records: { collection: string; rkey: string; value: unknown }[] = [];
     let whole = true;
     for (const collection of SPACE_COLLECTIONS[type] as readonly string[]) {
+      // No page fits any more, so none is asked for.
+      if (left.memory < 0 || left.records < 0) {
+        whole = false;
+        break;
+      }
       const listed = await list(did, address, did, collection, left, true).catch(
         () => ({ ok: false, reason: "unavailable" }) as const,
       );
@@ -199,6 +205,8 @@ export async function spacesOf(
         records.push(...read.map((record) => ({ collection, ...record })));
         whole &&= listed.whole !== false && read.length === listed.records.length;
       } else if (listed.reason !== "not_found") {
+        // Who may no longer read the space keeps nothing read from it before.
+        if (listed.reason === "forbidden") records.length = 0;
         whole = false;
         break;
       }

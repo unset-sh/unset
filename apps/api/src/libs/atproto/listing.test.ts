@@ -440,6 +440,38 @@ describe("records others wrote in a space", () => {
     },
   );
 
+  /** A space host's refusal of what comes after the first page. */
+  const refuses = (error: string, status: number) => () => Response.json({ error }, { status });
+
+  test.each([
+    ["is not found from the second page on", refuses("RepoNotFound", 404), "not_found" as const],
+    ["gets no answer from the second page on", refuses("InternalServerError", 503), "unavailable" as const],
+    ["is refused from the second page on", refuses("NotAuthorized", 403), "forbidden" as const],
+  ])("whose list %s are never whole in an export", async (_how, second, reason) => {
+    const { pdsCall } = memberPds(full(0));
+    const { reader } = await network(pdsCall, () => (query) => {
+      if (query.get("collection") !== "sh.unset.card") return full(1)(query);
+      return query.has("cursor") ? second() : Response.json({ records: [entry("a")], cursor: "1" });
+    });
+    const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME);
+    // Who is no longer let in keeps nothing of that space, not even what another collection gave before.
+    expect(
+      held.map((each) => (each.available ? each.records.filter(({ rkey }) => rkey === "a").length : each.space)),
+    ).toEqual(
+      Object.keys(SPACE_COLLECTIONS).flatMap((type) => [...(reason === "forbidden" ? [] : [1]), `${type}/self`]),
+    );
+    // Nobody else is told of a part: the list fails for the reason its host gave.
+    expect(await reader.list(ME, space, FRIEND, "sh.unset.card")).toEqual({ ok: false, reason });
+  });
+
+  test("that are not found at the first page are nothing in an export, and nothing is missing", async () => {
+    const { pdsCall } = memberPds(full(0));
+    const { reader } = await network(pdsCall, () => refuses("RepoNotFound", 404));
+    expect(await spacesOf(createSpaceFinder(pdsCall), reader.list, ME)).toEqual(
+      Object.keys(SPACE_COLLECTIONS).map((type) => ({ space: `${type}/self`, available: true, records: [] })),
+    );
+  });
+
   test.each([
     ["without its content are in an export, which says some may be missing", {}, []],
     ["that is null are in an export with it, as null is a value", { value: null }, [["odd", null]]],
@@ -504,8 +536,10 @@ describe("records others wrote in a space", () => {
       const stop = leaves === undefined ? undefined : AbortSignal.timeout(leaves);
       const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME, stop, ms);
       const pages = asked.length;
-      expect(held.map((each) => (each.available ? each.records.map(({ collection }) => collection) : null))).toEqual(
-        Object.keys(SPACE_COLLECTIONS).flatMap(() => [["sh.unset.actor.page"], null]),
+      const read = (each: (typeof held)[number]) =>
+        each.available ? [...new Set(each.records.map(({ collection }) => collection))] : null;
+      expect(held.map(read)).toEqual(
+        Object.keys(SPACE_COLLECTIONS).flatMap(() => [["sh.unset.actor.page", "sh.unset.card"], null]),
       );
       await Bun.sleep(100);
       expect(asked.length).toBe(pages);
@@ -519,7 +553,9 @@ describe("records others wrote in a space", () => {
     expect(held.every((each) => each.available)).toBe(true);
     const large = await network(pdsCall, () => heavy);
     const refused = await spacesOf(createSpaceFinder(pdsCall), large.reader.list, ME);
-    expect(refused.some((each) => each.available)).toBe(false);
+    expect(refused.filter((each) => !each.available).map((each) => each.space)).toEqual(
+      Object.keys(SPACE_COLLECTIONS).map((type) => `${type}/self`),
+    );
     expect(large.asked.length).toBeLessThanOrEqual(54);
   });
 });
