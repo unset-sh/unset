@@ -287,6 +287,23 @@ test("an older page that has emptied says so, and not that there are no notifica
   expect(screen.queryByText("No notifications yet")).not.toBeInTheDocument();
 });
 
+test.each([
+  ["all", null, "Friend requests, answers to yours and account alerts show up here."],
+  ["unread", null, "You can still find read notifications in All."],
+  ["people", null, "New followers and answers to your requests show up here."],
+  ["all", CURSOR, "Each notification is deleted after 30 days."],
+])("an empty list of %s (older than %s) says there is none, except while some are held back", (filter, older, hint) => {
+  const none = /all caught up|No unread|No notifications|No older|Nothing here/;
+  const { unmount } = shows({ inbox: { entries: [], next: null, heldBack: false }, filter, older });
+  expect(screen.getAllByText(none).length).toBeGreaterThan(0);
+  unmount();
+  shows({ inbox: { entries: [], next: null, heldBack: true }, filter, older });
+  expect(screen.getByRole("heading", { name: "Nothing to list yet" })).toBeInTheDocument();
+  expect(screen.getByText(hint)).toBeInTheDocument();
+  expect(screen.getByText("Some notifications are waiting")).toBeInTheDocument();
+  expect(screen.queryByText(none)).not.toBeInTheDocument();
+});
+
 test("pending requests stay with the newest page, and older pages do not page them", () => {
   const { requests } = data;
   const { unmount } = shows({ ...some(false, CURSOR), requests, nextPart: "3kbbb" });

@@ -240,7 +240,7 @@
 {:else if shown.length === 0 && listedRequests.length === 0}
   {#if data.older !== null}
     <section class="max-w-md rounded-lg border p-5">
-      <h2 class="text-lg font-medium">No older notifications</h2>
+      <h2 class="text-lg font-medium">{inbox?.heldBack ? "Nothing to list yet" : "No older notifications"}</h2>
       <p class="mt-2 text-sm text-muted-foreground">Each notification is deleted after 30 days.</p>
       <Button
         href={resolve(`/(app)/notifications?${queryOf(ofFilter, false)}`)}
@@ -253,7 +253,7 @@
     <section class="max-w-md rounded-lg border p-5">
       <h2 class="text-lg font-medium">{inbox?.heldBack ? "Nothing to list yet" : "You’re all caught up"}</h2>
       <p class="mt-2 text-sm text-muted-foreground">
-        No unread notifications. You can still find read notifications in All.
+        {inbox?.heldBack ? "" : "No unread notifications."} You can still find read notifications in All.
       </p>
       <Button href={resolve(`/(app)/notifications?${queryOf({}, false)}`)} variant="outline" size="sm" class="mt-4"
         >Show all notifications</Button
@@ -270,7 +270,7 @@
     </section>
   {:else if filter !== "all"}
     <section class="max-w-md rounded-lg border p-5">
-      <h2 class="text-lg font-medium">Nothing here right now</h2>
+      <h2 class="text-lg font-medium">{inbox?.heldBack ? "Nothing to list yet" : "Nothing here right now"}</h2>
       <p class="mt-2 text-sm text-muted-foreground">
         {filter === "plugins"
           ? "Notices from plugins you installed show up here."
