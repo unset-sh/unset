@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { defineLogger, type LogFields } from "./index.ts";
+import { defineLogger, type LogFields, methodField } from "./index.ts";
 
 /** An app's catalogued error, as the logger sees one. */
 class AppError extends Error {
@@ -377,4 +377,11 @@ describe("logger", () => {
     });
     expect(() => log.info("config.unknown_keys")).not.toThrow();
   });
+});
+
+test("a_request_method_is_logged_when_it_is_a_standard_one_as_written_and_left_out_otherwise", () => {
+  for (const method of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+    expect(methodField(method)).toEqual({ method } as LogFields);
+  for (const method of ["get", "TRACE", "CONNECT", "ada.example.com", "", undefined])
+    expect(methodField(method)).toEqual({});
 });

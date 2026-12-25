@@ -1,5 +1,5 @@
 // This app's log events, on the shared structured logger (@unset-sh/server-kit).
-import { defineLogger, type LogFields as Fields } from "@unset-sh/server-kit";
+import { defineLogger } from "@unset-sh/server-kit";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
 
 /** This app's events; the shared logger adds its own and logs anything else as `log.unknown_event`. */
@@ -39,23 +39,6 @@ export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>
   error instanceof AppError ? error.code : "internal.error",
 );
 export type Logger = ReturnType<typeof createLogger>;
-type LogFields = Fields<ErrorCode>;
 
 /** The status in the log line of a request whose caller left before its answer; no one receives it. */
 export const CALLER_GONE = 499;
-
-const METHODS: readonly NonNullable<LogFields["method"]>[] = [
-  "GET",
-  "HEAD",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-  "OPTIONS",
-];
-
-/** A request's method as the log field, left out when it is none the field allows. */
-export const methodField = (method = ""): Pick<LogFields, "method"> => {
-  const known = METHODS.find((m) => m === method);
-  return known === undefined ? {} : { method: known };
-};
