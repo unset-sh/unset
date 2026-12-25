@@ -4,7 +4,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Client } from "@atproto/lex-client";
 import { lexicons } from "@atproto/lex-space";
-import { sh } from "@unset-sh/lexicons";
+import { isTidString, sh } from "@unset-sh/lexicons";
 import { changeTime, withinTime } from "../../../shared/change-time.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import { asSent, type Json, LISTED, RECORD } from "../as-sent.ts";
@@ -30,9 +30,6 @@ type SpaceAddress = lexicons.com.atproto.space.getRecord.$Params["space"];
 /** Whether `rkey` and `cid` name one version of a record, as the lexicon of `listRecords` has it. */
 export const isRecordVersion = (collection: string, { rkey, cid }: Json): boolean =>
   spaces.listRecords.record.safeParse({ collection, rkey, cid }).success;
-
-/** A record's revision (atproto.com/specs/tid). */
-const TID = /^[2-7a-j][2-7a-z]{12}$/;
 
 /**
  * One record of the account's repo in `space`, as the JSON the PDS sent; a refusal throws. So does an answer without the
@@ -119,7 +116,7 @@ export async function latestRev(client: Client, space: string): Promise<string |
   try {
     const { body } = await client.xrpc(spaces.getLatestCommit, { ...UNCHECKED, params });
     const rev: unknown = (body as { readonly commit?: { readonly rev?: unknown } }).commit?.rev;
-    if (typeof rev !== "string" || !TID.test(rev)) throw new Error("getLatestCommit answered no revision");
+    if (!isTidString(rev)) throw new Error("getLatestCommit answered no revision");
     return rev;
   } catch (error) {
     if (isNotFound(error)) return undefined;

@@ -1,6 +1,7 @@
 // A member's bookmarks as Lexicon Community's bookmark records (https://tangled.org/lexicon.community/lexicons), kept in
 // their private space: other apps write this record to the public repository, unset never does. Every write to a member's
 // bookmarks runs under one lock, so no other write of unset's comes between what it read and what it does.
+import { isTidString } from "@unset-sh/lexicons";
 import { community } from "@unset-sh/lexicons/community";
 import type { Did } from "../../shared/identity/index.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
@@ -57,9 +58,6 @@ export type BookmarkPorts = {
 export type SaveFailure = StoreFailure | "bookmarks_full" | "invalid";
 export type PluginSaveFailure = StoreFailure | "bookmarks_full" | "rate_limited" | "unavailable" | "denied";
 
-/** A TID (https://atproto.com/specs/tid), the only key the lexicon allows. */
-export const TID = /^[2-7a-j][2-7a-z]{12}$/;
-
 type Held = {
   readonly key: string;
   readonly subject: string;
@@ -112,7 +110,7 @@ export function createBookmarks({ own, now, newKey, pluginLimit, serialize }: Bo
    * for this save: sent again with it, a save whose answer was lost is the same record, even when the first lands late.
    */
   async function save(me: Did, target: Target, key?: string): Promise<Result<SavedBookmark, SaveFailure>> {
-    if (key !== undefined && !TID.test(key)) return { ok: false, failure: "invalid" };
+    if (key !== undefined && !isTidString(key)) return { ok: false, failure: "invalid" };
     return serialize(me, async () => {
       const held = await own.list(me, COMMUNITY_BOOKMARK);
       if (!held.ok) return held;

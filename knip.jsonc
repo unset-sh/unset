@@ -128,11 +128,7 @@
       // svelte-check --tsgo loads the TypeScript 7 checker from this package by name.
       "ignoreDependencies": ["@typescript/native"],
     },
-    "packages/lexicons": {
-      "entry": ["src/**/*.test.ts"],
-      // The generated code in git-ignored src/gen imports it.
-      "ignoreDependencies": ["@atproto/lex-schema"],
-    },
+    "packages/lexicons": { "entry": ["src/**/*.test.ts"] },
     "packages/picture-metadata": { "entry": ["src/**/*.test.ts"] },
     "packages/plugin-contract": {
       "entry": ["*.test.ts"],
