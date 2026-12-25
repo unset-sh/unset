@@ -3288,7 +3288,7 @@ describe("reading the inbox from other people's hosts", () => {
     expect(read).toEqual({ ok: true, value: [B] });
   });
 
-  test("a writer's host that fails costs that writer's reads, not the inbox, which says that it is incomplete", async () => {
+  test("a writer's host that fails costs that writer's reads, not the inbox", async () => {
     const w = world();
     await w.graph.ask(A, B, "friend");
     const graph = createGraph({
@@ -3299,7 +3299,7 @@ describe("reading the inbox from other people's hosts", () => {
         list: () => Promise.reject(new Error("tarpit")),
       },
     });
-    expect(await graph.inbox(B)).toEqual({ ok: true, value: { requests: [], notices: [], incomplete: true } });
+    expect(await graph.inbox(B)).toEqual({ ok: true, value: { requests: [], notices: [] } });
   });
 
   test("a page load gives up on a host that never answers, which reconcile waits for", async () => {
@@ -3313,7 +3313,7 @@ describe("reading the inbox from other people's hosts", () => {
       expect(answered).toBe("waiting");
       jest.advanceTimersByTime(5_000);
       for (let turn = 0; turn < 50; turn++) await Promise.resolve();
-      expect(answered).toEqual({ ok: true, value: { requests: [], notices: [], incomplete: true } });
+      expect(answered).toEqual({ ok: true, value: { requests: [], notices: [] } });
       let visited: unknown = "waiting";
       const visit = graph.reconcile(B).then((result) => (visited = result));
       jest.advanceTimersByTime(20_000);

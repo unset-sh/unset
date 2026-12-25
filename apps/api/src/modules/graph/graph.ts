@@ -313,13 +313,12 @@ export function createGraph(ports: GraphPorts) {
     removeFollower: removing("remove_follower"),
     /**
      * One part of the inbox, from the start or after `cursor`; the `cursor` it answers asks for the next part. The
-     * remote reads run outside the lock, so a slow host cannot hold up the member's block or answer. `incomplete`: what
-     * somebody in this part left could not be read or taken in, so a request may be missing.
+     * remote reads run outside the lock, so a slow host cannot hold up the member's block or answer.
      */
     async inbox(
       me: Did,
       cursor?: string,
-    ): Promise<Outcome<{ requests: Request[]; notices: Notice[]; cursor?: string; incomplete?: true }>> {
+    ): Promise<Outcome<{ requests: Request[]; notices: Notice[]; cursor?: string }>> {
       try {
         const space = await locked(graph.ensureInbox)(me);
         if (!space.ok) return space;
@@ -327,12 +326,8 @@ export function createGraph(ports: GraphPorts) {
         if (!fetched.ok) return fetched;
         const settled = await locked(publishing(graph.settleInbox))(me, fetched.value);
         if (!settled.ok) return settled;
-        const { requests, notices, later, unread, cursor: next } = settled.value;
-        const rest = {
-          ...(next === undefined ? {} : { cursor: next }),
-          ...(later || unread ? { incomplete: true as const } : {}),
-        };
-        return { ok: true, value: { requests, notices, ...rest } };
+        const { requests, notices, cursor: next } = settled.value;
+        return { ok: true, value: { requests, notices, ...(next === undefined ? {} : { cursor: next }) } };
       } catch {
         return fail("failed");
       }

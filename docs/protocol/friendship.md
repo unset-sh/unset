@@ -208,7 +208,7 @@ Relationship reads already synchronize a peer; inbox reads synchronize its write
 
 Anyone can write to an inbox, from as many accounts as they like, so no number of writers may shut it. Each writer has their own share of a read: 200 notices and 256 KiB. A read names writers eight at a time, in the order of their last write, and stops after 8 seconds or 1,000 writers. A blocked or removed writer costs only their name. Of one writer, a read applies the five newest notices of each kind: older ones are history.
 
-- **Opening Notifications** shows what one read found. When writers are left, `GET /me/inbox` answers a `cursor` and the page links to the next part. A host that takes over 5 seconds is passed over, and the answer then says `incomplete`: the page calls no request answered or withdrawn by it.
+- **Opening Notifications** shows what one read found. When writers are left, `GET /me/inbox` answers a `cursor` and the page links to the next part. A host that takes over 5 seconds is passed over.
 - **The graph job** goes on where its last run stopped, 30 seconds later, until every writer is read. It keeps the place in `app.graph_due`, so a restart goes on from there too. The place names no writer; a follower whose server did not answer is in it under a digest.
 - **A writer who cannot be read**, who left more than their share, or whose notices cannot be applied, is never taken for one who left nothing. The job reads the inbox again within the hour, and nobody else's requests wait for it.
 

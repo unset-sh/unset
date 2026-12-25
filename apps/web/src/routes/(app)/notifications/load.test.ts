@@ -76,13 +76,6 @@ test("the requests' own paging and that of the notifications leave each other al
   expect(notifications).toHaveBeenCalledWith("t", expect.anything(), 50, { after: CURSOR });
 });
 
-test("the page is told when somebody's request could not be read", async () => {
-  list({ entries: [ENTRY], count: 1 });
-  expect(await loaded()).toMatchObject({ requests: [], requestsIncomplete: false });
-  inbox.mockResolvedValue({ ok: true, inbox: { requests: [], incomplete: true } });
-  expect(await loaded()).toMatchObject({ requests: [], requestsIncomplete: true });
-});
-
 const post = (name: "seen" | "dismissAll", query = "") => {
   const body = new URLSearchParams({ upTo: ENTRY.id });
   const request = new Request(`https://unset.test/notifications?/${name}${query}`, { method: "POST", body });

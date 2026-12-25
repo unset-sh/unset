@@ -379,8 +379,6 @@ describe("records others wrote in a space", () => {
       value: {
         requests: [{ did: FRIEND, kind: "friend", createdAt: "2026-12-05T12:00:00.000Z", request: "id:r1" }],
         notices: [],
-        // The stranger may have asked too.
-        incomplete: true,
       },
     });
     expect(asked.filter((repo) => repo === STRANGER)).toHaveLength(1);
