@@ -9,6 +9,18 @@ describe("chunksOf", () => {
     expect(chunksOf(["abcdefghijkl"], 5)).toEqual(["abcde", "fghij", "kl"]);
     expect(chunksOf(["  ", ""], 5)).toEqual([]);
   });
+
+  test("never cuts an emoji in half, and loses nothing of the text", () => {
+    for (const text of ["abc😀def", "😀😀😀😀", "a😀😀b😀"])
+      for (const size of [2, 3, 4, 5]) {
+        const pieces = chunksOf([text], size);
+        expect(pieces.join("")).toBe(text);
+        for (const piece of pieces) {
+          expect(piece.isWellFormed()).toBe(true);
+          expect(piece.length).toBeLessThanOrEqual(size);
+        }
+      }
+  });
 });
 
 describe("createTextClassifier", () => {
@@ -47,6 +59,13 @@ describe("createTextClassifier", () => {
       () => Response.json({ error: "x" }),
       () => Response.json([[{ label: "OK" }]]),
       () => Response.json([]),
+      () => Response.json([[]]),
+      () => Response.json([null]),
+      () => Response.json([[null]]),
+      () => Response.json([[{ label: "", score: 0.5 }]]),
+      () => Response.json([[{ label: "OK", score: "0.5" }]]),
+      () => Response.json([[{ label: "OK", score: 1.5 }]]),
+      () => Response.json([[{ label: "OK", score: -0.1 }]]),
       () => new Response("busy", { status: 503 }),
       () => {
         throw new Error("refused");
@@ -61,5 +80,38 @@ describe("createTextClassifier", () => {
     const { fetch, asked } = answering(() => Response.json([]));
     expect(await createTextClassifier({ origin: ORIGIN, fetch })([" "])).toEqual([]);
     expect(asked).toEqual([]);
+  });
+
+  test("one batch without a whole answer leaves the text unanswered, whatever the others said", async () => {
+    const row = [{ label: "HR", score: 0.9 }];
+    for (const broken of [[row, []], [row], [row, [{ label: "HR" }]]]) {
+      const replies = [[row, row], broken];
+      const { fetch, asked } = answering(() => Response.json(replies[asked.length - 1]));
+      const classify = createTextClassifier({ origin: ORIGIN, fetch, chunkChars: 4, batch: 2 });
+      expect(await classify(["aaaa bbbb cccc dddd"])).toBe("unavailable");
+    }
+  });
+
+  test("all batches share one deadline", async () => {
+    let asked = 0;
+    const slow = async (_: string | URL | Request, init?: RequestInit) => {
+      asked += 1;
+      await Promise.race([
+        Bun.sleep(60),
+        new Promise((_resolve, reject) =>
+          init?.signal?.addEventListener("abort", () => reject(new Error("late")), { once: true }),
+        ),
+      ]);
+      return Response.json([[{ label: "OK", score: 0.9 }]]);
+    };
+    const classify = createTextClassifier({ origin: ORIGIN, fetch: slow, chunkChars: 4, batch: 1, withinMs: 150 });
+    expect(await classify([Array.from({ length: 20 }, () => "aaaa").join(" ")])).toBe("unavailable");
+    expect(asked).toBeLessThan(5);
+  });
+
+  test("refuses sizes that would send nothing or never end", () => {
+    const { fetch } = answering(() => Response.json([]));
+    for (const sizes of [{ chunkChars: 0 }, { chunkChars: 1 }, { chunkChars: 2.5 }, { batch: 0 }, { batch: -1 }])
+      expect(() => createTextClassifier({ origin: ORIGIN, fetch, ...sizes })).toThrow(RangeError);
   });
 });

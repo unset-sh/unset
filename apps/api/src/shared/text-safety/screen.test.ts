@@ -167,6 +167,16 @@ describe("saved", () => {
     expect(lines.some((line) => line.includes("text_check.unavailable"))).toBe(true);
   });
 
+  test("a listed term is sent to review also when the classifier does not answer", async () => {
+    const silent: TextClassifier[] = [() => Promise.resolve("unavailable"), () => Promise.reject(new Error("down"))];
+    for (const classify of silent) {
+      const { screens, reports, lines } = setup(classify);
+      await screens({ author: AUTHOR, repo: AUTHOR }).saved(card("An Unset Test Abuse Term."), "bafyreicid");
+      expect(reports.map(({ reasonType }) => reasonType)).toEqual([REASON_TYPES.childSafetyCsam]);
+      expect(lines.some((line) => line.includes("text_check.unavailable"))).toBe(true);
+    }
+  });
+
   test("a report that is not filed is logged without who or what", async () => {
     const { screens, lines } = setup(() => Promise.resolve([{ label: "H", score: 0.9 }]), "unavailable");
     await screens({ author: AUTHOR, repo: AUTHOR }).saved(card("words"), "bafyreicid");
