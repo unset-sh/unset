@@ -113,14 +113,17 @@ async function servers(answers: Record<string, () => Promise<Response>> = {}) {
     log,
   });
   const revoke = createGrantRevocation(client);
-  /** The pass, `minutes` from now. A server gets a fifth of a second here, not ten. */
+  /**
+   * The pass, `minutes` from now and a second more: this clock is cut to the millisecond, so what Postgres stamped just
+   * before could still lie ahead of it. A server gets a fifth of a second here, not ten.
+   */
   const pass = (minutes = 0, ends = endsUnder(), standing?: Standing) =>
     createGrantEndPass({
       log,
       ends,
       standing,
       revoke: (grant, signal) => revoke(grant, AbortSignal.any([signal, AbortSignal.timeout(200)])),
-      now: () => new Date(Date.now() + minutes * MINUTE),
+      now: () => new Date(Date.now() + 1_000 + minutes * MINUTE),
     })(AbortSignal.timeout(30_000));
   return { asked, pass, revoke };
 }
