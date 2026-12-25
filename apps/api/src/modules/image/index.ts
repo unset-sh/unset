@@ -105,9 +105,9 @@ export function plugin({
         case "yes":
           return "member";
         case "once_active":
-          return "unrecorded";
         case "owner_only":
-          return (await sessions.current(headers))?.did === did ? "member" : "refused";
+          if ((await sessions.current(headers))?.did === did) return "member";
+          return may === "once_active" ? "unrecorded" : "refused";
         case "never":
           return "refused";
         case "unknown":

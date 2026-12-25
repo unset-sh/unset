@@ -606,6 +606,7 @@ describe("a library image", () => {
       const app = internalApi(
         testDeps({
           pictureServers: { mayAsk: async () => "once_active" },
+          sessions: { current: async () => null },
           narrowings: {
             ...deps.narrowings,
             of: async () => [{ card: pictureRow(DELETED), version: "1", state: "settled" } as never],

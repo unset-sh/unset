@@ -1170,6 +1170,14 @@ describe("a member's pictures, by what is known of the account here", () => {
         expect(await pictures(ELSEWHERE, viewer)).toEqual({ statuses: [503, 503], asked: [] });
     });
 
+    test("keeps their own to see, whatever their server says", async () => {
+      tokens.set(ELSEWHERE, await members.signIn(ELSEWHERE));
+      for (const says of ["inactive", "no answer"] as const) {
+        hosted.set(ELSEWHERE, says);
+        expect(await pictures(ELSEWHERE, ELSEWHERE)).toEqual({ statuses: [200, 200], asked: ["repo", "avatar"] });
+      }
+    });
+
     test("has them once it says that it does, asked once for each", async () => {
       statusAsked.length = 0;
       expect(await pictures(ELSEWHERE, null)).toEqual({ statuses: [200, 200], asked: ["repo", "avatar"] });
