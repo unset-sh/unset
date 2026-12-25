@@ -8,7 +8,10 @@ import { localQueue, MAX_DATA_BYTES, type PluginId, SETTINGS_KEY, type ValueStor
 export type SpaceContents<Fence> = {
   /** What a write names, so that of all writes built on one read a single one lands. */
   readonly fence: Fence;
-  /** Each record's value by its key, as the data server sent it. */
+  /**
+   * Each record's value by its key, as the data server sent it. Undefined for a record without the value it has to hold,
+   * as another app can write one: its key is there all the same.
+   */
   readonly values: ReadonlyMap<string, unknown>;
 };
 export type SpaceChange =
@@ -30,7 +33,10 @@ export type PluginSpaces<Fence = unknown> = {
     key: string,
     most: number,
   ) => Promise<{ readonly fence: Fence | null; readonly keys: ReadonlySet<string> } | null>;
-  /** As `read`, of the value under `rkey` alone; undefined when there is none. No other value is asked for. */
+  /**
+   * As `read`, of the value under `rkey` alone; undefined when there is no such record. Throws for one without its value.
+   * No other value is asked for.
+   */
   readonly readOne: (
     member: Did,
     key: string,
@@ -139,6 +145,8 @@ export type ListedValues = {
 export type KeptValues = ListedValues & {
   /** Each value by its record key, as the data server holds it. */
   readonly values: Readonly<Record<string, unknown>>;
+  /** Something is there that is not among them: a record without its value. */
+  readonly whole?: false;
 };
 
 export type SpaceValuePorts<Fence> = {
@@ -170,6 +178,9 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
       return inTurn(`${member}/${space}`, async () => {
         for (let attempt = 0; attempt < 2; attempt += 1) {
           const { fence, values } = await spaces.open(member, space);
+          // Not written over: it is another app's, and goes only when the member deletes what is stored here.
+          if (values.has(rkey) && values.get(rkey) === undefined)
+            throw new Error("plugin space: a record without its value");
           const after = Object.fromEntries([...values, [rkey, value]]);
           if (new TextEncoder().encode(JSON.stringify(after)).length > MAX_DATA_BYTES) return "too_large";
           if (!(await countWrite(member, key === SETTINGS_KEY ? "member" : "plugins"))) return "rate_limited";
@@ -243,9 +254,12 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
         member,
         async (key) => {
           const read = await spaces.read(member, key);
-          const values = Object.fromEntries(read?.values ?? []);
+          const named = [...(read?.values ?? [])];
+          const there = named.filter(([, value]) => value !== undefined);
+          const values = Object.fromEntries(there);
           bytes += Buffer.byteLength(JSON.stringify(values));
-          return { values, fence: read?.fence, empty: read === null || read.values.size === 0 };
+          const whole = there.length === named.length;
+          return { values, ...(whole ? {} : { whole }), fence: read?.fence, empty: named.length === 0 };
         },
         () => bytes > MAX_KEPT_BYTES,
       );

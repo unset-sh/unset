@@ -24,9 +24,23 @@ const CID = "bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy";
 type Ending = (cursor: string | null) => string | undefined;
 
 /** A data server with `named` and `unnamed` stored for one plugin: its list names only the first. */
-function pluginData({ named, unnamed = [], ending }: { named: string[]; unnamed?: string[]; ending: Ending }) {
-  const records = new Map<string, unknown>([[`${FENCE}/first`, { $type: FENCE }]]);
+function pluginData({
+  named,
+  unnamed = [],
+  ending,
+  unfenced = false,
+  others = {},
+}: {
+  named: string[];
+  unnamed?: string[];
+  ending: Ending;
+  unfenced?: boolean;
+  /** Records another app wrote, whole; undefined for one that the data server names without its record. */
+  others?: Record<string, unknown>;
+}) {
+  const records = new Map<string, unknown>(unfenced ? [] : [[`${FENCE}/first`, { $type: FENCE }]]);
   for (const key of [...named, ...unnamed]) records.set(`${VALUE}/${key}`, { $type: VALUE, value: { key } });
+  for (const [key, record] of Object.entries(others)) records.set(`${VALUE}/${key}`, record);
   const fetchHandler = (path: string, init: RequestInit): Promise<Response> => {
     const { pathname, searchParams } = new URL(path, "https://pds.example");
     switch (pathname.slice("/xrpc/com.atproto.space.".length)) {
@@ -41,6 +55,13 @@ function pluginData({ named, unnamed = [], ending }: { named: string[]; unnamed?
         });
         const next = collection === VALUE ? ending(cursor) : undefined;
         return Promise.resolve(Response.json({ records: cursor === null ? listed : [], cursor: next }));
+      }
+      case "getSpace":
+        return Promise.resolve(Response.json({ space: SPACE, policy: { $type: "com.atproto.personalspace.policy" } }));
+      case "getRecord": {
+        const at = `${searchParams.get("collection")}/${searchParams.get("rkey")}`;
+        if (!records.has(at)) return Promise.resolve(Response.json({ error: "RecordNotFound" }, { status: 400 }));
+        return Promise.resolve(Response.json({ cid: CID, value: records.get(at) }));
       }
       case "applyWrites": {
         const { writes } = JSON.parse(init.body as string) as {
@@ -74,6 +95,7 @@ function pluginData({ named, unnamed = [], ending }: { named: string[]; unnamed?
     deletions,
     values,
     left: () => [...records.keys()].filter((at) => at.startsWith(VALUE)).map((at) => at.slice(VALUE.length + 1)),
+    record: (rkey: string) => records.get(`${VALUE}/${rkey}`),
     exported: () => pluginSpacesOf(values.kept, DID),
   };
 }
@@ -87,6 +109,57 @@ describe("a plugin's stored values", () => {
     expect(await held.values.delete(asUser(DID), KEY)).toBe("deleted");
     expect([held.left(), held.marked.size]).toEqual([[], 0]);
     expect(await held.exported()).toEqual([]);
+  });
+
+  describe.each<[string, unknown]>([
+    ["has no value in it", { $type: VALUE }],
+    ["is no object", "text"],
+    ["the data server names without its content", undefined],
+  ])("beside a record of another app that %s", (_what, odd) => {
+    const space = `sh.unset.space.plugin/${KEY}`;
+    const some = { space, available: false } as const;
+    const beside = (named: string[], more = {}) =>
+      pluginData({ named, others: { "k.odd": odd }, ending: () => undefined, ...more });
+
+    test("are exported, and some of that plugin's are said to be missing", async () => {
+      const records = [{ collection: VALUE, rkey: "k.a", value: { key: "k.a" } }];
+      expect(await beside(["k.a"]).exported()).toEqual([{ space, available: true, records }, some]);
+      expect(await beside([]).exported()).toEqual([some]);
+      expect(await beside([], { unfenced: true }).exported()).toEqual([some]);
+    });
+
+    test("are read and written, and that one is neither said to be empty nor written over", async () => {
+      const held = beside(["k.a"]);
+      const { store } = held.values;
+      const always = () => Promise.resolve(true);
+      expect(await store.read(DID, NOTES, "a")).toEqual({ key: "k.a" });
+      expect(await store.write(DID, NOTES, "a", { n: 2 }, always)).toBe("ok");
+      await expect(store.read(DID, NOTES, "odd")).rejects.toThrow("plugin space");
+      await expect(store.write(DID, NOTES, "odd", { n: 2 }, always)).rejects.toThrow("plugin space");
+      expect(held.record("k.odd")).toEqual(odd);
+    });
+
+    test("are listed and deleted with it", async () => {
+      const held = beside(["k.a"]);
+      expect(await held.values.listed(DID)).toMatchObject({ listed: [{ key: KEY, deleting: false }] });
+      expect(await held.values.delete(asUser(DID), KEY)).toBe("deleted");
+      expect([held.left(), await held.exported()]).toEqual([[], []]);
+    });
+  });
+
+  test("one that is null is a value, and is exported as that", async () => {
+    const held = pluginData({
+      named: [],
+      others: { "k.null": { $type: VALUE, value: null } },
+      ending: () => undefined,
+    });
+    expect(await held.exported()).toEqual([
+      {
+        space: `sh.unset.space.plugin/${KEY}`,
+        available: true,
+        records: [{ collection: VALUE, rkey: "k.null", value: null }],
+      },
+    ]);
   });
 
   describe.each<[string, Ending]>([

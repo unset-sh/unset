@@ -15,7 +15,7 @@ import { PLUGIN_SPACE } from "../libs/atproto/oauth/scopes.ts";
 import { memberClient } from "../libs/atproto/pds/repo-client.ts";
 import { createPluginSpaces } from "../libs/atproto/pds/plugin-spaces.ts";
 import { applyWrites, context, spaceRecords } from "../libs/atproto/pds/space-client.ts";
-import { createMemberRecordsCleanup, ERASED_SPACES } from "../libs/atproto/pds/space-repo.ts";
+import { createMemberRecordsCleanup, ERASED_SPACES, spaceWrite } from "../libs/atproto/pds/space-repo.ts";
 
 const NOTES = { author: "did:web:example.com", name: "notes" };
 const FEED = { author: "did:web:example.com", name: "feed" };
@@ -146,6 +146,32 @@ test("the list of values ends with a page without a cursor, with the values and 
     expect(await pages(3, excludeValues)).toEqual([3, 0]);
     expect(await pages(1, excludeValues)).toEqual([1, 1, 1, 0]);
   }
+}, 60_000);
+
+test("a record another app wrote without its value is told in the export, kept from a write, and deleted by its key", async () => {
+  const { did } = await newAccount();
+  const values = valuesOf();
+  expect(await values.store.write(did, NOTES, "k", { n: 1 }, always)).toBe("ok");
+  const space = `at:space/${did}/${PLUGIN_SPACE}/${keyOf(NOTES)}`;
+  const collection = sh.unset.plugin.value.$type;
+  const odd = { op: "create", collection, rkey: "k.odd", record: { $type: collection } } as const;
+  const wrote = await pdsCall(context(), did, (_agent, client) => applyWrites(client, space, [spaceWrite(odd)]), {
+    idempotent: false,
+  });
+  expect(wrote.kind).toBe("ok");
+  expect(await pluginSpacesOf(values.kept, did)).toEqual([
+    {
+      space: `${PLUGIN_SPACE}/${keyOf(NOTES)}`,
+      available: true,
+      records: [{ collection, rkey: "k.k", value: { n: 1 } }],
+    },
+    { space: `${PLUGIN_SPACE}/${keyOf(NOTES)}`, available: false },
+  ]);
+  await expect(values.store.read(did, NOTES, "odd")).rejects.toThrow("without its value");
+  await expect(values.store.write(did, NOTES, "odd", { n: 2 }, always)).rejects.toThrow("without its value");
+  expect(await values.store.write(did, NOTES, "k", { n: 2 }, always)).toBe("ok");
+  expect(await values.delete(asUser(did), keyOf(NOTES))).toBe("deleted");
+  expect(await recordsOf(did, keyOf(NOTES), collection)).toMatchObject({ kind: "ok", value: [] });
 }, 60_000);
 
 test("a write under way when the plugin's values are deleted is refused, and the fence stays", async () => {
