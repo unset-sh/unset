@@ -10,6 +10,7 @@
   import { asOpened } from "#lib/shell/opened-for.ts";
   import { hasName, profileName } from "#lib/profile/path.ts";
   import OfficialBadge from "#lib/profile/official-badge.svelte";
+  import PageActionItem from "#lib/shell/page-action-item.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import Command from "@unset-sh/ui/components/ui/command/command.svelte";
@@ -203,9 +204,7 @@
       <Icon name={command.icon} />{command.label}
     </CommandLinkItem>
   {:else if "run" in command}
-    <CommandItem value={command.label} keywords={command.keywords ?? []} onSelect={() => runOnPage(command)}>
-      <Icon name={command.icon} />{command.label}
-    </CommandItem>
+    <PageActionItem {command} onSelect={() => runOnPage(command)} />
   {:else}
     <CommandItem value={command.label} keywords={command.keywords ?? []} onSelect={() => run(command)}>
       <Icon name={command.icon} />{command.label}

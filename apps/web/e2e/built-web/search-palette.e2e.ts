@@ -1,5 +1,5 @@
-// The search palette's people, in the dialog and in the top bar: what it lists is the answer for the words typed now,
-// whatever it listed before, and the keyboard moves over those rows alone.
+// The search palette, in the dialog and in the top bar: it lists the people found for the words typed now and the
+// actions of the page open now, whatever it listed before, and the keyboard moves over those rows alone.
 import { type Browser, chromium, expect, type Page, test } from "@playwright/test";
 import { ORIGIN } from "../../src/test/built-web.ts";
 import { ADA, signIn, startMembers } from "./members.ts";
@@ -24,7 +24,7 @@ test.afterAll(async () => {
 });
 
 /** A signed-in tab with the palette open in one of its two forms. */
-async function opened(form: string) {
+async function opened(form: string, path = "/settings/appearance") {
   const tab: Page = await browser.newPage();
   await tab.route("**/search/people?*", (route) => {
     const names = FOUND[new URL(route.request().url()).searchParams.get("q") ?? ""];
@@ -33,7 +33,7 @@ async function opened(form: string) {
       : route.fulfill({ json: { results: names.map(person) } });
   });
   await signIn(tab, ADA);
-  await tab.goto(`${ORIGIN}/settings/appearance`);
+  await tab.goto(`${ORIGIN}${path}`);
   const bar = tab.getByRole("search");
   if (form === "dialog") {
     // The keys work once the page's script runs, which the hint in the bar shows.
@@ -78,6 +78,56 @@ for (const form of ["dialog", "bar"]) {
     // Actions alone: neither people nor the web, whose words are gone.
     await field.fill(">theme");
     await expect(palette.getByRole("option")).toHaveText([/theme\s*$/, /theme\s*$/, /theme\s*$/]);
+    await tab.close();
+  });
+
+  test(`a page's own action leaves the ${form} with its page`, async () => {
+    const { tab, palette, field } = await opened(form, "/home");
+    const add = palette.getByRole("option", { name: "Add a card" });
+    // The client's own way there and back, so the palette and its words stay.
+    await tab.evaluate((href) => {
+      const link = Object.assign(document.createElement("a"), { href });
+      document.body.append(link);
+      link.click();
+      link.remove();
+    }, `/me/@${ADA.handle}`);
+    await expect(tab).toHaveURL(/\/me\/@/);
+    await field.fill("add");
+    await expect(add).toHaveCount(1);
+    await field.fill("dark");
+    await expect(add).toHaveCount(0);
+    await field.fill("add");
+    await expect(add).toHaveCount(1);
+    await tab.goBack();
+    await expect(tab).toHaveURL(`${ORIGIN}/home`);
+    await expect(tab).toHaveTitle(/^Dashboard/);
+    if (form === "bar") await field.focus();
+    await expect(field).toHaveValue("add");
+    await expect(palette.getByRole("option", { name: "Dark theme" })).toBeVisible();
+    await expect(add).toHaveCount(0);
+    await expect(palette.locator("[data-selected]")).toHaveCount(1);
+    await tab.close();
+  });
+
+  test(`moving down the actions in the ${form} never scrolls back to their heading`, async () => {
+    const { tab, palette, field } = await opened(form, `/me/@${ADA.handle}`);
+    await field.fill(">");
+    await expect(palette.getByRole("option", { name: "Add a card" })).toBeVisible();
+    await expect(palette.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+    await tab.evaluate(() => {
+      const scrolled: string[] = [];
+      Object.assign(window, { scrolled });
+      Element.prototype.scrollIntoView = function (this: Element) {
+        scrolled.push(this.getAttribute("role") ?? "");
+      };
+    });
+    const count = await palette.getByRole("option").count();
+    for (let at = 1; at < count; at += 1) {
+      await field.press("ArrowDown");
+      await expect(palette.getByRole("option").nth(at)).toHaveAttribute("aria-selected", "true");
+    }
+    const scrolled = await tab.evaluate(() => (window as unknown as { scrolled: string[] }).scrolled);
+    expect(new Set(scrolled)).toEqual(new Set(["option"]));
     await tab.close();
   });
 }
