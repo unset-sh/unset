@@ -326,9 +326,11 @@ describe("hiding a sender", () => {
     if (hidden === undefined || shown === undefined) throw new Error("not stored");
     await store.markSeen(me, hidden.id);
     expect(await list()).toMatchObject({ count: 1 });
-    expect(await store.dismiss(me, [hidden.id])).toEqual([]);
-    expect(await store.dismissUpTo(me, hidden.id)).toEqual([]);
-    expect(await store.dismissUpTo(me, shown.id)).toHaveLength(1);
+    await store.dismiss(me, [hidden.id]);
+    await store.dismissUpTo(me, hidden.id);
+    expect(await list()).toMatchObject({ count: 1 });
+    await store.dismissUpTo(me, shown.id);
+    expect(await list()).toMatchObject({ count: 0 });
     await save({ source: "people", show: true });
     expect(await list()).toMatchObject({ from: [ASKER] });
   });

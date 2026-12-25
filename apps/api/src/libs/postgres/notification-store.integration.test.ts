@@ -130,7 +130,7 @@ describe("notification store", () => {
     expect((await store.list(alice, 10, atC)).map((entry) => entry.id)).toEqual([b, a]);
     expect((await store.list(alice, 1, atB)).map((entry) => entry.id)).toEqual([a]);
     expect(await store.list(alice, 10, atA)).toEqual([]);
-    expect((await store.dismiss(alice, [b])).map((entry) => entry.id)).toEqual([b]);
+    await store.dismiss(alice, [b]);
     expect((await store.list(alice, 10, atB)).map((entry) => entry.id)).toEqual([a]);
     // Another member's position is only a moment: it lists the reader's own older entries.
     expect((await store.list(alice, 10, atBobs)).map((entry) => entry.id)).toEqual([c, a]);
@@ -159,28 +159,34 @@ describe("notification store", () => {
     if (entry === undefined) throw new Error("the notice was not listed to another session");
     expect((await store.list(later, 10)).map((e) => e.id)).toEqual([entry.id]);
     expect(await store.list(requester, 10)).toEqual([]);
-    expect(await store.dismiss(requester, [entry.id])).toEqual([]);
-    expect(await store.dismissUpTo(requester, entry.id)).toEqual([]);
+    await store.dismiss(requester, [entry.id]);
+    await store.dismissUpTo(requester, entry.id);
+    expect((await store.list(other, 10)).map((e) => e.id)).toEqual([entry.id]);
     // Dismiss all from the requester, up to an ordinary entry sent after, leaves the notice too.
     await store.insert(requester.userId, { reason: "new_follower", topic: "bob.test" }, at(20));
     const mine = (await store.list(requester, 1))[0]?.id;
     if (mine === undefined) throw new Error("not stored");
-    expect((await store.dismissUpTo(requester, mine)).map((e) => e.id)).toEqual([mine]);
+    await store.dismissUpTo(requester, mine);
+    expect(await store.list(requester, 10)).toEqual([]);
     expect((await store.list(other, 10)).map((e) => e.id)).toEqual([entry.id]);
     // After a day the requester sees it like any other session, and still cannot dismiss it.
     await admin(`UPDATE app.notification SET created_at = now() - interval '25 hours' WHERE id = '${entry.id}'`);
     expect((await store.list(requester, 10)).map((e) => [e.id, e.own])).toEqual([[entry.id, true]]);
-    expect(await store.dismiss(requester, [entry.id])).toEqual([]);
-    expect(await store.dismissUpTo(requester, entry.id)).toEqual([]);
+    await store.dismiss(requester, [entry.id]);
+    await store.dismissUpTo(requester, entry.id);
     expect((await store.list(requester, 10)).map((e) => e.id)).toEqual([entry.id]);
     // Another session dismisses it at once, for itself alone.
-    expect((await store.dismiss(other, [entry.id])).map((e) => e.id)).toEqual([entry.id]);
+    await store.dismiss(other, [entry.id]);
     expect(await store.list(other, 10)).toEqual([]);
     expect((await store.list(later, 10)).map((e) => [e.id, e.own])).toEqual([[entry.id, false]]);
   });
 
-  test("a security notice one session dismisses stays for the member's other sessions", async () => {
-    const store = listingEntries();
+  test("a security notice one session dismisses stays for the member's other sessions, in the list and on the badge", async () => {
+    const store = createNotificationStore(backend);
+    const shown = async (viewer: NotificationViewer) => {
+      const { entries, unseen } = await store.list(viewer, 10);
+      return { ids: entries.map((entry) => entry.id), unseen };
+    };
     const mine = member(at(0));
     const other = member(at(5), mine.userId);
     const asking = member(at(6), mine.userId);
@@ -189,16 +195,18 @@ describe("notification store", () => {
     for (const reason of ["account_deletion_requested", "chat_key_reset", "chat_history_deleted"] as const)
       await store.insert(userId, { reason, requesterSessionId: asking.sessionId }, at(10));
     await store.insert(userId, { reason: "new_follower", topic: "bob.test" }, at(11));
-    const all = await store.list(mine, 10);
-    expect(all).toHaveLength(5);
-    const [ordinary, ...security] = all.map((entry) => entry.id);
+    const { ids, unseen } = await shown(mine);
+    expect([ids.length, unseen]).toEqual([5, 5]);
+    const [ordinary, ...security] = ids;
     if (ordinary === undefined) throw new Error("not stored");
     // One by its id, the rest with everything up to the newest; the ordinary one goes for every session.
-    expect(await store.dismiss(other, security.slice(0, 1))).toHaveLength(1);
-    expect(await store.dismissUpTo(other, ordinary)).toHaveLength(4);
-    expect(await store.list(other, 10)).toEqual([]);
-    expect(await store.dismiss(other, security)).toEqual([]);
-    expect((await store.list(mine, 10)).map((entry) => entry.id)).toEqual(security);
+    await store.dismiss(other, security.slice(0, 1));
+    expect(await shown(other)).toEqual({ ids: [ordinary, ...security.slice(1)], unseen: 4 });
+    expect(await shown(mine)).toEqual({ ids, unseen: 5 });
+    await store.dismissUpTo(other, ordinary);
+    expect(await shown(other)).toEqual({ ids: [], unseen: 0 });
+    await store.dismiss(other, security);
+    expect(await shown(mine)).toEqual({ ids: security, unseen: 4 });
   });
 
   test("a sign-in alert is hidden from the browser that signed in and shown to older ones", async () => {
@@ -209,7 +217,7 @@ describe("notification store", () => {
     const [alert] = await store.list(old, 10);
     if (alert === undefined) throw new Error("the alert was not listed to the older browser");
     expect(await store.list(fresh, 10)).toEqual([]);
-    expect(await store.dismiss(fresh, [alert.id])).toEqual([]);
+    await store.dismiss(fresh, [alert.id]);
     await store.markSeen(fresh, alert.id);
     expect((await store.list(old, 10))[0]?.seen).toBe(false);
     await store.markSeen(old, alert.id);
@@ -299,8 +307,10 @@ describe("notification store", () => {
     const page = await store.list(mine, 1, entries[0]?.position);
     expect(page.entries.map(({ reason }) => reason)).toEqual(["new_follower"]);
     expect((await store.list(mine, 1, page.entries[0]?.position)).entries).toEqual([]);
-    expect((await store.dismissUpTo(mine, shown)).map(({ id }) => id)).toEqual([shown]);
-    const [late] = (await store.list(mine, 10)).entries;
+    await store.dismissUpTo(mine, shown);
+    const left = await store.list(mine, 10);
+    expect([left.entries.map(({ reason }) => reason), left.unseen]).toEqual([["sign_in"], 1]);
+    const [late] = left.entries;
     if (late === undefined) throw new Error("the late notice is gone");
     await store.markSeen(mine, late.id);
     expect((await store.list(mine, 10)).unseen).toBe(0);
@@ -366,8 +376,9 @@ describe("notification store", () => {
     const [mine, kept] = await sent(alice, [1, 2]);
     const [bobs] = await sent(bob, [3]);
     if (mine === undefined || kept === undefined || bobs === undefined) throw new Error("entries were not stored");
-    expect((await store.dismiss(alice, [mine, bobs])).map((entry) => entry.id)).toEqual([mine]);
-    expect(await store.dismiss(alice, [mine])).toEqual([]);
+    await store.dismiss(alice, [mine, bobs]);
+    await store.dismiss(alice, [mine]);
+    await store.dismiss(alice, []);
     expect((await store.list(alice, 10)).map((entry) => entry.id)).toEqual([kept]);
     expect((await store.list(bob, 10)).map((entry) => entry.id)).toEqual([bobs]);
   });
@@ -376,15 +387,16 @@ describe("notification store", () => {
     const store = listingEntries();
     const alice = member(at(0));
     const [first, second, third] = await sent(alice, [1, 2, 3]);
-    const [bobs] = await sent(member(at(0)), [9]);
+    const bob = member(at(0));
+    const [bobs] = await sent(bob, [9]);
     if (first === undefined || second === undefined || third === undefined || bobs === undefined) {
       throw new Error("entries were not stored");
     }
-    expect(await store.dismissUpTo(alice, bobs)).toEqual([]);
-    expect((await store.dismissUpTo(alice, second)).map((entry) => entry.id).toSorted()).toEqual(
-      [first, second].toSorted(),
-    );
+    await store.dismissUpTo(alice, bobs);
+    expect((await store.list(alice, 10)).map((entry) => entry.id)).toEqual([third, second, first]);
+    await store.dismissUpTo(alice, second);
     expect((await store.list(alice, 10)).map((entry) => entry.id)).toEqual([third]);
+    expect((await store.list(bob, 10)).map((entry) => entry.id)).toEqual([bobs]);
   });
 
   test("a plugin's notice keeps its text, and is limited per member and title over the last hours", async () => {

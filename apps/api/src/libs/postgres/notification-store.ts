@@ -72,11 +72,6 @@ const listedOf = (rows: readonly (Row & { at: string })[]): ListedEntry[] =>
     const entry = entryOf(row);
     return entry === null ? [] : [{ ...entry, position: { at: row.at, id: entry.id } }];
   });
-const rowsOf = (rows: readonly Row[]): Entry[] =>
-  rows.flatMap((row) => {
-    const entry = entryOf(row);
-    return entry === null ? [] : [entry];
-  });
 
 /**
  * What the member chose for the sender of `n`, an entry or one about to be: `s.name` is the sender's (null for
@@ -319,22 +314,18 @@ const entriesFor = (viewer: NotificationViewer) => sql`
 
 /**
  * Dismisses those of `chosen`, a select of `id`s among `entriesFor(viewer)`, that this browser did not ask for itself: a
- * notice about the account's security for this browser alone, any other for every one.
+ * notice about the account's security for this browser alone, any other for every one. The update runs though nothing reads
+ * it: https://www.postgresql.org/docs/18/queries-with.html#QUERIES-WITH-MODIFYING.
  */
 const dismissing = (viewer: NotificationViewer, chosen: ReturnType<typeof sql>) => sql`
   WITH chosen AS (${chosen}), kept AS (
     UPDATE app.notification n SET dismissed_by = array_append(n.dismissed_by, ${viewer.sessionId}::uuid)
       FROM chosen c
      WHERE n.id = c.id AND NOT c.own AND n.reason = ANY(${sql.param(SECURITY_REASONS)}::text[])
-    RETURNING n.*
-  ), gone AS (
-    DELETE FROM app.notification n
-     USING chosen c
-     WHERE n.id = c.id AND NOT c.own AND n.reason <> ALL(${sql.param(SECURITY_REASONS)}::text[])
-    RETURNING n.*
   )
-  SELECT id, reason, topic, about, text, plugin, plugin_place, created_at, false AS own, false AS seen
-    FROM (SELECT * FROM kept UNION ALL SELECT * FROM gone) AS dismissed`;
+  DELETE FROM app.notification n
+   USING chosen c
+   WHERE n.id = c.id AND NOT c.own AND n.reason <> ALL(${sql.param(SECURITY_REASONS)}::text[])`;
 
 /**
  * `at`, a moment by this process's clock (`now`), as Postgres's clock has it: the two may be seconds apart, and entries
@@ -407,19 +398,19 @@ export function createNotificationStore(pool: Pool, now: () => number = Date.now
       return row?.waiting === true;
     },
 
-    async dismiss(viewer, ids): Promise<Entry[]> {
-      if (ids.length === 0) return [];
+    async dismiss(viewer, ids): Promise<void> {
+      if (ids.length === 0) return;
       const chosen = sql`
         SELECT v.id, v.own FROM (${entriesFor(viewer)}) v WHERE v.listed AND v.id = ANY(${sql.param(ids)}::uuid[])`;
-      return rowsOf(await db.execute<Row>(dismissing(viewer, chosen)));
+      await db.execute(dismissing(viewer, chosen));
     },
 
-    async dismissUpTo(viewer: NotificationViewer, upTo: NotificationId): Promise<Entry[]> {
+    async dismissUpTo(viewer: NotificationViewer, upTo: NotificationId): Promise<void> {
       const chosen = sql`
         WITH visible AS (SELECT v.id, v.own, v.shown_at FROM (${entriesFor(viewer)}) v WHERE v.listed)
         SELECT v.id, v.own FROM visible v
          WHERE v.shown_at <= (SELECT u.shown_at FROM visible u WHERE u.id = ${upTo}::uuid)`;
-      return rowsOf(await db.execute<Row>(dismissing(viewer, chosen)));
+      await db.execute(dismissing(viewer, chosen));
     },
 
     /**
