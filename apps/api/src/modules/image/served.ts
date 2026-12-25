@@ -3,7 +3,11 @@
 // fails closed: with no check mounted, or one that throws or cannot answer, nothing is served.
 import { createHash } from "node:crypto";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
-import type { CommunityImagesPort, LibraryImagesPort } from "./contracts.ts";
+import { IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
+import { MAIN_PAGE } from "../../shared/documents/visibility.ts";
+import { PROFILE_COLLECTION } from "../../shared/records/profile.ts";
+import type { CommunityImagesPort, LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
+import type { inPlaces } from "./private-reads.ts";
 import type { PictureCheck } from "./upload.ts";
 
 /** Verdicts by record and file hash. A miss, or a cache that cannot answer, means checking again. */
@@ -64,3 +68,33 @@ export const checkedOnTab =
       const checked = await checkedRead(read, check, verdicts, () => record)(group);
       return checked.ok ? screen(file) : checked;
     });
+
+/** A library image's address, the same in the repo and in the personal space. */
+const imageRecord = (did: string, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
+
+/** The pictures of members' repos, and of their personal spaces as `readOwn` reads them, as they may be served. */
+export function checkedPictures(
+  repo: LibraryImagesPort,
+  readOwn: ReturnType<typeof inPlaces>,
+  check: PictureCheck | undefined,
+  verdicts: CheckVerdicts | undefined,
+) {
+  const libraryImages: LibraryImagesPort = {
+    // Ozone labels the record that holds a picture: the library image, or the profile that holds the avatar.
+    read: checkedRead(repo.read, check, verdicts, imageRecord),
+    // Checked as the other is, before a copy of it is made.
+    readStored: checkedRead(repo.readStored, check, verdicts, imageRecord),
+    readAvatar: checkedRead(
+      repo.readAvatar,
+      check,
+      verdicts,
+      (did) => `at://${did}/${PROFILE_COLLECTION}/${MAIN_PAGE}`,
+    ),
+  };
+  // The owner's own reads show, move and remove their pictures; anyone else's passes the check, as a public one does.
+  const checkedPrivate = checkedRead(readOwn, check, verdicts, imageRecord);
+  const privateImages: PrivateImagesPort = {
+    read: (did, rkey, cid, viewer) => (viewer === did ? readOwn(did, rkey, cid) : checkedPrivate(did, rkey, cid)),
+  };
+  return { libraryImages, privateImages };
+}
