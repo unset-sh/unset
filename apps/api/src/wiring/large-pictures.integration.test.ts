@@ -151,7 +151,7 @@ async function world(bytes: Uint8Array<ArrayBuffer>, size = bytes.length) {
       privateCards: cards.pageCards.private,
       audiences: { ...cards.copies, ...cards.levelTurns },
       pageChanges: { enqueue: cards.pageChanges.enqueue },
-      members: createMembers(pool),
+      members: createMembers(pool, () => Promise.resolve(true)),
       discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },
       privatePages: createPrivatePages(pdsCall),
       libraryImages: images.libraryImages,

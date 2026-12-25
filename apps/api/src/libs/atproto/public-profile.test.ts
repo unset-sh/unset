@@ -28,10 +28,10 @@ const indexOf = (records: Record<string, unknown>, standing: Standing): AppviewI
       : { state: "missing" };
   return {
     read,
-    readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => read(did, collection, rkey))),
+    readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => read(did, collection, rkey, true))),
     // Through `read` as it is then, so a test that says how a record reads says it here too.
     async open(did, rkey, collections) {
-      return { standing, records: await Promise.all(collections.map((each) => this.read(did, each, rkey))) };
+      return { standing, records: await Promise.all(collections.map((each) => this.read(did, each, rkey, true))) };
     },
     standing: async () => standing,
     people: async () => [],
@@ -392,7 +392,7 @@ describe("a member's display name alone", () => {
     const index = indexOf(records, standing);
     const read: AppviewIndex["read"] = (did, collection, rkey) => {
       reads.push(collection);
-      return index.read(did, collection, rkey);
+      return index.read(did, collection, rkey, true);
     };
     const pds: string[] = [];
     const made = createPublicProfiles({

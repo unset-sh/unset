@@ -81,8 +81,8 @@ export function createAppviewIndex(pool: Pool) {
     did: string,
     collection: string,
     rkeys: readonly string[],
+    covered: boolean,
     owner = false,
-    covered = true,
   ): Promise<readonly IndexRead[]> {
     try {
       const rows = await db.execute<Row & { hidden: boolean }>(sql`
@@ -114,8 +114,8 @@ export function createAppviewIndex(pool: Pool) {
       did: string,
       rkey: string,
       collections: readonly string[],
+      covered: boolean,
       owner = false,
-      covered = true,
     ): Promise<{ readonly standing: Standing; readonly records: readonly IndexRead[] }> {
       try {
         const rows = await db.execute<Row & { erased: boolean; active: boolean | null }>(sql`
@@ -140,12 +140,12 @@ export function createAppviewIndex(pool: Pool) {
       }
     },
 
-    async read(did: string, collection: string, rkey: string, owner = false, covered = true): Promise<IndexRead> {
-      const [found] = await readAll(did, collection, [rkey], owner, covered);
+    async read(did: string, collection: string, rkey: string, covered: boolean, owner = false): Promise<IndexRead> {
+      const [found] = await readAll(did, collection, [rkey], covered, owner);
       return found ?? { state: "unavailable" };
     },
 
-    async standing(did: string, covered = true): Promise<Standing> {
+    async standing(did: string, covered: boolean): Promise<Standing> {
       try {
         const [row] = await db.execute<{
           erased: boolean;

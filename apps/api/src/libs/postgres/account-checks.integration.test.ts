@@ -34,7 +34,7 @@ const say = async (active: boolean, status: string) =>
     status,
   });
 /** What every reader of the account goes by. */
-const standing = () => createAppviewIndex(backend).standing(DID);
+const standing = () => createAppviewIndex(backend).standing(DID, true);
 const pass = (ask: Parameters<typeof checkAccounts>[0]["ask"]) =>
   checkAccounts({ ...createAccountChecks(backend), ask });
 

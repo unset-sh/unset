@@ -147,10 +147,10 @@ const staleIndex: AppviewIndex = {
           value: PUBLISHED[collection as keyof typeof PUBLISHED],
         }
       : { state: "missing" },
-  readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => staleIndex.read(did, collection, rkey))),
+  readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => staleIndex.read(did, collection, rkey, true))),
   open: async (did, rkey, collections) => ({
     standing: "active",
-    records: await Promise.all(collections.map((collection) => staleIndex.read(did, collection, rkey))),
+    records: await Promise.all(collections.map((collection) => staleIndex.read(did, collection, rkey, true))),
   }),
   standing: async () => "active",
   people: async () => [],

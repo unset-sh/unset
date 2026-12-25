@@ -13,7 +13,7 @@ let members: ReturnType<typeof createMembers>;
 beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
-  members = createMembers(await postgres.connectAs(database, "backend", 2));
+  members = createMembers(await postgres.connectAs(database, "backend", 2), () => Promise.resolve(true));
   await postgres.sql(
     database,
     `INSERT INTO app.chat_account (did, localpart, state) VALUES ('${did("a")}', '${"a".repeat(24)}', 'ready');

@@ -203,7 +203,7 @@ beforeEach(async () => {
       }),
       graph: {
         ...testDeps().graph,
-        hidden: async () => ({ ok: true, value: { blocked: [], muted: [] } }),
+        hidden: async () => ({ ok: true, value: { blocked: new Set(), muted: new Set() } }),
         safety: async () => ({ ok: true, value: { blocked: false, muted: false } }),
         side: async (viewer) => ({ ok: true, value: viewer === FOLLOWER ? "accepted" : "none" }),
       },

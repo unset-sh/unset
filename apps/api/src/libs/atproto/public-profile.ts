@@ -146,7 +146,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
     const ahead = new Map<string, IndexRead>();
     /** Asks the index for the page's cards at once; `read` answers each from it, for this visit only. */
     const cardsAhead = async (rkeys: readonly string[]): Promise<void> => {
-      const found = (await options.index?.readAll(did, CARD_COLLECTION, rkeys, owner, covered)) ?? [];
+      const found = (await options.index?.readAll(did, CARD_COLLECTION, rkeys, covered, owner)) ?? [];
       for (const [place, card] of found.entries()) ahead.set(rkeys[place] as string, card);
     };
     const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
@@ -154,7 +154,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const indexed =
         (collection === CARD_COLLECTION ? ahead.get(rkey) : undefined) ??
         (rkey === MAIN_PAGE ? known.get(collection) : undefined) ??
-        (await options.index.read(did, collection, rkey, owner, covered));
+        (await options.index.read(did, collection, rkey, covered, owner));
       switch (indexed.state) {
         case "found":
           return { ok: true, value: indexed.value, cid: indexed.cid, indexed };
@@ -291,8 +291,8 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         resolved.did,
         MAIN_PAGE,
         MAIN_RECORDS,
-        own,
         covered,
+        own,
       )) ?? {
         standing: "active",
         records: [],

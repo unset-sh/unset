@@ -143,7 +143,8 @@ export function wirePageCards(
   const avatarGone = async (did: Did, file: string, cid: string | null): Promise<"yes" | "no" | "untold"> => {
     const over = (await narrowings.of(did)).filter((each) => !holds(each));
     if (!isAvatarGone(over, file, null)) return "no";
-    const indexed = await index.read(did, PROFILE_COLLECTION, MAIN_PAGE, true);
+    // Also of a member who moved: what the index says counts only for the version their PDS has.
+    const indexed = await index.read(did, PROFILE_COLLECTION, MAIN_PAGE, true, true);
     if (indexed.state === "found" && indexed.cid === cid) return isAvatarGone(over, file, indexed) ? "yes" : "no";
     // The index has another version: this one is old when it has everything up to it, or the repo is behind.
     const head = await publicRepo.latestCommit(did);

@@ -67,7 +67,7 @@ export function removalApi(options: RemovalApiOptions) {
       ),
       discoverability: { get: () => Promise.resolve({ searchEngines: false, aiSearch: false } as never) },
       narrowings: createPageNarrowings(pool),
-      members: createMembers(pool),
+      members: createMembers(pool, () => Promise.resolve(true)),
       // The owner's page lists the card of each audience's space, by the audience's name; none is for signed-in members.
       privatePages: {
         read: (did) => {

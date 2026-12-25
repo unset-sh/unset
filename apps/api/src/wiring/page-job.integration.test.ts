@@ -744,7 +744,7 @@ test("an account that was hidden and is reported active again is shown once its 
   const indexer = await createIndexWriter(indexerPool).takeTurn(async () => true);
   const says = (active: boolean, status: string) =>
     indexer.apply({ id: 1, type: "identity", did: alice.did, handle: "alice.test", active, status });
-  const standing = () => createAppviewIndex(pool).standing(alice.did);
+  const standing = () => createAppviewIndex(pool).standing(alice.did, true);
   await says(false, "deactivated");
   await says(true, "active");
   pds.setDown(true);
@@ -916,7 +916,7 @@ async function confirmed(who: Member, app: ReturnType<typeof start>) {
 
 /** What a visitor who is not signed in may do with the page as the index has it, as whoever shows it asks. */
 async function visitorSees({ did }: Member) {
-  const page = await createAppviewIndex(pool).read(did, PAGE_COLLECTION, "self");
+  const page = await createAppviewIndex(pool).read(did, PAGE_COLLECTION, "self", true);
   const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 5_000 });
   const pages = createPublicPages({ authorizer, standings: createStandings(pool, 5_000) });
   // Whoever shows it holds it to the stricter of the two.

@@ -181,7 +181,7 @@ export async function startSetupApp(
       authorizer,
       publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000) }),
       publicProfiles,
-      members: createMembers(pool),
+      members: createMembers(pool, () => Promise.resolve(true)),
       narrowings,
       searchPeople: async (words, excluded) => ({
         people: (await index.people(words, 50, excluded)).map((row) => personOf(row, { status: "invalid" })),

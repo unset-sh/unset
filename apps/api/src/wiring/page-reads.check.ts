@@ -303,7 +303,7 @@ async function world() {
       publicPages,
       publicProfiles,
       narrowings: createPageNarrowings(pool),
-      members: createMembers(pool),
+      members: createMembers(pool, () => Promise.resolve(true)),
       discoverability: createDiscoverability({
         store: createDiscoverabilityStore(pool),
         pageVisibility: (did: Did) => publicProfiles.pageVisibility(did),

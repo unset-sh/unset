@@ -133,7 +133,7 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
         ...cards.levelTurns,
       },
       pageChanges: { enqueue: cards.pageChanges.enqueue },
-      members: createMembers(pool),
+      members: createMembers(pool, () => Promise.resolve(true)),
       discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },
       privatePages: createPrivatePages(pdsCall),
       audiencePages: createAudiencePages(newReader),
