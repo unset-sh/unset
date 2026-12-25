@@ -68,3 +68,14 @@ module.exports = function sharedRules({ circular = [], unresolvable = [], crossA
     ...packagesByName("packages-by-name", packagePaths),
   ];
 };
+
+/** The whole configuration of a small app that Bun runs: the shared rules, and `options` of its own. */
+module.exports.bunApp = (options = {}) => ({
+  forbidden: module.exports(),
+  options: {
+    parser: "swc",
+    doNotFollow: { path: "node_modules" },
+    ...options,
+    enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "bun", "default"] },
+  },
+});

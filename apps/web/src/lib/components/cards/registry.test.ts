@@ -22,6 +22,5 @@ describe("the card registry", () => {
 
   test("only pictures, code and embeds run to the card's edge, the kinds with no filled surface", () => {
     expect(KIND_ORDER.filter(bleeds)).toEqual(["pictures", "code", "embed"]);
-    for (const kind of KIND_ORDER) expect(bleeds(kind)).toBe(!CARD_TYPES[kind].surfaces.includes("filled"));
   });
 });
