@@ -16,8 +16,13 @@ const founder = (letter: string, minutes: number, admittedBy: string | undefined
   ...(admittedBy === undefined ? {} : { admittedBy }),
 });
 
-/** A host with these founders, a page of two at a time. */
-function host(listed: Entry[], refuses: string[] = []) {
+/** A host with these founders, a page of two at a time; `leads` is the cursor its last page gives all the same. */
+function host(
+  listed: Entry[],
+  refuses: string[] = [],
+  leads?: unknown,
+  refusal = () => new Response(null, { status: 502 }),
+) {
   const [logged, ended]: [unknown[], string[]] = [[], []];
   const log = {
     info: (event: string, fields: unknown) => void logged.push([event, fields]),
@@ -33,15 +38,16 @@ function host(listed: Entry[], refuses: string[] = []) {
       expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer unset-${url.pathname.slice(6)}`);
       if (url.pathname.endsWith("removeFounder")) {
         const { did } = JSON.parse(init?.body as string) as { did: string };
-        if (refuses.includes(did)) return new Response(null, { status: 502 });
+        if (refuses.includes(did)) return refusal();
         ended.push(did);
         return Response.json({});
       }
       const from = Number(url.searchParams.get("cursor") ?? 0);
       const more = from + 2 < listed.length;
+      const last = leads === undefined ? {} : { cursor: leads };
       return Response.json({
         founders: listed.slice(from, from + 2),
-        ...(more ? { cursor: String(from + 2) } : {}),
+        ...(more ? { cursor: String(from + 2) } : last),
       });
     },
   });
@@ -88,5 +94,40 @@ describe("founders a founding left on the group host", () => {
       ["community.founder_kept", { status: 502 }],
       ["community.founder_ended", { count: 1 }],
     ]);
+  });
+
+  test("an answer that is not the host's own ends nobody, and the others still end", async () => {
+    const page = () => new Response("<p>Back soon</p>", { headers: { "content-type": "text/html" } });
+    const { run, ended, logged } = host([founder("a", 60), founder("b", 60)], [person("a")], undefined, page);
+    await run();
+    expect(ended).toEqual([person("b")]);
+    expect(logged).toEqual([
+      ["community.founder_kept", { status: 502 }],
+      ["community.founder_ended", { count: 1 }],
+    ]);
+  });
+
+  test("a list that leads back to itself is not taken as read to its end", async () => {
+    const { founders, run, ended, logged } = host([founder("a", 60), founder("c", 60)], [], "0");
+    await run();
+    expect(ended).toEqual([person("a"), person("c")]);
+    expect(logged).toEqual([
+      ["community.founder_kept", { kind: "FounderListCut" }],
+      ["community.founder_ended", { count: 2 }],
+    ]);
+    await expect(founders.admits(person("b") as Did)).rejects.toThrow("too long");
+  });
+
+  // The host leaves the cursor out at the end, and only there (group-host v0.13.0).
+  test.each([7, {}, null, ""])("a last page with the cursor %p is not the end of the list", async (cursor) => {
+    const listed = [founder("a", 60), founder("b", 60), founder("c", 60)];
+    const { founders, run, ended, logged } = host(listed, [], cursor);
+    await run();
+    expect(ended).toEqual([person("a"), person("b"), person("c")]);
+    expect(logged).toEqual([
+      ["community.founder_kept", { kind: "FounderListCut" }],
+      ["community.founder_ended", { count: 3 }],
+    ]);
+    await expect(founders.admits(person("d") as Did)).rejects.toThrow("too long");
   });
 });

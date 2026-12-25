@@ -15,7 +15,7 @@ const PAGE = 100;
 /** Pages read in one go. Only foundings under way and what is left of others are on the list, so it is short. */
 const MOST_PAGES = 10;
 
-/** The host lists more founders than are read in one go, so who is further down is not known. */
+/** The host lists more founders than are read in one go, or no way to the rest, so who is further down is not known. */
 export class FounderListCut extends Error {
   override readonly name = "FounderListCut";
   constructor() {
@@ -61,7 +61,9 @@ export function createGroupFounders(options: GroupFoundersOptions) {
         if (member === null || admittedBy !== options.identity.did || typeof admittedAt !== "string") continue;
         yield { member, at: Date.parse(admittedAt) };
       }
-      if (typeof page.cursor !== "string" || page.cursor === cursor) return;
+      if (page.cursor === undefined) return;
+      // No way on, or back to the page just read: the rest cannot be read, which is not that there is none.
+      if (typeof page.cursor !== "string" || page.cursor === "" || page.cursor === cursor) break;
       cursor = page.cursor;
     }
     throw new FounderListCut();
@@ -82,20 +84,25 @@ export function createGroupFounders(options: GroupFoundersOptions) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ did: member }),
       });
-      return response.status;
+      if (!response.ok) return response.status;
+      // Without the host's JSON, a 200 is a page of something in between, and nobody was ended.
+      return response.json().then(
+        () => response.status,
+        () => 502,
+      );
     },
     /**
-     * Those unset's own admissions made founders before `before`, by the host's clock, and whether that is all of them.
-     * Throws when the host does not say.
+     * Those unset's own admissions made founders before `before`, each once, by the host's clock, and whether
+     * that is all of them. Throws when the host does not say.
      */
     admittedBefore: async (before: Date): Promise<{ readonly left: readonly Did[]; readonly all: boolean }> => {
-      const left: Did[] = [];
+      const left = new Set<Did>();
       try {
-        for await (const { member, at } of admitted()) if (at < before.getTime()) left.push(member);
-        return { left, all: true };
+        for await (const { member, at } of admitted()) if (at < before.getTime()) left.add(member);
+        return { left: [...left], all: true };
       } catch (error) {
         if (!(error instanceof FounderListCut)) throw error;
-        return { left, all: false };
+        return { left: [...left], all: false };
       }
     },
   };
