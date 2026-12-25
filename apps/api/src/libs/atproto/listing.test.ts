@@ -370,7 +370,10 @@ describe("records others wrote in a space", () => {
     } satisfies GraphPorts);
     expect(await graph.inbox(ME)).toEqual({
       ok: true,
-      value: { requests: [{ did: FRIEND, kind: "friend", createdAt: "2026-12-05T12:00:00.000Z" }], notices: [] },
+      value: {
+        requests: [{ did: FRIEND, kind: "friend", createdAt: "2026-12-05T12:00:00.000Z", request: "id:r1" }],
+        notices: [],
+      },
     });
     expect(asked.filter((repo) => repo === STRANGER)).toHaveLength(1);
     // One run asks the inbox's host for access once, however many people wrote there.

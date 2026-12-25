@@ -6,8 +6,7 @@ import { agentOf, newAccount } from "../libs/atproto/accounts.check.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import { createPrivateRecords, createForeignSpaceWrites, newRecordKey } from "../libs/atproto/pds/space-repo.ts";
 import { recordsIn, signedIn } from "../libs/atproto/signed-in.check.ts";
-import { createGraph } from "../modules/graph/graph.ts";
-import { inboxOf, world } from "../modules/graph/test-world.ts";
+import { createGraph, inboxOf, world } from "../modules/graph/test-world.ts";
 import type { Did } from "../shared/identity/index.ts";
 
 type Graph = ReturnType<typeof createGraph>;

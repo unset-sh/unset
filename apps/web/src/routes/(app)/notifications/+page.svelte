@@ -67,8 +67,15 @@
   const chosen = $derived(inbox?.entries.find((entry) => entry.id === data.chosen) ?? null);
   const chosenRequest = $derived(requests.find((request) => `${request.kind}:${request.did}` === data.request) ?? null);
   const open = $derived(chosen !== null || chosenRequest !== null);
+  // A request's name is only unique for its sender, so both say which one it is.
   // A failed answer to the request on screen is shown beside it, not again at the top.
-  const answerFailed = $derived(!!form && "did" in form && form.did === chosenRequest?.did);
+  const answerFailed = $derived(
+    !!form &&
+      "request" in form &&
+      "did" in form &&
+      form.did === chosenRequest?.did &&
+      form.request === chosenRequest?.request,
+  );
   const newest = $derived(entries[0]);
   let now = $state(Date.now());
   $effect(() => {
@@ -460,7 +467,10 @@
 
 {#snippet requestDetail(request: NonNullable<typeof chosenRequest>)}
   {@const name = actorName(request)}
-  {@const answered = form && "answered" in form && form.answered?.did === request.did ? form.answered : null}
+  {@const answered =
+    form && "answered" in form && form.answered?.did === request.did && form.answered.request === request.request
+      ? form.answered
+      : null}
   {@render back()}
   <p class="font-mono text-xs tracking-wider text-muted-foreground uppercase">Friend request</p>
   <div class="mt-3 flex items-center gap-3">
@@ -505,10 +515,11 @@
     </p>
     {#if answerFailed}
       <p role="alert" class="mt-3 text-sm text-destructive">
-        Couldn’t answer the request. It may be gone by now: reload the page to see, then try again.
+        Couldn’t answer the request. {form?.error}
       </p>
     {/if}
-    <!-- The answer stays in place: the status line reads it out, so the list is not reloaded under it. -->
+    <!-- The answer stays in place: the status line reads it out, so the list is not reloaded under it. Refused because
+    another request waits by now, or none, the page shows what does. -->
     <form
       method="POST"
       autocomplete="off"
@@ -517,10 +528,11 @@
       use:enhance={({ formElement }) => {
         answering = true;
         const restore = holdFocus(formElement);
-        return async ({ update }) => {
+        return async ({ result, update }) => {
           // `navigate: false`: kit 3.2 would otherwise load the action's own URL, which has no `r`, and the request
           // and its answer would be replaced by "Select a notification".
-          await update({ refreshAll: false, reset: false, navigate: false });
+          const changed = result.type === "failure" && result.data?.changed === true;
+          await update({ refreshAll: changed, reset: false, navigate: false });
           await restore();
           answering = false;
         };
@@ -528,6 +540,7 @@
     >
       <input type="hidden" name="did" value={request.did} />
       <input type="hidden" name="kind" value={request.kind} />
+      <input type="hidden" name="request" value={request.request} />
       <Button type="submit" name="answer" value="approve" aria-busy={answering}>Accept request</Button>
       <Button type="submit" name="answer" value="deny" variant="outline" aria-busy={answering}>Decline</Button>
     </form>

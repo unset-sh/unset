@@ -272,7 +272,13 @@ export async function every(steps: readonly Promise<Outcome<unknown>>[]): Promis
 export const UNREAD = "unread";
 
 /** A request waiting for the member's answer. Only a friendship is asked for: a follow is made at once. */
-export type Request = { readonly did: Did; readonly kind: "friend"; readonly createdAt: string };
+export type Request = {
+  readonly did: Did;
+  readonly kind: "friend";
+  readonly createdAt: string;
+  /** Names exactly this request, for the answer to it (./ended.ts `shownAs`). */
+  readonly request: string;
+};
 export type Notice = { readonly did: Did; readonly kind: NoticeKind; readonly createdAt: string };
 /** Whom the member blocked and muted, by DID. */
 export type Hidden = { readonly blocked: ReadonlySet<string>; readonly muted: ReadonlySet<string> };

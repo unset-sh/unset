@@ -4,9 +4,8 @@ import { describe, expect, test } from "bun:test";
 import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
 import { field } from "./types.ts";
-import { createGraph } from "./graph.ts";
 import { createHandshake } from "./handshake.ts";
-import { A, B, C, inboxOf, world as anyWorld } from "./test-world.ts";
+import { A, B, C, createGraph, inboxOf, world as anyWorld } from "./test-world.ts";
 
 const world = () => anyWorld(true, true);
 type World = ReturnType<typeof world>;

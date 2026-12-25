@@ -17,6 +17,7 @@ import {
   nameOf,
   ofAttempt,
   settledBy,
+  shownAs,
   STANDS,
   unnamed,
 } from "./ended.ts";
@@ -105,7 +106,7 @@ function used(value: unknown): Readonly<Record<string, unknown>> {
   const fields = ["subject", "kind", "createdAt", "requestId", "peerRequestId", "portable", "ref", "cid"];
   return Object.fromEntries(fields.map((name) => [name, field(value, name)]));
 }
-const usedOf = (read: Read): Read => (read.ok ? { ok: true, value: used(read.value) } : read);
+const usedOf = (read: Read): Read => (read.ok ? { ...read, value: used(read.value) } : read);
 
 /**
  * What a visit to the inbox found. `later`: a notice waits on a host that could not be reached, and nothing else sees to
@@ -618,6 +619,8 @@ export function createInbox(
       const taken = over.some(
         (each) => each.action === "end_friendship" && each.actor === writer && ofAttempt({ requestId }, each.attempt),
       );
+      const shown = request.ok ? shownAs(request) : undefined;
+      if (shown === undefined) return OK;
       // One they said no to while their server was away is answered with the next visit.
       const declined = over.some(
         (each) =>
@@ -625,10 +628,11 @@ export function createInbox(
           each.actor === me &&
           each.other === writer &&
           each.state === "pending" &&
-          each.record?.declined === true,
+          each.record?.declined === true &&
+          (each.record.request === undefined || each.record.request === shown),
       );
       if (!taken && !declined && !muted.has(writer) && admitted(writer))
-        requests.set(writer, { did: writer, kind: "friend", createdAt: asked.createdAt });
+        requests.set(writer, { did: writer, kind: "friend", createdAt: asked.createdAt, request: shown });
       return OK;
     };
     let begun = false;

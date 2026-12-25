@@ -2,8 +2,8 @@
 // again, whatever that person wrote, and none of it tells the person that they are blocked.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
-import { createGraph, type Graph, type GraphPorts } from "./graph.ts";
-import { A, B, inboxOf, underWay, world } from "./test-world.ts";
+import { type GraphPorts } from "./graph.ts";
+import { A, B, createGraph, type Graph, inboxOf, underWay, world } from "./test-world.ts";
 
 type World = ReturnType<typeof world>;
 const FOLLOW = "sh.unset.graph.follow";

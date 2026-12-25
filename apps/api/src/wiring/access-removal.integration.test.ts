@@ -4,7 +4,7 @@
 // (modules/graph/test-world.ts): each can go away, and one call to them can be held. Fails, never skips, without Postgres.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
-import { A as OWNER, B as READER, world } from "../modules/graph/test-world.ts";
+import { A as OWNER, B as READER, requestShown, world } from "../modules/graph/test-world.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { CARD_COLLECTION, type PublicRecordRead } from "../shared/documents/public-page.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../shared/documents/visibility.ts";
@@ -252,7 +252,8 @@ const befriend = async (api: Copy) => {
   await api.send(READER, "GET", `/users/${OWNER}/relationship`);
   await api.send(READER, "PUT", `/users/${OWNER}/friend`);
   await api.send(OWNER, "GET", "/me/inbox");
-  await api.send(OWNER, "POST", "/me/inbox/answers", { did: READER, kind: "friend", answer: "approved" });
+  const request = await requestShown(servers.world.ports, OWNER, READER);
+  await api.send(OWNER, "POST", "/me/inbox/answers", { did: READER, kind: "friend", request, answer: "approved" });
 };
 /** The visit of each member by the graph job. */
 const visits = async (api: Copy) => {
@@ -640,7 +641,9 @@ describe("blocks", () => {
     const [one, two] = [copy(), copy(1)];
     await one.send(READER, "PUT", `/users/${OWNER}/friend`);
     const held = servers.hold("members.add", OWNER);
-    const answering = one.send(OWNER, "POST", "/me/inbox/answers", { did: READER, kind: "friend", answer: "approved" });
+    const request = await requestShown(servers.world.ports, OWNER, READER);
+    const answer = { did: READER, kind: "friend", request, answer: "approved" };
+    const answering = one.send(OWNER, "POST", "/me/inbox/answers", answer);
     await held.reached;
     const blocking = block(two);
     while ((await unfinished()) === 0) await Bun.sleep(5);

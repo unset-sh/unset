@@ -2,7 +2,9 @@
 import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
 import { type AccessEnded, type Closing, type Ended, GIVES_UP, type LeftAdmission, TO_TELL } from "./contracts.ts";
-import { createGraph, type GraphPorts, INBOX } from "./graph.ts";
+import { shownAs } from "./ended.ts";
+import { createGraph as graphOver, type GraphPorts, INBOX } from "./graph.ts";
+import { createHandshake } from "./handshake.ts";
 import { DELIVERY, isUnfinished } from "./types.ts";
 
 export const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -12,6 +14,22 @@ export const PORTABLE = { on: false };
 /** Whether everybody's data server counts as another than ours. */
 export const ELSEWHERE = { on: false };
 export const C = "did:plc:cccccccccccccccccccccccc" as Did;
+
+/** What a page opened now would call the friend request `from` left `me`; a name of none when there is none to read. */
+export async function requestShown(ports: GraphPorts, me: Did, from: Did): Promise<string> {
+  const read = await createHandshake(ports).readRequest(ports.reader, me, from);
+  return (read.ok ? shownAs(read) : undefined) ?? "id:none";
+}
+/** The graph, whose `answer` is to what a page opened just before it shows, unless the test says what was shown. */
+export function createGraph(ports: GraphPorts) {
+  const graph = graphOver(ports);
+  return {
+    ...graph,
+    answer: async (me: Did, other: Did, approved: boolean, shown?: string) =>
+      graph.answer(me, other, approved, shown ?? (await requestShown(ports, me, other))),
+  };
+}
+export type Graph = ReturnType<typeof createGraph>;
 
 /** `portable`: whether friendships are also kept in the records other apps read. */
 export function world(chatKeeps = true, portable = PORTABLE.on) {

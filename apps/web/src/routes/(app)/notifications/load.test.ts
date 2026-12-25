@@ -93,27 +93,61 @@ test("an inbox that cannot answer shows the page without a list and leaves the s
   expect(markNotificationsSeen).not.toHaveBeenCalled();
 });
 
+const REQUEST = "id:3lzy2ji4nxx2k";
+const answerTo = (fields: Record<string, string>) => {
+  const body = new URLSearchParams({ did: "did:plc:bea", kind: "friend", answer: "approve", ...fields });
+  const request = new Request("https://unset.test/notifications?/answer", { method: "POST", body });
+  return actions.answer({ ...event(), request });
+};
+
+test("each request is listed with its name, which its answer sends back", async () => {
+  notifications.mockResolvedValue({ ok: true, list: { entries: [], count: 0, more: false } });
+  const listed = { did: "did:plc:bea", kind: "friend", createdAt: "2026-12-09T10:00:00.000Z", request: REQUEST };
+  inbox.mockResolvedValue({ ok: true, inbox: { requests: [listed] } });
+  expect((await loaded()).requests).toEqual([listed]);
+  answer.mockResolvedValue({ ok: true });
+  for (const [said, approved] of [
+    ["approve", true],
+    ["deny", false],
+  ] as const) {
+    await answerTo({ request: REQUEST, answer: said });
+    expect(answer).toHaveBeenLastCalledWith("t", "did:plc:bea", REQUEST, approved, expect.anything());
+  }
+});
+
 test("a friend request is answered; one of any other kind, such as an old follow request, is refused", async () => {
   answer.mockResolvedValue({ ok: true });
-  const posted = (kind: string) => {
-    const body = new URLSearchParams({ did: "did:plc:bea", kind, answer: "approve" });
-    const request = new Request("https://unset.test/notifications?/answer", { method: "POST", body });
-    return actions.answer({ ...event(), request });
-  };
-  expect(await posted("follow")).toMatchObject({ status: 400 });
+  expect(await answerTo({ request: REQUEST, kind: "follow" })).toMatchObject({ status: 400 });
   expect(answer).not.toHaveBeenCalled();
-  expect(await posted("friend")).toEqual({ answered: { did: "did:plc:bea", approved: true } });
+  const answered = { did: "did:plc:bea", request: REQUEST, approved: true };
+  expect(await answerTo({ request: REQUEST })).toEqual({ answered });
   answer.mockResolvedValue({ ok: true, waiting: true });
-  expect(await posted("friend")).toEqual({ answered: { did: "did:plc:bea", approved: true, waiting: true } });
+  expect(await answerTo({ request: REQUEST })).toEqual({ answered: { ...answered, waiting: true } });
+});
+
+test("an answer to a request that is not the one that waits says so, and one that names none is sent nowhere", async () => {
+  const refused = {
+    status: 409,
+    data: { error: "That request has changed or is gone, so nothing was done.", changed: true },
+  };
+  answer.mockResolvedValue({ ok: false, code: "graph.friendship_changed", sessionEnded: false });
+  expect(await answerTo({ request: REQUEST })).toMatchObject(refused);
+  expect(answer).toHaveBeenCalledTimes(1);
+  expect(await answerTo({})).toMatchObject(refused);
+  expect(await answerTo({ request: "" })).toMatchObject(refused);
+  expect(answer).toHaveBeenCalledTimes(1);
+});
+
+test("a failed answer says whose request it was to, as a name is only unique for its sender", async () => {
+  answer.mockResolvedValue({ ok: false, code: "service.unavailable", sessionEnded: false });
+  expect(await answerTo({ request: REQUEST })).toMatchObject({ data: { did: "did:plc:bea", request: REQUEST } });
 });
 
 test("a no to somebody who is a friend by now says so, and not that it was declined", async () => {
   answer.mockResolvedValue({ ok: false, code: "graph.already_friends" });
-  const body = new URLSearchParams({ did: "did:plc:bea", kind: "friend", answer: "deny" });
-  const request = new Request("https://unset.test/notifications?/answer", { method: "POST", body });
-  expect(await actions.answer({ ...event(), request })).toMatchObject({
+  expect(await answerTo({ request: REQUEST, answer: "deny" })).toMatchObject({
     status: 409,
-    data: { answered: { did: "did:plc:bea", approved: false, friends: true } },
+    data: { answered: { did: "did:plc:bea", request: REQUEST, approved: false, friends: true } },
   });
 });
 

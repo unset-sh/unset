@@ -18,18 +18,21 @@ import { createBlocks } from "./blocks.ts";
 import { createChosen } from "./chosen.ts";
 import { createContext, type Watch } from "./context.ts";
 import type { EndedAction } from "./contracts.ts";
-import { DONE } from "./ended.ts";
+import { DONE, idShown, isYesToShown } from "./ended.ts";
 import { createFollows } from "./follows.ts";
 import { createFriendships, type Missing } from "./friendships.ts";
 import { createInbox, endingsIn, type Fetched, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
 import { readPlace } from "./place.ts";
 import { createPublisher } from "./publish.ts";
-import { createRemovals, type Removed } from "./removals.ts";
+import { type Begun, createRemovals, type Removed } from "./removals.ts";
 import {
+  CHANGED,
   fail,
+  idOf,
   INBOX,
   OK,
   spaceOf,
+  UNREACHED,
   type Asked,
   type GraphPorts,
   type Kind,
@@ -121,8 +124,14 @@ export function createGraph(ports: GraphPorts) {
     },
 
     /** Answers a friend request the member received: approving makes them friends and tells the asker. */
-    answer: (me: Did, other: Did, watching: Watch, approved: boolean): Promise<Outcome> =>
-      friendships.answer(me, other, approved, inbox.sync, watching),
+    answer: (
+      me: Did,
+      other: Did,
+      watching: Watch,
+      approved: boolean,
+      shown: string,
+    ): Promise<Outcome<undefined, Failure | Changed>> =>
+      friendships.answer(me, other, approved, shown, inbox.sync, watching),
 
     ensureInbox: inbox.ensureInbox,
     settleInbox: inbox.settleInbox,
@@ -134,8 +143,11 @@ export function createGraph(ports: GraphPorts) {
 
   // The composition root supplies a cross-replica actor lock. Internal calls use `graph`, avoiding nested locks.
   const locked =
-    <Args extends readonly unknown[], T>(operation: (me: Did, ...args: Args) => Promise<Outcome<T>>, about?: TurnFor) =>
-    async (me: Did, ...args: Args): Promise<Outcome<T>> => {
+    <Args extends readonly unknown[], T, F = Failure>(
+      operation: (me: Did, ...args: Args) => Promise<Outcome<T, F>>,
+      about?: TurnFor,
+    ) =>
+    async (me: Did, ...args: Args): Promise<Outcome<T, F | Failure>> => {
       try {
         const work = () => operation(me, ...args);
         return ports.serialize ? await ports.serialize(me, work, about) : await work();
@@ -176,13 +188,13 @@ export function createGraph(ports: GraphPorts) {
    * from when it was asked for: a step that took the lock before, and may have lost it, hands on the watch of its start.
    */
   const lettingInSince =
-    <Args extends readonly unknown[], T>(
+    <Args extends readonly unknown[], T, F = Failure>(
       action: EndedAction,
-      operation: (me: Did, other: Did, watching: Watch, ...args: Args) => Promise<Outcome<T>>,
+      operation: (me: Did, other: Did, watching: Watch, ...args: Args) => Promise<Outcome<T, F>>,
     ) =>
-    (me: Did, other: Did, watching: Watch, ...args: Args): Promise<Outcome<T>> =>
+    (me: Did, other: Did, watching: Watch, ...args: Args): Promise<Outcome<T, F | Failure>> =>
       locked(
-        async () => {
+        async (): Promise<Outcome<T, F | Failure>> => {
           const first = await removals.finishFirst(me, other, action);
           if (!first.ok) return first;
           // Whoever asked was active then, and may no longer be after the wait for the lock.
@@ -194,22 +206,22 @@ export function createGraph(ports: GraphPorts) {
         },
         { other },
       )(me);
-  const lettingIn = <Args extends readonly unknown[], T>(
+  const lettingIn = <Args extends readonly unknown[], T, F = Failure>(
     action: EndedAction,
-    operation: (me: Did, other: Did, watching: Watch, ...args: Args) => Promise<Outcome<T>>,
+    operation: (me: Did, other: Did, watching: Watch, ...args: Args) => Promise<Outcome<T, F>>,
   ) => {
     const letIn = lettingInSince(action, operation);
-    return async (me: Did, other: Did, ...args: Args): Promise<Outcome<T>> => {
+    return async (me: Did, other: Did, ...args: Args): Promise<Outcome<T, F | Failure>> => {
       const watching = await ctx.watch(me, other).catch(() => null);
       return watching === null ? fail("failed") : letIn(me, other, watching, ...args);
     };
   };
   /** `operation`, and once it has let `other` in, what it settles is over (`Watch`). */
   const settling =
-    <Args extends readonly unknown[], T>(
-      operation: (me: Did, other: Did, watching: Watch, ...args: Args) => Promise<Outcome<T>>,
+    <Args extends readonly unknown[], T, F = Failure>(
+      operation: (me: Did, other: Did, watching: Watch, ...args: Args) => Promise<Outcome<T, F>>,
     ) =>
-    async (me: Did, other: Did, watching: Watch, ...args: Args): Promise<Outcome<T>> => {
+    async (me: Did, other: Did, watching: Watch, ...args: Args): Promise<Outcome<T, F | Failure>> => {
       const done = await operation(me, other, watching, ...args);
       if (!done.ok || watching.settles === undefined) return done;
       const over = await removals.settled(watching.settles);
@@ -220,21 +232,50 @@ export function createGraph(ports: GraphPorts) {
     // It lets nobody in, so it settles nothing.
     no: lettingIn("end_friendship", publishing(graph.answer)),
   } as const;
-  const decline = removals.decline(endingWith);
+  const declined = removals.declined(endingWith);
   const approving = reading(friendships.approving);
-  /** Answers a friend request. A no holds in any case: `waiting` when the member's server is still to be told. */
-  const answer = async (me: Did, other: Did, approved: boolean): Promise<Outcome<Removed | undefined>> => {
-    if (approved) return answers.yes(me, other, true);
+  /**
+   * Records a no to the request `shown`. Only reading one without an id tells whether it is still that one, and a yes to
+   * one does not say which it is to. So it is read in the turn in which the no is recorded: every yes takes a turn too,
+   * and one from before is then to no later request. What cannot be known changes nothing.
+   */
+  const decline = async (me: Did, other: Did, shown: string, yes: string | undefined) => {
+    const note = async (): Promise<Outcome<Begun, Failure | Changed>> => {
+      const begun = await removals.decline(me, other, shown, yes);
+      return begun === null ? fail("failed") : { ok: true, value: begun };
+    };
+    if (idShown(shown) !== undefined) return note();
+    const noteThere = async () => {
+      const there = await friendships.isThere(me, other, shown);
+      if (!there.ok) return there;
+      return there.value ? note() : CHANGED;
+    };
+    return locked(noteThere, { removal: true, other })(me);
+  };
+  /**
+   * Answers the friend request the member was `shown`, as the inbox names it, and no other one of `other`'s
+   * (`friendship_changed`). A no to one with an id holds in any case: `waiting` when the member's server is still to be told.
+   */
+  const answer = async (
+    me: Did,
+    other: Did,
+    approved: boolean,
+    shown: string,
+  ): Promise<Outcome<Removed | undefined, Failure | Changed>> => {
+    if (approved) return answers.yes(me, other, true, shown);
+    const isToAnother = (yes: { readonly yes: unknown } | null) => yes === null || !isYesToShown(yes.yes, shown);
     // Before the lock: the graph job may hold it, about to finish the yes that this takes back.
     let yes = await approving(me, other);
-    if (yes.ok && yes.value === null) {
-      const said = await answers.no(me, other, false);
+    if (yes.ok && isToAnother(yes.value)) {
+      const said = await answers.no(me, other, false, shown);
       if (said.ok) return said;
-      yes = said.failure === "pds_unreachable" ? said : await approving(me, other);
-      if (yes.ok && yes.value === null) return said;
+      yes = said.failure === "pds_unreachable" ? UNREACHED : await approving(me, other);
+      if (yes.ok && (yes.value === null || (said.failure !== "failed" && isToAnother(yes.value)))) return said;
     }
     if (!yes.ok && yes.failure !== "pds_unreachable") return yes;
-    const done = await decline(me, other, yes.ok ? yes.value?.id : undefined);
+    const noted = await decline(me, other, shown, yes.ok ? idOf(yes.value?.yes) : undefined);
+    if (!noted.ok) return noted;
+    const done = await declined(me, other, noted.value);
     return done.ok && !done.value.waiting ? OK : done;
   };
   // A block ends the member's own follow and friendship too, each finished as when they end only that.

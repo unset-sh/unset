@@ -124,8 +124,9 @@ describe("graph routes", () => {
                   did: OTHER,
                   kind: "friend",
                   createdAt: "2026-12-02T00:00:00Z",
+                  request: "id:3lzy2ji4nxx2k",
                 },
-                { did: ME, kind: "friend", createdAt: "2026-12-01T00:00:00Z" },
+                { did: ME, kind: "friend", createdAt: "2026-12-01T00:00:00Z", request: "id:3lzy2ji4nxx2m" },
               ],
               notices: [],
             },
@@ -156,19 +157,28 @@ describe("graph routes", () => {
         } as never,
       }),
     );
-    const answer = (kind: string, to = app) =>
+    const answer = (kind: string, to = app, named: object = { request: "id:3lzy2ji4nxx2k" }) =>
       to.handle(
         new Request("http://backend/me/inbox/answers", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ did: OTHER, kind, answer: "approved" }),
+          body: JSON.stringify({ did: OTHER, kind, ...named, answer: "approved" }),
         }),
       );
     const refused = await answer("follow");
     expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([422, "invalid_request"]);
+    // One that does not say which request it is to is an answer to none.
+    for (const named of [{}, { request: "" }, { request: null }, { request: "x".repeat(133) }])
+      expect((await answer("friend", app, named)).status).toBe(422);
     expect(answered).toEqual([]);
     expect((await answer("friend")).status).toBe(200);
-    expect(answered).toHaveLength(1);
+    expect(answered).toEqual([[ME, OTHER, true, "id:3lzy2ji4nxx2k"]]);
+    const another = { answer: async () => ({ ok: false, failure: "friendship_changed" }) } as never;
+    const stale = await answer(
+      "friend",
+      internalApi(testDeps({ sessions: signedIn, authorizer: allowed, graph: another })),
+    );
+    expect([stale.status, ((await stale.json()) as { code: string }).code]).toEqual([409, "friendship_changed"]);
     const friends = { answer: async () => ({ ok: false, failure: "already_friends" }) } as never;
     const late = await answer(
       "friend",
@@ -204,7 +214,12 @@ describe("graph routes", () => {
         graph: {
           inbox: async () => ({
             ok: true,
-            value: { requests: [{ did: OTHER, kind: "friend", createdAt: "2026-12-02T00:00:00Z" }], notices: [] },
+            value: {
+              requests: [
+                { did: OTHER, kind: "friend", createdAt: "2026-12-02T00:00:00Z", request: "id:3lzy2ji4nxx2k" },
+              ],
+              notices: [],
+            },
           }),
         } as never,
         publicProfiles: { read: () => new Promise(() => undefined) },
@@ -212,7 +227,7 @@ describe("graph routes", () => {
     );
     const response = await app.handle(new Request("http://backend/me/inbox"));
     expect(await response.json()).toEqual({
-      requests: [{ did: OTHER, kind: "friend", createdAt: "2026-12-02T00:00:00Z" }],
+      requests: [{ did: OTHER, kind: "friend", createdAt: "2026-12-02T00:00:00Z", request: "id:3lzy2ji4nxx2k" }],
       notices: [],
     });
   }, 8_000);
@@ -231,6 +246,7 @@ describe("graph routes", () => {
                   did: OTHER,
                   kind: "friend",
                   createdAt: "2026-12-02T00:00:00Z",
+                  request: "id:3lzy2ji4nxx2k",
                 },
               ],
               notices: [],
@@ -257,6 +273,7 @@ describe("graph routes", () => {
           displayName: "Bea",
           kind: "friend",
           createdAt: "2026-12-02T00:00:00Z",
+          request: "id:3lzy2ji4nxx2k",
         },
       ],
       notices: [],

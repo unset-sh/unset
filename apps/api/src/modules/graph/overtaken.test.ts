@@ -5,8 +5,8 @@
 // wherever that falls; a list, whose server takes a late write, may need the visit that is due by then.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
-import { createGraph, type GraphPorts } from "./graph.ts";
-import { A, B, world } from "./test-world.ts";
+import { type GraphPorts } from "./graph.ts";
+import { A, B, createGraph, world } from "./test-world.ts";
 
 type World = ReturnType<typeof world>;
 type Graph = World["graph"];
@@ -165,14 +165,14 @@ const cases: Record<string, Case> = {
   },
   "accepting a friend, and blocking them": {
     before: ({ graph }) => graph.ask(B, A, "friend"),
-    letIn: (graph) => graph.answer(A, B, true),
+    letIn: (graph) => graph.answer(A, B, true, "id:k0"),
     shutOut: (graph) => graph.block(A, B),
     holds: (w) => onList(w, A, "friends", B),
     expected: false,
   },
   "accepting a friend, and ending it": {
     before: ({ graph }) => graph.ask(B, A, "friend"),
-    letIn: (graph) => graph.answer(A, B, true),
+    letIn: (graph) => graph.answer(A, B, true, "id:k0"),
     shutOut: (graph) => graph.end(A, B, "friend"),
     holds: friends,
     expected: NO_FRIENDS,

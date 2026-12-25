@@ -22,6 +22,7 @@ const BODIES: Record<string, unknown> = {
   "POST /me/inbox/answers": {
     did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
     kind: "friend",
+    request: "id:3lzy2ji4nxx2k",
     answer: "approved",
   },
   "POST /reports": {

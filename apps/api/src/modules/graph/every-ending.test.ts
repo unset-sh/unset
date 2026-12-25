@@ -2,8 +2,7 @@
 // is not finished until all of it is done, and what a failed read did not say is not taken for a no.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
-import { createGraph } from "./graph.ts";
-import { A, B, C, inboxOf, underWay, world } from "./test-world.ts";
+import { A, B, C, createGraph, inboxOf, underWay, world } from "./test-world.ts";
 import { ANSWER, BLOCK, DELIVERY, FOLLOW, FRIEND, MUTE, NOTICE, type Failure } from "./types.ts";
 
 type World = ReturnType<typeof world>;

@@ -90,6 +90,7 @@
       "own.get [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.friend\",\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\"]",
       "own.get [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.friend\",\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\"]",
       "own.get [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.preferences\",\"self\"]",
+      "own.get [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.preferences\",\"self\"]",
       "own.list [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.delivery\"]",
       "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.answer\",\"friend:did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",{\"$type\":\"sh.unset.graph.answer\",\"subject\":\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"friend\",\"answer\":\"approved\",\"createdAt\":\"2026-12-02T00:00:04Z\",\"requestId\":\"k0\"}]",
       "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.answer\",\"friend:did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",{\"$type\":\"sh.unset.graph.answer\",\"subject\":\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"friend\",\"answer\":\"approved\",\"createdAt\":\"2026-12-02T00:00:04Z\",\"requestId\":\"k0\"}]",
@@ -628,7 +629,8 @@
           {
             "did": "did:plc:cccccccccccccccccccccccc",
             "kind": "friend",
-            "createdAt": "2026-12-01T00:00:00Z"
+            "createdAt": "2026-12-01T00:00:00Z",
+            "request": "cid:bafyreib7lg7nao2pw7wjp5w23hi7absedknavpdrzwvxnkmzvgcjnr5p2q"
           }
         ],
         "notices": []
@@ -844,12 +846,14 @@
           {
             "did": "did:plc:cccccccccccccccccccccccc",
             "kind": "friend",
-            "createdAt": "2026-12-02T00:30:00Z"
+            "createdAt": "2026-12-02T00:30:00Z",
+            "request": "cid:bafyreifwjuk6iak53upsrerjaa62nmhohnpobskyg6p3q2c7hztxj3eoqq"
           },
           {
             "did": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
             "kind": "friend",
-            "createdAt": "2026-12-02T00:00:13Z"
+            "createdAt": "2026-12-02T00:00:13Z",
+            "request": "id:k4"
           }
         ],
         "notices": []

@@ -85,6 +85,30 @@ export const nameOf = (request: unknown): string | undefined => {
 };
 
 /**
+ * What a page calls the request it shows, and sends back to answer exactly that one: its id, which stays when it is written
+ * again, or its version. The version also stands for an id with a quote or a backslash, which could be too long as JSON
+ * for the row of an ending. Undefined for a request with neither, which is not shown.
+ */
+export const shownAs = ({
+  value,
+  cid,
+}: {
+  readonly value: unknown;
+  readonly cid?: string | null;
+}): string | undefined => {
+  const id = idOf(value);
+  if (id !== undefined && !/["\\]/.test(id)) return `id:${id}`;
+  return typeof cid === "string" ? `cid:${cid}` : undefined;
+};
+/** The id in the name `shown`; undefined where it is a version. */
+export const idShown = (shown: string): string | undefined => (shown.startsWith("id:") ? shown.slice(3) : undefined);
+/** Whether `yes`, a delivery of the member's, is to the request `shown`. One that keeps no id counts for any without one. */
+export const isYesToShown = (yes: unknown, shown: string): boolean => {
+  const name = shownAs({ value: { requestId: field(yes, "responseTo") ?? field(yes, "requestId") } });
+  return name === undefined ? idShown(shown) === undefined : name === shown;
+};
+
+/**
  * Whether the member's `answer` to someone answers `request` of theirs: it names it, or it answers all they asked `until`
  * then, as lifting a block does. Without ids on either side their times decide.
  */

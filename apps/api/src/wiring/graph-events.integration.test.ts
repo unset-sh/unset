@@ -5,8 +5,8 @@ import { createNotificationStore } from "../libs/postgres/notification-store.ts"
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
-import { A, B, world } from "../modules/graph/test-world.ts";
+import { type GraphPorts } from "../modules/graph/graph.ts";
+import { A, B, createGraph, world } from "../modules/graph/test-world.ts";
 import { FRIEND } from "../modules/graph/types.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { graphNotices } from "./graph.ts";
