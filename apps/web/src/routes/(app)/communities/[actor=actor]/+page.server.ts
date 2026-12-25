@@ -14,7 +14,7 @@ import { refusalCode } from "#lib/server/route.ts";
 import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
 import { pageSubject } from "#lib/bookmarks/subject.ts";
 import { outsideAction, viewerChoicesOf } from "#lib/server/outside-content.ts";
-import { COMMUNITY_TABS, tabOf, type CommunityTab } from "#lib/community-tabs.ts";
+import { COMMUNITY_TABS, editedTab, tabOf, type CommunityTab } from "#lib/community-tabs.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 type Standing = Extract<Awaited<ReturnType<Accounts["communityStanding"]>>, { ok: true }>["standing"];
@@ -50,7 +50,7 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
   const tab: CommunityTab | "activity" = asked === "activity" ? asked : tabOf(asked, shown);
   // Reading falls back to Public, an edit does not: its cards would be saved to a page nobody asked for.
   const edits = url.searchParams.has("edit");
-  const editsOther = edits && (url.searchParams.getAll("tab").length > 1 || (asked ?? "public") !== tab);
+  const editsOther = edits && editedTab(url.searchParams) !== tab;
   const editing = edits && !editsOther && member !== undefined && isMember && tab !== "activity";
   const cursor = url.searchParams.get("cursor") ?? undefined;
   const membersFrom = url.searchParams.get("members") ?? undefined;

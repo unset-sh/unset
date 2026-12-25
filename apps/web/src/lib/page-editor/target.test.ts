@@ -44,4 +44,26 @@ test("a community editor stays only while the same tab is still being edited", (
   expect(keepsEditor(editing, at("/communities/g?tab=members"))).toBe(false);
   expect(keepsEditor(editing, at("/communities/g?edit"))).toBe(false);
   expect(keepsEditor(editing, at("/communities/other?tab=members&edit"))).toBe(false);
+  // The page opens no editor for these, so leaving for them asks first.
+  for (const more of [
+    "tab=members&tab=public",
+    "tab=members&tab=members",
+    "tab=public&tab=members",
+    "tab=",
+    "tab=staff",
+  ])
+    expect(keepsEditor(editing, at(`/communities/g?${more}&edit`)), more).toBe(false);
+});
+
+test("the Public tab's editor stays whether or not the address names that tab", () => {
+  const { keepsEditor } = communityTarget("did:plc:g", "did:plc:a", "?tab=public&edit&/save", "g", "public");
+  const [bare, named] = [at("/communities/g?edit"), at("/communities/g?tab=public&edit")];
+  for (const [from, to] of [
+    [bare, named],
+    [named, bare],
+    [bare, bare],
+  ] as const)
+    expect(keepsEditor(from, to)).toBe(true);
+  expect(keepsEditor(bare, at("/communities/g?tab=staff&edit"))).toBe(false);
+  expect(keepsEditor(bare, at("/communities/g?tab=members&edit"))).toBe(false);
 });
