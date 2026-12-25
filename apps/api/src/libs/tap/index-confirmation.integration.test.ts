@@ -54,6 +54,9 @@ let endless: boolean;
 /** Their page there, in place of PAGE. */
 let listed: object | undefined;
 let host: (did: string) => string;
+/** The profile the PDS has while a visitor looks at the page. */
+let profile: object | undefined;
+const PROFILE = "sh.unset.actor.profile";
 let meanwhile: (() => Promise<void>) | undefined;
 /** What happens before it answers for a single record, and what a PDS at `localhost` has instead, at the revision NOW. */
 let beforeRecord: (() => void) | undefined;
@@ -90,6 +93,8 @@ beforeAll(async () => {
       if (pathname.endsWith("getRecord")) {
         beforeRecord?.();
         const [collection, rkey = ""] = [searchParams.get("collection"), searchParams.get("rkey") ?? ""];
+        if (collection === PROFILE && profile !== undefined)
+          return Response.json({ uri: `at://${did}/${collection}/${rkey}`, cid: CID, value: profile });
         const cid = collection === PAGE_COLLECTION ? page : (other ?? has)[rkey];
         if (cid === undefined) return Response.json({ error: "RecordNotFound" }, { status: 400 });
         const value = collection === PAGE_COLLECTION ? (listed ?? PAGE) : CARD;
@@ -121,6 +126,7 @@ beforeEach(async () => {
   host = () => "127.0.0.1";
   [unclear, beforeRecord, elsewhere, listed] = [undefined, undefined, undefined, undefined];
   revision = AFTER;
+  profile = undefined;
   logged = [];
 });
 afterEach(() => jobs?.stop());
@@ -240,17 +246,27 @@ test("a card deleted since is not shown from a server that is at an earlier stat
   await send(GONE);
   expect(await rows()).toBe(`${GONE} unseen,self`);
   // The server says that it is there still.
-  [has, revision] = [{ [GONE]: CID }, NOW];
+  [has, revision, profile] = [{ [GONE]: CID }, NOW, {}];
   expect(await visitorSees()).toEqual(["public", 0]);
   revision = AFTER;
   expect(await visitorSees()).toEqual(["public", 1]);
+}, 30_000);
+
+test("an account without a profile is told from one whose server is behind the account's last delete", async () => {
+  await send(GONE, { rev: NEXT, again: false, deleted: true });
+  [page, listed, revision] = [OTHER, listing(GONE), NOW];
+  expect(await visitorSees()).toBe("unavailable");
+  revision = LAST;
+  expect(await visitorSees()).toBe("no_profile");
+  profile = {};
+  expect(await visitorSees()).toEqual(["public", 0]);
 }, 30_000);
 
 test("a card or page the index has nothing of is not shown from a server that is behind the account's last delete", async () => {
   // Another app deletes the card and leaves it on the page. The index keeps the revision, and no row of the card.
   await send(GONE, { rev: NEXT, again: false, deleted: true });
   expect(await rows()).toBe("");
-  [has, page, listed, revision] = [{ [GONE]: CID }, OTHER, listing(GONE), NOW];
+  [has, page, listed, revision, profile] = [{ [GONE]: CID }, OTHER, listing(GONE), NOW, {}];
   expect(await visitorSees()).toBe("unavailable");
   const { apply } = await createIndexWriter(indexer, { quietMs: 0 }).takeTurn(async () => true);
   const write = { action: "create", cid: OTHER, value: listing(GONE) } as const;
@@ -271,7 +287,7 @@ test("a page and a card the index never had stay closed by a finished change unt
     sourceCid: opened,
     rev: NEXT,
   });
-  [has, page, listed] = [{ [KEPT]: CID }, OTHER, listing(KEPT)];
+  [has, page, listed, profile] = [{ [KEPT]: CID }, OTHER, listing(KEPT), {}];
   revision = NOW;
   expect(await visitorSees([finished("")])).toEqual(["only-me", 1]);
   expect(await visitorSees([finished(KEPT)])).toEqual(["public", 0]);

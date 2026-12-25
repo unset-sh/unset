@@ -129,7 +129,7 @@ async function wired(url: string | undefined, identified: boolean) {
       sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
       authorizer: { may: async () => "allow" },
       trust: { allow: async () => "allowed" } as never,
-      members: { has: async () => false, standing: async () => "unknown" } as never,
+      pictureServers: { mayAsk: async () => "unknown" },
       images: { draft: async () => ({ webp: new Uint8Array([1]) }) } as never,
     }),
   );

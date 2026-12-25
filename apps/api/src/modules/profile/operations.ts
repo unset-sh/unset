@@ -14,6 +14,7 @@ import {
   type StoredBlob,
   chosenAvatar,
   PROFILE_COLLECTION,
+  profileIn,
   readField,
 } from "../../shared/records/profile.ts";
 import { type FieldRefusal, type ProfileRecord, parseEdit, withEdit, withAvatar } from "./profile.ts";
@@ -192,12 +193,13 @@ export function createProfiles(options: ProfilesOptions) {
   const store = createVersionedRecord(options.store);
   const profileOf = async (did: Did, { value, cid }: { value: unknown; cid: string }): Promise<OwnProfile> => {
     const handle = await options.handleOf(did);
+    const shown = profileIn(value);
     const fields: { [F in ProfileField]?: string } = {};
     for (const field of ["displayName", "description"] as const) {
-      const read = readField(field, value);
+      const read = readField(field, shown);
       if (read !== undefined) fields[field] = read;
     }
-    const avatar = chosenAvatar(value);
+    const avatar = chosenAvatar(shown);
     return {
       did,
       cid,

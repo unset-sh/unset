@@ -2,6 +2,7 @@
 // and counts chat shows. The accounts and homeserver they use come from wiring/chat-accounts.ts.
 import { createChatUnlock } from "../libs/auth/chat-unlock.ts";
 import { createLiveSessions } from "../libs/auth/live-sessions.ts";
+import { namesIn } from "../libs/atproto/public-profile.ts";
 import { createChatCount, createDoorPasskeys } from "../libs/chat-door/index.ts";
 import { createDoorAskReader, doorKeys } from "../libs/chat-server/index.ts";
 import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
@@ -96,10 +97,10 @@ export async function wireChat(
       : {}),
     // A chat partner's name is their public one: the display name, else a handle that verifies.
     name: async (did) => {
-      const read = await publicProfiles.read(did);
-      if (!read.ok) return null;
-      const { displayName } = read.profile;
-      const handle = read.profile.handle === "handle.invalid" ? undefined : read.profile.handle;
+      const names = namesIn(await publicProfiles.read(did));
+      if (names === undefined) return null;
+      const { displayName } = names;
+      const handle = names.handle === "handle.invalid" ? undefined : names.handle;
       const name = displayName ?? handle;
       if (name === undefined) return null;
       return {

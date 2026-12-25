@@ -488,16 +488,14 @@ describe("publicPage cards", () => {
 describe("publicMember", () => {
   const PROFILE = `at://${DID}/sh.unset.actor.profile/self`;
 
-  test("a member with cards and no profile record is shown with an empty profile", async () => {
+  test("an account with cards and no profile record is not_found", async () => {
     const { read } = readOf(
       new Map<string, unknown>([
         ["page", page([NOTE])],
         [NOTE, note("Hello")],
       ]),
     );
-    const member = await publicMember(DID, read);
-    expect(member.ok && member.profile).toEqual({});
-    expect(member.ok && member.cards.length).toBe(1);
+    expect(await publicMember(DID, read)).toEqual({ ok: false, reason: "not_found" });
   });
 
   test("an account with neither a profile nor a page is not_found", async () => {

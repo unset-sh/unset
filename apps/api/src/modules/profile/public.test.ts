@@ -26,13 +26,12 @@ const noChoices = { get: async () => DISCOVERABILITY_OFF };
 /** The decision for a page everyone may read, asked by someone who may do nothing else. */
 const openPage: Pick<Authorizer, "may"> = { may: async (_who, action) => (action === "read" ? "allow" : "deny") };
 
-const get = (actor: string, read: PublicProfilesPort["read"], member = false) =>
+const get = (actor: string, read: PublicProfilesPort["read"]) =>
   internalApi(
     testDeps({
       publicProfiles: { read },
       discoverability: noChoices,
       sessions: { current: async () => null },
-      members: { has: async () => member, standing: async () => "known" },
       authorizer: openPage,
     }),
   ).handle(new Request(`http://backend/users/${actor}/profile`));
@@ -57,7 +56,7 @@ describe("GET /users/:actor/profile", () => {
     });
   });
 
-  test("a profile says nothing of its member being new, whether or not they saved records yet", async () => {
+  test("a profile says nothing of its member being new", async () => {
     const asked: string[] = [];
     const asNew = (read: PublicProfilesPort["read"]) =>
       internalApi(
@@ -65,7 +64,6 @@ describe("GET /users/:actor/profile", () => {
           publicProfiles: { read },
           discoverability: noChoices,
           sessions: { current: async () => null },
-          members: { has: async () => true, standing: async () => "known" },
           trust: { ...testDeps().trust, newcomer: async (did) => asked.push(did) > 0 },
           authorizer: openPage,
         }),
@@ -79,15 +77,6 @@ describe("GET /users/:actor/profile", () => {
     }));
     expect(page.status).toBe(200);
     expect(await page.json()).not.toHaveProperty("newMember");
-    const empty = await asNew(async () => ({
-      ok: false,
-      reason: "no_records",
-      did: DID as Did,
-      handle: "ada.example.com",
-      style: DEFAULT_STYLE,
-    }));
-    expect(empty.status).toBe(200);
-    expect(await empty.json()).not.toHaveProperty("newMember");
     expect(asked).toEqual([]);
   });
 
@@ -315,26 +304,15 @@ describe("GET /users/:actor/profile", () => {
     expect(((await response.json()) as { cards: unknown }).cards).toEqual(cards);
   });
 
-  test("a member who saved no profile or page yet has their handle and no cards; an account that never joined, none", async () => {
-    const empty: PublicProfilesPort["read"] = async () => ({
+  test("an account without a profile is not_found, whatever else it holds here", async () => {
+    const response = await get(DID, async () => ({
       ok: false,
-      reason: "no_records",
+      reason: "no_profile",
       did: DID as Did,
       handle: "ada.test",
-      style: DEFAULT_STYLE,
-    });
-    const member = await get(DID, empty, true);
-    expect(member.status).toBe(200);
-    expect(await member.json()).toEqual({
-      did: DID,
-      handle: "ada.test",
-      cards: [],
-      restricted: true,
-      unpublished: true,
-      search: { indexable: false },
-      style: DEFAULT_STYLE,
-    });
-    expect((await get(DID, empty, false)).status).toBe(404);
+    }));
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: "not_found" });
   });
 
   test("the member's look is given whatever the page's visibility", async () => {
@@ -356,22 +334,6 @@ describe("GET /users/:actor/profile", () => {
       noPage: true,
     }));
     expect(await kept.json()).toMatchObject({
-      restricted: true,
-      unpublished: true,
-      style,
-    });
-    const unpublished = await get(
-      DID,
-      async () => ({
-        ok: false,
-        reason: "no_records",
-        did: DID as Did,
-        handle: "ada.test",
-        style,
-      }),
-      true,
-    );
-    expect(await unpublished.json()).toMatchObject({
       restricted: true,
       unpublished: true,
       style,

@@ -413,6 +413,19 @@ describe("graph routes", () => {
     expect((await down.handle(send("DELETE", `/me/chosen/${OTHER}`))).status).toBe(503);
   });
 
+  test("an address answers whose account it is, with a profile or without", async () => {
+    const at = async (found: unknown) => {
+      const publicProfiles = { identity: async () => found } as never;
+      const response = await internalApi(testDeps({ sessions: signedIn, authorizer: allowed, publicProfiles })).handle(
+        new Request("http://backend/users/b.test/identity"),
+      );
+      return [response.status, await response.json()];
+    };
+    expect(await at({ ok: true, did: OTHER, handle: "b.test" })).toEqual([200, { did: OTHER, handle: "b.test" }]);
+    expect((await at({ ok: false, reason: "not_found" }))[0]).toBe(404);
+    expect((await at({ ok: false, reason: "unavailable" }))[0]).toBe(503);
+  });
+
   test("the accounts the caller blocked and muted come back named", async () => {
     const app = internalApi(
       testDeps({
@@ -427,10 +440,9 @@ describe("graph routes", () => {
         publicProfiles: {
           read: async () => ({
             ok: false,
-            reason: "no_records",
+            reason: "no_profile",
             did: OTHER,
             handle: "b.test",
-            style: DEFAULT_STYLE,
           }),
         } as never,
       }),

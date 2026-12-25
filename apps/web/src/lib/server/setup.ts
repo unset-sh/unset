@@ -44,6 +44,7 @@ export async function savedSetup(
     return { ok: false, code: refusalCode(read, cookies) };
   }
   const named = profile.ok && profile.profile.displayName !== undefined;
+  const recorded = profile.ok && profile.profile.cid !== "";
   const privacy = page?.ok === true ? page.chosen !== false : null;
   return {
     ok: true,
@@ -52,8 +53,8 @@ export async function savedSetup(
         known.agreed === true ||
         (member.legal?.terms === AGREED_VERSIONS.terms && member.legal.privacy === AGREED_VERSIONS.privacy),
       // A member who went on to choose who sees their page finished this step; removing their name later does not
-      // reopen it, the page falls back to their handle.
-      profile: named || (page?.ok === true ? page.chosen === true : null),
+      // reopen it, the page falls back to their handle. Without a profile record the choice alone does not finish it.
+      profile: named || (recorded && (page?.ok === true ? page.chosen === true : null)),
       privacy,
       passkey:
         passkeys.ok &&

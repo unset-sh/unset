@@ -201,7 +201,7 @@ async function api({
       },
       sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) },
       authorizer: { may: async () => "allow" },
-      members: { standing: async (did: Did) => (did === owner ? "known" : "unknown") },
+      pictureServers: { mayAsk: async (did: Did) => (did === owner ? "yes" : "unknown") },
       libraryImages,
       privateImages,
       communityImages,

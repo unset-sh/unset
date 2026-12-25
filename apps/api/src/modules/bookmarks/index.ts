@@ -73,12 +73,7 @@ export function plugin({ sessions, bookmarks, publicProfiles, communities, autho
         ...(name === undefined ? {} : { displayName: name }),
       };
     }
-    if (read.reason !== "no_records") return null;
-    return {
-      kind: "member",
-      ...(read.handle === undefined ? {} : { handle: read.handle }),
-      ...(read.lastHandle === undefined ? {} : { lastHandle: read.lastHandle }),
-    };
+    return null;
   }
 
   type Presented = {

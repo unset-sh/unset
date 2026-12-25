@@ -79,9 +79,13 @@ export type PublicProfilesPort = {
         hostSaid?: "active" | "nothing";
       }
     | { ok: false; reason: "not_found" | "unavailable" | "failed" }
-    /** The account resolves but holds neither an unset profile nor a page. */
-    | ({ ok: false; reason: "no_records"; did: Did; style: MemberStyle } & HandleNames)
+    /** The account resolves and has no unset profile, so it is no member's. */
+    | ({ ok: false; reason: "no_profile"; did: Did } & HandleNames)
   >;
+  /** Any account on the network, by handle or DID, whether or not it uses unset. */
+  identity(
+    actor: string,
+  ): Promise<({ ok: true; did: Did } & HandleNames) | { ok: false; reason: "not_found" | "unavailable" }>;
   /** Whether the account's own server says that it serves it, asked now; `unknown` when it does not say. */
   servedByHost(did: Did): Promise<"yes" | "no" | "unknown">;
 };
@@ -99,18 +103,6 @@ export type AudiencePagesPort = {
     | { readonly ok: true; readonly cards: readonly PublicCard[] }
     | { readonly ok: false; readonly reason: "forbidden" | "unavailable" }
   >;
-};
-
-/**
- * `has`: whether an account is an unset member (it signed in, or holds a chat account), for one with no records yet.
- * `standing`: `known` when unset.sh knows the account, as a member or through its records in the AppView index, and it
- * has not deleted its unset.sh account; `unrecorded` for such a one while nothing here says whether its host serves it;
- * `hidden` while its host does not serve it, which only the member may look
- * past; else `unknown`. Both throw when the database cannot answer.
- */
-export type MembersPort = {
-  has(did: Did): Promise<boolean>;
-  standing(did: Did): Promise<"known" | "unrecorded" | "hidden" | "unknown">;
 };
 
 /**

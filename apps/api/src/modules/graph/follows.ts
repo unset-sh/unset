@@ -1,7 +1,7 @@
 // A member's follows: the follow itself, their side of it, ending it and the notices to the other account.
 import { inOwnTime } from "../../shared/change-time.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import type { Context, Watch } from "./context.ts";
+import { type Context, mayUseUnset, type Watch } from "./context.ts";
 import { type Closing, type Ended, type Seen, TO_TELL } from "./contracts.ts";
 import {
   blockEnded,
@@ -93,7 +93,9 @@ export function createFollows({
     if (!shut.ok) return fail(shut.failure);
     if (shut.value) return fail("blocked");
     // Nobody is told which: someone away has no page here either.
-    if (!(await ports.isMember(other)) || !(await ports.active(other))) return fail("inbox_missing");
+    if (!(await ports.active(other))) return fail("inbox_missing");
+    const profile = await ports.hasProfile(other);
+    if (profile !== "yes") return fail(profile === "no" ? "inbox_missing" : "pds_unreachable");
     const removalIn = (ended: readonly Closing[]) =>
       ended.filter(isEnded).find((each) => each.actor === other && each.action === "remove_follower");
     const before = await endings.between(me, other);
@@ -328,8 +330,8 @@ export function createFollows({
     const made = await own.get(me, FOLLOW, other);
     if (!made.ok) return fail(made.failure);
     if (made.value !== null) return conflict();
-    // An account that does not use unset has no list here, and no visit.
-    if (dropped.ok || !(await ports.isMember(other))) return DONE;
+    // An account that never used unset has no list here, and no visit.
+    if (dropped.ok || !(await mayUseUnset(ports, other))) return DONE;
     return (await endings.update(ended, { state: "settling", attempt: null })) ? STANDS : fail("failed");
   }
 

@@ -95,8 +95,12 @@ describe("asking and accepting", () => {
     w.gone.add(A);
     await visit(w, B);
     w.gone.delete(A);
-    // Their own record of it is not read: the response is all there is.
-    w.localMembers.delete(B);
+    // Their own record of it cannot be read: the response is all there is.
+    const get = w.ports.own.get.bind(w.ports.own);
+    (w.ports.own as { get: typeof get }).get = (did, collection, rkey) =>
+      did === B && collection === "sh.unset.graph.friend"
+        ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
+        : get(did, collection, rkey);
     await visit(w, A);
     expect(await state(w, A, B)).toBe("accepted, listed");
   });
@@ -140,11 +144,12 @@ describe("asking and accepting", () => {
     // The visit's own read of it goes through; the one for the acceptance does not.
     (w.ports.reader as { list: typeof list }).list = (viewer, space, repo, collection, share) =>
       collection === REQUEST && ++asked > 1 ? Promise.resolve(away) : list(viewer, space, repo, collection, share);
-    w.localMembers.delete(B);
+    onlyTheInbox(w, B);
     await w.graph.reconcile(A);
     expect(asked).toBeGreaterThan(1);
     expect(await state(w, A, B)).toBe("pending");
     asked = Number.NEGATIVE_INFINITY;
+    w.gone.delete(B);
     await visit(w, A);
     expect(await state(w, A, B)).toBe("accepted, listed");
   });

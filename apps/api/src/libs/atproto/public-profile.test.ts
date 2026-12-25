@@ -7,7 +7,7 @@ import type { Fetch } from "../egress/library-fetch.ts";
 import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
 import type { AppviewIndex, Standing } from "../postgres/appview-index.ts";
 import { didDocument, identityOver } from "./identity.fake.ts";
-import { createPublicProfiles } from "./public-profile.ts";
+import { createPublicProfiles, namesIn } from "./public-profile.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 
@@ -284,7 +284,8 @@ describe("the member's look", () => {
   test("is the page's own when it carries one, and the page is asked for once", async () => {
     const asked: string[] = [];
     const own = { cards: [], style: { accent: "blue" } };
-    const read = await reader({ "sh.unset.actor.style": { accent: "rose" } }, (collection) => {
+    const held = { "sh.unset.actor.profile": {}, "sh.unset.actor.style": { accent: "rose" } };
+    const read = await reader(held, (collection) => {
       asked.push(collection);
       return collection === "sh.unset.actor.page"
         ? Response.json({ uri: `at://${DID}/${collection}/self`, value: own })
@@ -300,10 +301,106 @@ describe("the member's look", () => {
       expect(read).toMatchObject({ ok: true, profile: { displayName: "Ada" }, style: DEFAULT_STYLE });
     }
   });
+});
 
-  test("goes with an account that holds neither a profile nor a page", async () => {
-    const read = await reader({ "sh.unset.actor.style": { accent: "green" } }, missing).read(DID);
-    expect(read).toMatchObject({ ok: false, reason: "no_records", style: { accent: "green", typography: "default" } });
+describe("an account without a profile", () => {
+  const HANDLE = "ada.unset.sh";
+  const PROFILE = { "sh.unset.actor.profile": { displayName: "Ada" } };
+  const PAGE = { "sh.unset.actor.page": { cards: [], visibility: "public" } };
+  const AVATAR = {
+    $type: "blob",
+    ref: { $link: "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy" },
+    mimeType: "image/webp",
+    size: 10,
+  };
+  const reader = (
+    records: Record<string, unknown>,
+    standing: Standing = "active",
+    pds?: (collection: string) => Response,
+  ) => {
+    const asked: string[] = [];
+    const fetch: Fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.host === "plc.test") return Response.json(didDocument(DID, "https://pds.test", [HANDLE]));
+      if (url.host !== "pds.test") return new Response("", { status: 404 });
+      const collection = url.searchParams.get("collection") ?? "";
+      asked.push(collection);
+      return pds?.(collection) ?? Response.json({ error: "RecordNotFound", message: "no record" }, { status: 400 });
+    };
+    const identity = identityOver({ fetch, txt: async () => [`did=${DID}`] });
+    return { asked, profiles: createPublicProfiles({ fetch, identity, index: indexOf(records, standing) }) };
+  };
+
+  test("is no member's, with or without a page, and no profile is made up for it", async () => {
+    const none = { ok: false, reason: "no_profile", did: DID, handle: HANDLE } as const;
+    expect(await reader({}).profiles.read(DID)).toEqual(none);
+    expect(await reader(PAGE).profiles.read(DID)).toEqual({ ...none, page: true });
+  });
+
+  test("is not told of while its server cannot be asked", async () => {
+    const { profiles } = reader(PAGE, "active", () => new Response("", { status: 500 }));
+    expect(await profiles.read(DID)).toEqual({ ok: false, reason: "unavailable" });
+  });
+
+  test.each([
+    ["another type", { $type: "sh.unset.actor.page", displayName: "Ada", description: "Hi", avatar: AVATAR }, {}],
+    ["fields of a wrong type", { $type: "sh.unset.actor.profile", displayName: ["Ada"], avatar: "x" }, {}],
+    [
+      "one field of a wrong type",
+      { $type: "sh.unset.actor.profile", displayName: "Ada", description: 7 },
+      { displayName: "Ada" },
+    ],
+    ["no type, and text over its limit", { displayName: "a".repeat(5000), description: "Hi" }, { description: "Hi" }],
+    ["no type and no fields", {}, {}],
+    ["no type, and an avatar", { avatar: AVATAR }, { avatar: AVATAR.ref.$link }],
+  ])("is not one whose profile has %s: a member, without what cannot be used", async (_what, value, shown) => {
+    const cid = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+    const live = (collection: string) =>
+      collection === "sh.unset.actor.profile"
+        ? Response.json({ uri: `at://${DID}/${collection}/self`, cid, value })
+        : Response.json({ error: "RecordNotFound", message: "no record" }, { status: 400 });
+    // From the index, and from the member's own server, which holds what the index refuses.
+    for (const from of [reader({ "sh.unset.actor.profile": value }), reader({}, "active", live)]) {
+      const read = await from.profiles.read(DID);
+      expect(read.ok && read.profile).toEqual({ did: DID, handle: HANDLE, ...shown });
+      expect(await from.profiles.displayName(DID)).toBe("displayName" in shown ? shown.displayName : undefined);
+      expect(await from.profiles.hasProfile(DID)).toBe("yes");
+    }
+  });
+
+  test("is told from one that nobody could look up", async () => {
+    expect(await reader({}).profiles.hasProfile(DID)).toBe("no");
+    expect(await reader(PAGE).profiles.hasProfile(DID)).toBe("no");
+    for (const status of [429, 500, 503])
+      expect(await reader({}, "active", () => new Response("", { status })).profiles.hasProfile(DID)).toBe("unknown");
+    // Erased here, whatever its server still has; nothing is asked of one whose standing keeps it from being read.
+    const said = { erased: "no", inactive: "unknown", unavailable: "unknown" } as const;
+    for (const standing of ["erased", "inactive", "unavailable"] as const) {
+      const { asked, profiles } = reader(PROFILE, standing);
+      expect([await profiles.hasProfile(DID), asked]).toEqual([said[standing], []]);
+    }
+  });
+
+  test("goes by its handle in chat and to plugins while it has a page, and by nothing without one", async () => {
+    const names = async (records: Record<string, unknown>) => namesIn(await reader(records).profiles.read(DID));
+    expect(await names({ ...PROFILE, ...PAGE })).toMatchObject({ displayName: "Ada", handle: HANDLE });
+    expect(await names(PAGE)).toMatchObject({ handle: HANDLE });
+    expect(await names({})).toBeUndefined();
+  });
+
+  test("is still found by its address, and none of its records are read for that", async () => {
+    const { asked, profiles } = reader({});
+    expect(await profiles.identity(HANDLE)).toEqual({ ok: true, did: DID, handle: HANDLE });
+    expect(asked).toEqual([]);
+  });
+
+  test("an address says nothing of an account that was erased here or that its host does not serve", async () => {
+    for (const standing of ["erased", "inactive"] as const) {
+      const { profiles } = reader({ ...PROFILE, ...PAGE }, standing);
+      expect(await profiles.identity(DID)).toEqual({ ok: false, reason: "not_found" });
+    }
+    const { profiles } = reader(PROFILE, "unavailable");
+    expect(await profiles.identity(DID)).toEqual({ ok: false, reason: "unavailable" });
   });
 });
 

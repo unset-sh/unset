@@ -92,7 +92,7 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
     Promise.all(
       entries.map(async (entry) => {
         const read = await within(publicProfiles.read(entry.did), NAME_PATIENCE_MS, UNREAD_PROFILE);
-        const { handle, lastHandle } = read.ok ? read.profile : read.reason === "no_records" ? read : NO_NAMES;
+        const { handle, lastHandle } = read.ok ? read.profile : read.reason === "no_profile" ? read : NO_NAMES;
         const displayName = read.ok ? read.profile.displayName : undefined;
         return {
           ...entry,
@@ -356,17 +356,14 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         },
       },
       async ({ params, status }) => {
-        const read = await publicProfiles.read(params.actor);
-        if (read.ok || read.reason === "no_records") {
-          const { did, handle, lastHandle } = read.ok ? read.profile : read;
-          return {
-            did: did as Did,
-            ...(handle === undefined ? {} : { handle }),
-            ...(lastHandle === undefined ? {} : { lastHandle }),
-          };
+        const found = await publicProfiles.identity(params.actor);
+        if (!found.ok) {
+          return found.reason === "not_found"
+            ? status(404, problem(404, "not_found"))
+            : refusal(status, "pds_unreachable");
         }
-        if (read.reason === "not_found") return status(404, problem(404, "not_found"));
-        return refusal(status, read.reason === "unavailable" ? "pds_unreachable" : "failed");
+        const { ok: _ok, ...account } = found;
+        return account;
       },
     )
     .get(

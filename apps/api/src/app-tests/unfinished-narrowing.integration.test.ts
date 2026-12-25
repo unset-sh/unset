@@ -853,7 +853,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     },
   };
   const blocked = new Set<Did>();
-  let standing: () => Promise<"known" | "hidden"> = async () => "known";
+  let mayAsk: () => Promise<"yes" | "never"> = async () => "yes";
   const profiles: ReturnType<typeof createPublicProfiles> = createPublicProfiles(
     online({
       index: createAppviewIndex(pool),
@@ -952,7 +952,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
         ...testDeps().images,
         draft: async () => ({ webp: BYTES, width: 4, height: 3, saved: async () => undefined }),
       },
-      members: { has: async () => true, standing: () => standing() },
+      pictureServers: { mayAsk: () => mayAsk() },
       discoverability: {
         get: async () => ({ searchEngines: true, aiSearch: false, title: "Found by this", description: "" }),
       },
@@ -1046,7 +1046,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     },
     /** What our own database says of the account from now on. */
     stand: (now: "hidden" | "no answer") => {
-      standing = async () => (now === "hidden" ? now : noAnswer());
+      mayAsk = async () => (now === "hidden" ? "never" : noAnswer());
     },
     block: (viewer: "stranger" | "follower" | "friend") => blocked.add(VIEWERS[viewer]),
     /** Whether the page says it is kept from `viewer`. */
@@ -5897,15 +5897,16 @@ describe("when the member's page is not there", () => {
     });
     expect([closed.status, closed.body.code]).toEqual([409, "page_gone"]);
     await settle(w);
-    // No page or profile is made for it, and nobody else sees a card meanwhile.
+    // No page or profile is made for it, and without a profile they are nobody's member to anyone else.
+    const asVisitor = async () => (await w.askAs("visitor", `/users/${w.owner}/profile`)).status;
     for (const path of [PAGE, `${PROFILE_COLLECTION}/self`]) expect(w.open.records.has(path)).toBe(false);
-    expect((await w.everyone()).visitor).toEqual([]);
+    expect(await asVisitor()).toBe(404);
     expect((await w.recorded()).some(([, , state]) => state === "moving")).toBe(true);
     expect((await setPage(w, "public")).status).toBe(200);
     await settle(w);
     expect((await w.recorded()).filter(([, , state]) => state === "moving" || state === "settling")).toEqual([]);
     expect(w.open.records.has(`${CARD_COLLECTION}/${OTHER}`)).toBe(false);
-    expect((await w.everyone()).visitor).toEqual([]);
+    expect(await asVisitor()).toBe(404);
   });
 
   test("the page job makes no page for a change to one that has gone, and leaves it to the member", async () => {

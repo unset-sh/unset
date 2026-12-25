@@ -202,8 +202,10 @@ export type GraphPorts = {
   };
   /** What members ended and is not finished; everything here holds to it before the records do. */
   readonly ended: AccessEnded;
-  /** Whether the account uses unset, so it has an inbox a request can reach. */
-  readonly isMember: (did: Did) => Promise<boolean>;
+  /** Whether the account has a profile, so it is a member's. `unknown`: nobody could say now, which is never a no. */
+  readonly hasProfile: (did: Did) => Promise<"yes" | "no" | "unknown">;
+  /** Whether the account signed in here or has chat, whatever became of its profile: records of unset's may be theirs. */
+  readonly knownHere: (did: Did) => Promise<boolean>;
   /**
    * Whether the host of `did`'s account serves it. While it does not, nobody is let in to what is theirs, nothing of
    * theirs is sent or published, and what takes away goes on; the rest is done in the visit their return asks for.

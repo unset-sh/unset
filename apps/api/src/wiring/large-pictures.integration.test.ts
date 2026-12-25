@@ -17,7 +17,7 @@ import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
-import { createMembers } from "../libs/postgres/members.ts";
+import { createPictureServers } from "../libs/postgres/picture-servers.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { DISCOVERABILITY_OFF } from "../modules/profile/discoverability/discoverability.ts";
@@ -151,7 +151,7 @@ async function world(bytes: Uint8Array<ArrayBuffer>, size = bytes.length) {
       privateCards: cards.pageCards.private,
       audiences: { ...cards.copies, ...cards.levelTurns },
       pageChanges: { enqueue: cards.pageChanges.enqueue },
-      members: createMembers(pool),
+      pictureServers: createPictureServers(pool),
       discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },
       privatePages: createPrivatePages(pdsCall),
       libraryImages: images.libraryImages,
@@ -242,6 +242,16 @@ async function world(bytes: Uint8Array<ArrayBuffer>, size = bytes.length) {
       cards: [{ uri: `at://${did}/${CARD_COLLECTION}/${CARD}` }],
     }),
   ]);
+  const putProfile = async (fields: object) => {
+    const record = { $type: "sh.unset.actor.profile", createdAt: NOW, ...fields };
+    const put = await fetch(`${pds.url}/xrpc/com.atproto.repo.putRecord`, {
+      method: "POST",
+      headers: { authorization: owner.bearer, "content-type": "application/json" },
+      body: JSON.stringify({ repo: did, collection: record.$type, rkey: "self", validate: false, record }),
+    });
+    if (!put.ok) throw new Error(`the profile: ${put.status} ${await put.text()}`);
+  };
+  await putProfile({});
   /** The page job's try. */
   const work = () => cards.levelTurns.run(did, () => cards.finishPage(did));
   await work();
@@ -271,15 +281,7 @@ async function world(bytes: Uint8Array<ArrayBuffer>, size = bytes.length) {
     calledPrivate: async () =>
       ((await own("GET", "/me/pictures")) as { data: { private?: true }[] }).data.map((each) => each.private === true),
     /** Another app names the picture's file in the member's public profile, whatever the field. */
-    inProfile: async (field: string) => {
-      const record = { $type: "sh.unset.actor.profile", createdAt: NOW, [field]: blob };
-      const put = await fetch(`${pds.url}/xrpc/com.atproto.repo.putRecord`, {
-        method: "POST",
-        headers: { authorization: owner.bearer, "content-type": "application/json" },
-        body: JSON.stringify({ repo: did, collection: record.$type, rkey: "self", validate: false, record }),
-      });
-      if (!put.ok) throw new Error(`the profile: ${put.status} ${await put.text()}`);
-    },
+    inProfile: (field: string) => putProfile({ [field]: blob }),
     /** What `viewer` gets for the picture on the member's page: its file, named, or the status. */
     picture: async (viewer: Did | null) => {
       const answer = await ask(viewer, "GET", `/users/${did}/images/${PICTURE}/${version}`);

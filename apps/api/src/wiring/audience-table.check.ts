@@ -16,7 +16,7 @@ import { keptLoopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
-import { createMembers } from "../libs/postgres/members.ts";
+import { createPictureServers } from "../libs/postgres/picture-servers.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createGraph } from "../modules/graph/graph.ts";
@@ -133,7 +133,7 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
         ...cards.levelTurns,
       },
       pageChanges: { enqueue: cards.pageChanges.enqueue },
-      members: createMembers(pool),
+      pictureServers: createPictureServers(pool),
       discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },
       privatePages: createPrivatePages(pdsCall),
       audiencePages: createAudiencePages(newReader),
@@ -212,6 +212,7 @@ const keyOf = (card: Card) => `3n3pfgfshrz2${"abcdefg"[CARDS.indexOf(card)]}`;
 
 /** A member with a public page that has one card for each level, each set through the route. */
 async function ownerWithCards(api: Api, owner: Placed) {
+  await put(owner, "sh.unset.actor.profile", MAIN_PAGE, { createdAt: CREATED });
   const cids = new Map<Card, string>();
   for (const card of CARDS) cids.set(card, await put(owner, CARD_COLLECTION, keyOf(card), content(card)));
   const cards = CARDS.map((card) => entry(owner.did, keyOf(card)));
@@ -369,6 +370,7 @@ test("a card goes with its page from friends to followers, and back, and one for
   const cids = new Map<Card, string>();
   for (const card of ["same", "friends"] as const)
     cids.set(card, await put(owner, CARD_COLLECTION, keyOf(card), content(card)));
+  await put(owner, "sh.unset.actor.profile", MAIN_PAGE, { createdAt: CREATED });
   const cards = [...cids.keys()].map((card) => entry(owner.did, keyOf(card)));
   await put(owner, PAGE_COLLECTION, MAIN_PAGE, { createdAt: CREATED, visibility: "public", cards });
   await api.settle(owner.did);

@@ -19,7 +19,7 @@ import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { askForPrivateSpace } from "../libs/atproto/pds/private-space-check.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
 import type { GroupGrantStore } from "../libs/postgres/group-grants.ts";
-import { createMembers } from "../libs/postgres/members.ts";
+import { createKnownAccounts } from "../libs/postgres/known-accounts.ts";
 import {
   createOAuthSessionStore,
   createOAuthStateStore,
@@ -53,7 +53,6 @@ export async function createAtprotoRuntime(
     commit: config.UNSET_COMMIT,
   });
   const plcUrl = new URL(config.PLC_URL);
-  const members = createMembers(pool);
   const identity = createIdentity({
     network: createIdentityNetwork({
       guard,
@@ -68,7 +67,7 @@ export async function createAtprotoRuntime(
     absentTtlMs: config.IDENTITY_ABSENT_TTL_S * 1000,
     max: config.IDENTITY_CACHE_MAX,
     ownDid: serviceDid(config.WEB_ORIGIN),
-    isMember: (did) => members.has(did),
+    isMember: (did) => createKnownAccounts(pool).signedInOrInChat(did),
     onUnexpected: (error) => log.logError(error),
   });
   const oauthFetch = libraryFetch(guard);

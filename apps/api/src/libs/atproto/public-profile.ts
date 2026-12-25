@@ -22,7 +22,7 @@ import {
   publicPage,
   type PublicRecordRead,
 } from "../../shared/documents/public-page.ts";
-import { chosenAvatar, PROFILE_COLLECTION, readField } from "../../shared/records/profile.ts";
+import { chosenAvatar, PROFILE_COLLECTION, profileIn, readField } from "../../shared/records/profile.ts";
 import { type MemberStyle, publicStyle, STYLE_COLLECTION } from "../../shared/documents/style.ts";
 import { type Did, type HandleNames, identityErrorIn, publicNamesOf } from "../../shared/identity/index.ts";
 import {
@@ -69,13 +69,25 @@ export type PublicProfileResult =
       readonly hostSaid?: "active" | "nothing";
     }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
-  /** The account resolves but holds neither an unset profile nor a page. */
+  /** The account resolves and its own server has no unset profile, so it is no member's. `page`: it has a page record. */
   | (HandleNames & {
       readonly ok: false;
-      readonly reason: "no_records";
+      readonly reason: "no_profile";
       readonly did: Did;
-      readonly style: MemberStyle;
+      readonly page?: true;
     });
+
+/** What an account goes by in chat and to plugins: its profile's names, or its handle while only its page is left. */
+export const namesIn = (
+  read: PublicProfileResult,
+): Pick<PublicProfile, "did" | "handle" | "displayName"> | undefined => {
+  if (read.ok) return read.profile;
+  return read.reason === "no_profile" && read.page ? read : undefined;
+};
+
+export type AccountIdentity =
+  | (HandleNames & { readonly ok: true; readonly did: Did })
+  | { readonly ok: false; readonly reason: "not_found" | "unavailable" };
 
 export type PublicProfileOptions = {
   readonly fetch: Fetch;
@@ -133,9 +145,11 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const head = (await (latest ??= readLatestCommit(fetch, host, did)))?.rev;
       const record = await readPublicRecord(fetch, host, did, collection, rkey);
       if (record.ok) return { ...record, head, known };
-      // No page reads as a public one, so it is believed only from a PDS that is not behind.
-      const noPage = collection === PAGE_COLLECTION && rkey === MAIN_PAGE && record.reason === "not_found";
-      return noPage && !isCurrent([], WHOLE_PAGE, { head, known }) ? { ok: false, reason: "unavailable" } : record;
+      // No page reads as a public one, and no profile as no member, so each is believed only from a PDS that is not behind.
+      const none = (collection === PAGE_COLLECTION || collection === PROFILE_COLLECTION) && rkey === MAIN_PAGE;
+      return none && record.reason === "not_found" && !isCurrent([], WHOLE_PAGE, { head, known })
+        ? { ok: false, reason: "unavailable" }
+        : record;
     };
     const ahead = new Map<string, IndexRead>();
     /** Asks the index for the page's cards at once; `read` answers each from it, for this visit only. */
@@ -220,7 +234,38 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const records = recordReader(did, standing, () => options.identity.pdsOf(did));
       const profile = await records.read(PROFILE_COLLECTION, MAIN_PAGE);
       if (records.hidden() || !profile.ok) return undefined;
-      return readField("displayName", profile.value)?.trim() || undefined;
+      return readField("displayName", profileIn(profile.value))?.trim() || undefined;
+    },
+
+    /**
+     * Whether the DID has a profile record, whatever is in it, so is a member's: from the index, else from its own
+     * server. `unknown` when neither could say, and for an account its host does not serve; an erased one has none here.
+     */
+    async hasProfile(did: Did): Promise<"yes" | "no" | "unknown"> {
+      const standing = await standingOf(did);
+      if (standing === "erased") return "no";
+      if (standing === "inactive" || standing === "unavailable") return "unknown";
+      const records = recordReader(did, standing, () => options.identity.pdsOf(did));
+      const profile = await records.read(PROFILE_COLLECTION, MAIN_PAGE);
+      if (records.hidden()) return "unknown";
+      if (profile.ok) return "yes";
+      return profile.reason === "not_found" ? "no" : "unknown";
+    },
+
+    /**
+     * Whose account `actor` is and what it is called, whether or not it uses unset; one erased here, or that its host
+     * is known not to serve, is `not_found`. Reads no record.
+     */
+    async identity(actor: string): Promise<AccountIdentity> {
+      try {
+        const { did, handle, pds } = await options.identity.resolve(actor);
+        const standing = await standingOf(did);
+        if (standing === "unavailable") return { ok: false, reason: "unavailable" };
+        if (standing === "erased" || standing === "inactive" || pds === null) return { ok: false, reason: "not_found" };
+        return { ok: true, did, ...publicNamesOf(handle) };
+      } catch (error) {
+        return { ok: false, reason: identityFailure(error) };
+      }
     },
 
     /** Whether the account's own server says that it serves it, asked now; `unknown` when it does not say. */
@@ -307,13 +352,14 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       ]);
       if (records.hidden() && !own) return { ok: false, reason: "not_found" };
       if (!member.ok) {
-        return member.reason === "not_found"
-          ? { ok: false, reason: "no_records", did: resolved.did, ...names, style }
-          : member;
+        if (member.reason !== "not_found") return member;
+        const { ok: page } = await record(PAGE_COLLECTION, MAIN_PAGE);
+        return { ok: false, reason: "no_profile", did: resolved.did, ...names, ...(page ? { page } : {}) };
       }
-      const displayName = readField("displayName", member.profile);
-      const description = readField("description", member.profile);
-      const chosen = chosenAvatar(member.profile);
+      const shown = profileIn(member.profile);
+      const displayName = readField("displayName", shown);
+      const description = readField("description", shown);
+      const chosen = chosenAvatar(shown);
       const hidden = chosen !== undefined && isAvatarGone(pictures, chosen, member.profileHad);
       const avatar = hidden ? undefined : chosen;
       const held = heldLevels(narrowings);

@@ -33,7 +33,7 @@ import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createDiscoverabilityStore } from "../libs/postgres/discoverability-store.ts";
-import { createMembers } from "../libs/postgres/members.ts";
+import { createPictureServers } from "../libs/postgres/picture-servers.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
@@ -389,7 +389,7 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
         }),
       ),
       discoverability: { get: async () => ({ searchEngines: false, aiSearch: false }) as never },
-      members: createMembers(pool),
+      pictureServers: createPictureServers(pool),
       searchPeople: async (words, excluded) => ({
         people: (await index.people(words, 50, excluded)).map((row) => personOf(row, { status: "invalid" })),
         more: false,
@@ -574,7 +574,8 @@ beforeAll(async () => {
     const repo = memoryRepo(owner);
     repo.fill(undefined, ["public"]);
     inRepo.set(owner, repo.repo);
-    // No profile beside it, so that people search, which answers 50 at most, stays about the others.
+    // A profile with no name, so that people search, which answers 50 at most, stays about the others.
+    await indexed(owner, "sh.unset.actor.profile", { $type: "sh.unset.actor.profile" });
     for (const [path, value] of repo.records) await indexed(owner, path.split("/")[0] ?? "", value, path.split("/")[1]);
     // What the worker records when it reads the new page.
     await recordLevel(owner, authzLevel(readVisibility({})));
@@ -1111,102 +1112,185 @@ describe("cards the public repo holds for fewer people", () => {
   });
 });
 
-describe("the pictures of a member whose account the index has not heard of", () => {
+describe("a member's pictures, by what is known of the account here", () => {
+  /** On a server the index never hears of: signed in here, and no row of theirs is indexed. */
   const ELSEWHERE = did("elsewhere");
+  /** Signed in here, and made no profile. */
+  const BARE = did("bareaccount");
+  const NOBODY = did("nobody");
   const [rkey, cid] = ["3n3pfgfshrz2d", "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy"];
-  const records = new Map<string, unknown>([
-    ["sh.unset.actor.profile/self", PROFILE],
-    [
-      `${PAGE_COLLECTION}/${MAIN_PAGE}`,
-      {
-        $type: PAGE_COLLECTION,
-        visibility: "public",
-        cards: [{ uri: `at://${ELSEWHERE}/${CARD_COLLECTION}/${rkey}` }],
-      },
-    ],
-    [
-      `${CARD_COLLECTION}/${rkey}`,
-      {
-        $type: CARD_COLLECTION,
-        content: {
-          $type: "sh.unset.card.pictures",
-          images: [{ image: { uri: `at://${ELSEWHERE}/sh.unset.embed.image/${rkey}`, cid }, alt: "" }],
-        },
-      },
-    ],
-  ]);
-  /** The status of their card picture and avatar for `viewer`, and which files were asked for. */
-  const pictures = async (viewer: Did | null) => {
+  const pictureCard = (owner: Did) => ({
+    $type: CARD_COLLECTION,
+    content: {
+      $type: "sh.unset.card.pictures",
+      images: [{ image: { uri: `at://${owner}/sh.unset.embed.image/${rkey}`, cid }, alt: "" }],
+    },
+  });
+  const page = (owner: Did, level: string) => ({
+    $type: PAGE_COLLECTION,
+    visibility: level,
+    cards: [{ uri: `at://${owner}/${CARD_COLLECTION}/${rkey}` }],
+  });
+  const serve = (owner: Did, level = "public", profile: object | null = PROFILE) =>
+    served.set(
+      owner,
+      new Map<string, unknown>([
+        ...(profile === null ? [] : [["sh.unset.actor.profile/self", profile] as const]),
+        [`${PAGE_COLLECTION}/${MAIN_PAGE}`, page(owner, level)],
+        [`${CARD_COLLECTION}/${rkey}`, pictureCard(owner)],
+      ]),
+    );
+  /** The status of `owner`'s card picture and avatar for `viewer`, and which files were asked for, and where. */
+  const pictures = async (owner: Did, viewer: Did | null, community = false) => {
     const asked: string[] = [];
     const file = (from: string) => async () => {
       asked.push(from);
       return { ok: true as const, bytes: new Uint8Array([1]) };
     };
-    const app = api({}, { libraryImages: { read: file("repo"), readAvatar: file("avatar") } });
+    const ports = {
+      libraryImages: {
+        read: file("repo"),
+        // As the real one: the profile names the avatar.
+        readAvatar: async (whose: string) =>
+          served.get(whose as Did)?.has("sh.unset.actor.profile/self")
+            ? file("avatar")()
+            : { ok: false as const, reason: "not_found" as const },
+      },
+      ...(community ? { communityImages: file("community"), communityAvatars: file("community avatar") } : {}),
+    };
     const headers = viewer === null ? {} : { authorization: `Bearer ${tokens.get(viewer)}` };
     const statuses: number[] = [];
     for (const path of [`images/${rkey}/${cid}`, "avatar"])
-      statuses.push((await app.handle(new Request(`http://backend/users/${ELSEWHERE}/${path}`, { headers }))).status);
+      statuses.push(
+        (await api({}, ports).handle(new Request(`http://backend/users/${owner}/${path}`, { headers }))).status,
+      );
     return { statuses, asked };
   };
-  const ALL = { statuses: [200, 200], asked: ["repo", "avatar"] };
 
   beforeAll(async () => {
-    tokens.set(ELSEWHERE, await members.signIn(ELSEWHERE));
-    served.set(ELSEWHERE, records);
+    for (const owner of [ELSEWHERE, BARE]) tokens.set(owner, await members.signIn(owner));
+    serve(ELSEWHERE);
     // What the worker records when it reads the page, whichever server it is on.
     const levels = createProfileLevels(pool);
     await levels.record(ELSEWHERE, "public", await levels.readingNow());
   });
-  afterAll(() => void served.delete(ELSEWHERE));
+  afterAll(() => {
+    for (const owner of [ELSEWHERE, BARE, NOBODY]) served.delete(owner);
+  });
+
+  test("a member the index knows nothing of keeps theirs for others, also signed out", async () => {
+    await sql.run(`DELETE FROM app.oauth_session WHERE did = '${ELSEWHERE}'`);
+    for (const viewer of [null, VIEWERS.stranger])
+      expect(await pictures(ELSEWHERE, viewer)).toEqual({ statuses: [200, 200], asked: ["repo", "avatar"] });
+  });
 
   describe.each([
-    ["nor their records", async (): Promise<void> => undefined],
+    ["the index knows nothing of", async (): Promise<void> => undefined],
     [
-      "though it has their records",
+      "the index has the records of, and not the account",
       async (): Promise<void> => {
-        for (const [path, value] of records)
-          await indexed(ELSEWHERE, path.split("/")[0] ?? "", value, path.split("/")[1]);
+        await indexed(ELSEWHERE, "sh.unset.actor.profile", PROFILE);
+        for (const [path, value] of served.get(ELSEWHERE) ?? [])
+          if (!path.startsWith("sh.unset.actor.profile"))
+            await indexed(ELSEWHERE, path.split("/")[0] ?? "", value, path.split("/")[1]);
       },
     ],
-  ] as const)("%s", (_what, before) => {
+  ] as const)("a member %s", (_what, before) => {
     beforeAll(before);
     afterAll(() => sql.run(`DELETE FROM appview.record WHERE did = '${ELSEWHERE}'`));
     afterEach(() => void hosted.delete(ELSEWHERE));
 
-    test("are given to nobody else while their server says it does not serve them", async () => {
+    test("has no picture here while their server says it does not serve them", async () => {
       hosted.set(ELSEWHERE, "inactive");
       for (const viewer of [null, VIEWERS.stranger])
-        expect(await pictures(viewer)).toEqual({ statuses: [404, 404], asked: [] });
+        expect(await pictures(ELSEWHERE, viewer)).toEqual({ statuses: [404, 404], asked: [] });
     });
 
-    test("are not given for now while their server does not say", async () => {
+    test("has none for now while their server does not say", async () => {
       hosted.set(ELSEWHERE, "no answer");
       for (const viewer of [null, VIEWERS.stranger])
-        expect(await pictures(viewer)).toEqual({ statuses: [503, 503], asked: [] });
+        expect(await pictures(ELSEWHERE, viewer)).toEqual({ statuses: [503, 503], asked: [] });
     });
 
-    test("stay the member's own to see, whatever their server says", async () => {
+    test("keeps their own to see, whatever their server says", async () => {
+      tokens.set(ELSEWHERE, await members.signIn(ELSEWHERE));
       for (const says of ["inactive", "no answer"] as const) {
         hosted.set(ELSEWHERE, says);
-        expect(await pictures(ELSEWHERE)).toEqual(ALL);
+        expect(await pictures(ELSEWHERE, ELSEWHERE)).toEqual({ statuses: [200, 200], asked: ["repo", "avatar"] });
       }
     });
 
-    test("are given once it says that it serves them, asked once for each", async () => {
+    test("has them once it says that it does, asked once for each", async () => {
       statusAsked.length = 0;
-      expect(await pictures(null)).toEqual(ALL);
+      expect(await pictures(ELSEWHERE, null)).toEqual({ statuses: [200, 200], asked: ["repo", "avatar"] });
       expect(statusAsked).toEqual([ELSEWHERE, ELSEWHERE]);
     });
 
-    test("need no question once the account is recorded here", async () => {
-      await sql.run(`INSERT INTO appview.account (did, active, status, updated_at)
-        VALUES ('${ELSEWHERE}', true, 'active', now())`);
+    test("is not asked about at all once the account is recorded here", async () => {
+      await sql.run(
+        `INSERT INTO appview.account (did, active, status, updated_at) VALUES ('${ELSEWHERE}', true, 'active', now())`,
+      );
       statusAsked.length = 0;
-      expect(await pictures(null)).toEqual(ALL);
+      expect(await pictures(ELSEWHERE, null)).toEqual({ statuses: [200, 200], asked: ["repo", "avatar"] });
       expect(statusAsked).toEqual([]);
       await sql.run(`DELETE FROM appview.account WHERE did = '${ELSEWHERE}'`);
     });
+  });
+
+  test("being known here shows nobody a picture that the page keeps from them", async () => {
+    serve(ELSEWHERE, "only-me");
+    for (const viewer of [null, VIEWERS.stranger])
+      expect(await pictures(ELSEWHERE, viewer)).toEqual({ statuses: [404, 200], asked: ["avatar"] });
+    serve(ELSEWHERE);
+  });
+
+  test("a profile nobody confirmed shows nobody a picture that the page keeps from them", async () => {
+    await sql.run(`INSERT INTO appview.record (did, collection, rkey, cid, rev, value, unconfirmed)
+      VALUES ('${NOBODY}', 'sh.unset.actor.profile', 'self', 'bafy', '${REV}', '{}', true)`);
+    serve(NOBODY);
+    expect((await pictures(NOBODY, null)).statuses).toEqual([200, 200]);
+    serve(NOBODY, "only-me");
+    expect(await pictures(NOBODY, null)).toEqual({ statuses: [404, 200], asked: ["avatar"] });
+    await sql.run(`DELETE FROM appview.record WHERE did = '${NOBODY}'`);
+  });
+
+  test("someone signed in here without a profile has no avatar and no page for a picture to be on", async () => {
+    expect(await pictures(BARE, VIEWERS.stranger)).toEqual({ statuses: [404, 404], asked: [] });
+    serve(BARE, "public", null);
+    expect(await pictures(BARE, VIEWERS.stranger)).toEqual({ statuses: [404, 404], asked: [] });
+  });
+
+  test("an address nobody here knows has none, and nothing is asked of its server", async () => {
+    serve(NOBODY);
+    expect(await pictures(NOBODY, VIEWERS.stranger)).toEqual({ statuses: [404, 404], asked: [] });
+    // Unless it is a community on the group host, which answers for itself.
+    expect(await pictures(NOBODY, null, true)).toEqual({
+      statuses: [200, 200],
+      asked: ["community", "community avatar"],
+    });
+  });
+
+  test.each([
+    ["erased", "app.erased_member", "(did) VALUES ("],
+    ["being erased", "app.erasure_pending", "(next_at, did) VALUES (now(), "],
+    ["not served by their host", "appview.account", "(active, status, did) VALUES (false, 'suspended', "],
+  ] as const)("a member who is %s has none for others, whatever is left of them here", async (_what, table, values) => {
+    tokens.set(ELSEWHERE, await members.signIn(ELSEWHERE));
+    await sql.run(`INSERT INTO ${table} ${values}'${ELSEWHERE}')`);
+    await indexed(ELSEWHERE, "sh.unset.actor.profile", PROFILE);
+    try {
+      for (const viewer of [null, VIEWERS.stranger])
+        expect(await pictures(ELSEWHERE, viewer, true)).toEqual({ statuses: [404, 404], asked: [] });
+      // Their own page still shows to a member who is only inactive, and so do its pictures.
+      expect(await pictures(ELSEWHERE, ELSEWHERE, true)).toEqual(
+        table === "appview.account"
+          ? { statuses: [200, 200], asked: ["repo", "avatar"] }
+          : { statuses: [404, 404], asked: [] },
+      );
+    } finally {
+      await sql.run(`DELETE FROM ${table} WHERE did = '${ELSEWHERE}'`);
+      await sql.run(`DELETE FROM appview.record WHERE did = '${ELSEWHERE}'`);
+    }
   });
 });
 
@@ -1335,11 +1419,9 @@ describe("people search and membership", () => {
     expect((await found(null)).filter((person) => looked.has(person)).toSorted()).toEqual(listed.toSorted());
   });
 
-  test("a member with nothing saved has a bare page, a stranger to unset none, and an erased one none", async () => {
-    expect(await ask(`/users/${VIEWERS.stranger}/profile`, null)).toMatchObject({
-      status: 200,
-      body: { did: VIEWERS.stranger, restricted: true, cards: [] },
-    });
+  test("someone signed in here without a profile has no page, as a stranger to unset and an erased member have none", async () => {
+    expect(await seen(VIEWERS.stranger, null)).toBe("404 not_found");
+    expect(await seen(VIEWERS.stranger, VIEWERS.follower)).toBe("404 not_found");
     expect(await seen(did("nobody"), VIEWERS.stranger)).toBe("404 not_found");
     expect(await seen(ERASED, VIEWERS.stranger)).toBe("404 not_found");
   });

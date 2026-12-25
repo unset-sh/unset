@@ -1090,9 +1090,13 @@ signatures and structure, backfills a repo when it is added and resends each eve
 - Nothing more is stored from a connection once it ended, since Tap sends what was not acknowledged again, in order. A
   stop, or a new connection, first waits for the event in hand. While 100 messages wait for the store, the rest stay with
   Tap.
+- A member is an account with a `sh.unset.actor.profile/self` record, read from the index and else from its own server
+  (`libs/atproto/public-profile.ts`). One whose record cannot be used is a member without a name; one that could not be
+  read is unknown, never a member who left. A sign-in or a chat account makes nobody a member: `libs/postgres/known-accounts.ts`
+  tells of those, for the identity cache and for endings, which finish for someone without a profile too.
 - An account its host reports inactive is hidden at once: page, bare page, pictures, avatar, search, plugins and agents
-  answer as for an unknown account, except to its own member. Signed in, that member keeps their account (security,
-  notifications, export, deletion), the sight of their own page, signing in again and leaving a community. Until the
+  answer as for an unknown account, except the page and its pictures to its own member. Signed in, that member keeps their account (security,
+  notifications, export, deletion), the sight of their own page and its pictures, signing in again and leaving a community. Until the
   account is active again every other route that is not public refuses them (`shared/http/route-guards.ts`), Chat's
   aside, no plugin may do anything for them, and they read others' pages and communities' pictures as a visitor does
   (`libs/postgres/authorizer.ts`, `shared/authz/public-page.ts` `readsAs`). An event that says it is active again does not show it;

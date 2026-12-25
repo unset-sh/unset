@@ -35,6 +35,16 @@ export function storedObject(existing: unknown): Readonly<Record<string, unknown
     : {};
 }
 
+/**
+ * What of the record at a profile's place may be shown as the profile: nothing of one that says it is of another type,
+ * whose fields are not a profile's. Its account is a member's all the same, and the next save makes it a profile. One
+ * that names no type is read field by field, as any other. The member's deletion of a picture goes by the record itself.
+ */
+export function profileIn(stored: unknown): Readonly<Record<string, unknown>> {
+  const record = storedObject(stored);
+  return record.$type === undefined || record.$type === PROFILE_COLLECTION ? record : {};
+}
+
 /** A blob as a record's JSON names it (https://atproto.com/specs/data-model, "blob"). */
 export type StoredBlob = {
   readonly $type: "blob";

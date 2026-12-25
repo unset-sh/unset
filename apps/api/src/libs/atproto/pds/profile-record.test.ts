@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { TokenRefreshError } from "@atproto/oauth-client";
 import type { Did } from "../../../shared/identity/index.ts";
-import { createProfiles } from "../../../modules/profile/operations.ts";
+import { createProfiles, dropAvatarIn } from "../../../modules/profile/operations.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { createWebpUpload } from "./blob-upload.ts";
 import { createPdsCall } from "./pds-call.ts";
@@ -123,8 +123,32 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
   const version = () => (repo.value === null ? "" : cidOf(repo.cid));
   /** An edit from a page opened just now, unless `cid` names the version of an older one. */
   const edit = (change: Parameters<typeof profiles.edit>[1], cid = version()) => profiles.edit(DID, change, cid);
-  return { repo, puts, uploads, ended, profiles, version, edit, savedDrafts };
+  const dropAvatar = (file: string) => dropAvatarIn(createRecordStore(pdsCall, PROFILE))(DID, file);
+  return { repo, puts, uploads, ended, profiles, version, edit, savedDrafts, dropAvatar };
 }
+
+describe("a record of another type in the profile's place", () => {
+  const misplaced = () => {
+    const w = world();
+    w.repo.value = { $type: "sh.unset.actor.page", displayName: "Ada", avatar: blobJson(0) };
+    return w;
+  };
+
+  test("is their profile, with nothing in it, until they save one", async () => {
+    const w = misplaced();
+    const read = await w.profiles.get(DID);
+    expect(read).toMatchObject({ ok: true, profile: { did: DID, cid: w.version() } });
+    if (read.ok) for (const field of ["displayName", "avatar"]) expect(read.profile).not.toHaveProperty(field);
+    expect(await w.edit({ displayName: "Alice" })).toMatchObject({ ok: true, profile: { displayName: "Alice" } });
+    expect(w.repo.value).toMatchObject({ $type: "sh.unset.actor.profile", displayName: "Alice" });
+  });
+
+  test("still loses a picture they delete, so that a later save does not bring it back", async () => {
+    const w = misplaced();
+    expect(await w.dropAvatar(BLOB_CIDS[0] as string)).toEqual({ ok: true, dropped: true });
+    expect(w.repo.value).not.toHaveProperty("avatar");
+  });
+});
 
 describe("choosing an avatar", () => {
   test("a picture draft becomes the avatar, and null leaves the record with no picture", async () => {

@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Did } from "../../shared/identity/index.ts";
 import { within } from "../../utils/within.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
-import type { Context, Watch } from "./context.ts";
+import { type Context, mayUseUnset, type Watch } from "./context.ts";
 import type { Ended, Seen } from "./contracts.ts";
 import {
   askedBy,
@@ -571,7 +571,6 @@ export function createFriendships({
    * with a data server or a repo that was moved. It writes nothing, so no lock is needed. Null when they did not accept.
    */
   async function readAcceptance(me: Did, other: Did, request: string): Promise<Acceptance | null> {
-    if (!(await ports.isMember(other))) return null;
     // Taken first: what they end after their record was read is not in it.
     const watching = await watch(me, other);
     const held = await own.get(other, FRIEND, me);
@@ -964,7 +963,7 @@ export function createFriendships({
     if (asked && !(await askElsewhere(() => untell(other, me, event, ended.askedAt), true))) return fail("failed");
     // With the member's own record gone, the other person may still have the friendship.
     const attempt = record === undefined ? name?.id : idOf(record);
-    if (attempt === undefined || !(await ports.isMember(other))) return DONE;
+    if (attempt === undefined || !(await mayUseUnset(ports, other))) return DONE;
     const theirs = await askElsewhere(() => own.get(other, FRIEND, me), UNREACHED);
     if (theirs.ok && !holds(theirs.value?.value, attempt, ended)) return DONE;
     // They accepted, so a request of their own that crossed this one is spent, and is not there to be answered later.
@@ -1378,12 +1377,11 @@ export function createFriendships({
       readonly createdAt: string;
     },
   ): Promise<void> {
-    if (!(await ports.isMember(from))) return;
     const { requestId: id, createdAt: at } = ending;
     const known = (await endings.between(from, me)).some(
       (each) => each.action === "end_friendship" && each.actor === from && ofAttempt({ requestId: id }, each.attempt),
     );
-    if (known) return;
+    if (known || !(await mayUseUnset(ports, from))) return;
     const held = await within(own.get(from, FRIEND, me), LOOK_PATIENCE_MS, UNREACHED);
     const record = held.ok ? held.value?.value : undefined;
     const named = isEndOf(ending, record) || hasKey(requestsOf(record), id);

@@ -22,10 +22,8 @@ export function agentTools({ publicProfiles }: AgentToolDeps): readonly AgentToo
       async run(member) {
         const result = await publicProfiles.read(member);
         if (!result.ok) {
-          if (result.reason === "no_records") {
-            return { ok: true, value: { did: result.did, ...handleOf(result), cards: [] } };
-          }
-          return { ok: false, message: result.reason === "not_found" ? "No profile yet." : "Try again later." };
+          const none = result.reason === "no_profile" || result.reason === "not_found";
+          return { ok: false, message: none ? "No profile yet." : "Try again later." };
         }
         const { profile, visibility } = result;
         const shown = {

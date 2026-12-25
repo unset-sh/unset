@@ -14,7 +14,7 @@ import type { Fetch } from "../libs/egress/library-fetch.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createPostgresAuthorizer, createStandings } from "../libs/postgres/authorizer.ts";
 import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
-import { createMembers } from "../libs/postgres/members.ts";
+import { createPictureServers } from "../libs/postgres/picture-servers.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { createLogger } from "../shared/log/index.ts";
@@ -67,7 +67,7 @@ export function removalApi(options: RemovalApiOptions) {
       ),
       discoverability: { get: () => Promise.resolve({ searchEngines: false, aiSearch: false } as never) },
       narrowings: createPageNarrowings(pool),
-      members: createMembers(pool),
+      pictureServers: createPictureServers(pool),
       // The owner's page lists the card of each audience's space, by the audience's name; none is for signed-in members.
       privatePages: {
         read: (did) => {

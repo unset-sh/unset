@@ -307,7 +307,7 @@ async function world() {
       privateCards: api.pageCards.private,
       audiences: { ...api.copies, ...api.levelTurns },
       pageChanges: { enqueue: api.pageChanges.enqueue },
-      members: { has: () => Promise.resolve(true), standing: () => Promise.resolve("known") },
+      pictureServers: { mayAsk: () => Promise.resolve("yes") },
       discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },
       privatePages: createPrivatePages(pdsCall),
       audiencePages: createAudiencePages(() => createSpaceReader({ pdsCall, fetch: plainFetch, identity })),

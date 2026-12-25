@@ -1,7 +1,7 @@
 // Finding people on Unset (GET /search/people). A profile's name, avatar and description are public on the network
 // whatever the page's audience, so a result shows only those; the profile page still decides who sees the page.
 import { type Did, type HandleNames, type HandleVerdict, namesOf } from "../../shared/identity/index.ts";
-import { chosenAvatar, readField } from "../../shared/records/profile.ts";
+import { chosenAvatar, profileIn, readField } from "../../shared/records/profile.ts";
 import { within } from "../../utils/within.ts";
 import { MAX_PEOPLE, type PeopleOrder, type PeopleSearchPort } from "./contracts.ts";
 
@@ -37,9 +37,10 @@ const isStillFound = (row: PersonCandidate, words: string | null, handle: Handle
 
 /** The candidate's public basics, each only when the lexicon allows it, and their handle only when it verifies. */
 export function personOf(row: Omit<PersonCandidate, "byHandle">, handle: HandleVerdict): Person {
-  const displayName = readField("displayName", row.value);
-  const description = readField("description", row.value);
-  const avatar = row.avatarGone === true ? undefined : chosenAvatar(row.value);
+  const profile = profileIn(row.value);
+  const displayName = readField("displayName", profile);
+  const description = readField("description", profile);
+  const avatar = row.avatarGone === true ? undefined : chosenAvatar(profile);
   return {
     did: row.did,
     ...namesOf(handle),

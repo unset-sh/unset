@@ -239,7 +239,7 @@ export function wireAuth(
             : createAgentBudget(stores.queueValkey, AGENT_CALLS_PER_HOUR),
         log,
       }),
-      members: stores.members,
+      pictureServers: stores.pictureServers,
       notifications,
     },
   };

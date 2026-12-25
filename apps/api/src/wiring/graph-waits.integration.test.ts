@@ -114,6 +114,7 @@ function api(ignore = () => Promise.resolve(true), log = silent) {
     queueValkey: undefined,
     notificationStore: {},
     memberUser: async () => null,
+    publicProfiles: { hasProfile: async () => "yes" },
     identity: {
       handleOf: async () => ({ status: "unknown" }),
       pdsOf: async (did: Did) =>
