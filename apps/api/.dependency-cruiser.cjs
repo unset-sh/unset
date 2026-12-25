@@ -3,6 +3,14 @@
 // product capabilities and import no I/O built-in: I/O reaches them as a port another layer implements. Each vendor SDK
 // is imported in exactly one place, so swapping it stays local.
 
+/** Tests, checks run by hand, and what helps them, which the image leaves out too (Dockerfile.dockerignore). */
+const TEST_SUPPORT = [
+  "^src/app-tests/",
+  "^src/.*/(test|fake)-[^/]*\\.ts$",
+  "^src/.*\\.(test|check|fake|fixture)\\.ts$",
+  "^src/.*-fixtures\\.ts$",
+];
+
 /** Each vendor SDK and the one folder (or file) allowed to import it. A new SDK is a new row, in the same PR. */
 const SDK_HOMES = [
   // The HTTP framework: each feature's controllers (index.ts) and schemas (model.ts) but never its service; the app
@@ -202,19 +210,16 @@ module.exports = {
       severity: "error",
       comment:
         "A feature module is handed the clients it uses (its plugin's parameters) and never imports a lib, the " +
-        "config or the wiring; its tests may take fakes from src/libs/testing/.",
+        "config or the wiring.",
       from: { path: "^src/modules/" },
-      to: {
-        path: "^src/(libs|wiring)/|^src/(main|config)\\.ts$",
-        pathNot: "^src/libs/testing/index\\.ts$",
-      },
+      to: { path: "^src/(libs|wiring)/|^src/(main|config)\\.ts$" },
     },
     {
-      name: "fakes-in-tests",
+      name: "test-support-in-tests",
       severity: "error",
-      comment: "The fake clients (src/libs/testing/) serve tests and the HTTP shell's test helpers only.",
-      from: { path: "^src/", pathNot: "\\.test\\.ts$|^src/app-tests/test-deps/|^src/libs/testing/" },
-      to: { path: "^src/libs/testing/" },
+      comment: "What helps tests serves tests alone: nothing that runs in production imports it.",
+      from: { path: "^src/", pathNot: TEST_SUPPORT },
+      to: { path: TEST_SUPPORT },
     },
     {
       name: "wiring-from-entrypoints",
@@ -230,11 +235,9 @@ module.exports = {
     {
       name: "app-imports",
       severity: "error",
-      comment:
-        "The app and its listener get their adapters from the wiring, never by import; " +
-        "the test app takes fakes from src/libs/testing/.",
+      comment: "The app and its listener get their adapters from the wiring, never by import.",
       from: { path: "^src/(app-tests/|(app|serve|openapi)\\.ts$)", pathNot: "\\.test\\.ts$" },
-      to: { path: "^src/libs/", pathNot: "^src/libs/testing/index\\.ts$" },
+      to: { path: "^src/libs/" },
     },
     ...[null, ...new Set(LIB_FEATURE_IMPORTS.map(([adapter]) => adapter))].map((adapter) => ({
       name: "libs-through-contracts",

@@ -3,11 +3,11 @@ import { Elysia } from "elysia";
 import { authz, type AuthzDeps } from "../route-guards.ts";
 import { ALWAYS, UNTRUSTED_ORIGIN } from "../problem.ts";
 import { HealthOk, HealthUnavailable } from "./model.ts";
-import { isReady, type Probes } from "./service.ts";
+import type { Ready } from "./service.ts";
 
-export type HealthDeps = AuthzDeps & { readonly probes: Probes };
+export type HealthDeps = AuthzDeps & { readonly ready: Ready };
 
-export function plugin({ sessions, authorizer, probes }: HealthDeps) {
+export function plugin({ sessions, authorizer, ready }: HealthDeps) {
   return new Elysia({ name: "health" }).use(authz({ sessions, authorizer })).get(
     "/health",
     {
@@ -21,6 +21,6 @@ export function plugin({ sessions, authorizer, probes }: HealthDeps) {
       },
     },
     async ({ status }) =>
-      (await isReady(probes)) ? { status: "ok" as const } : status(503, { status: "unavailable" as const }),
+      (await ready()) ? { status: "ok" as const } : status(503, { status: "unavailable" as const }),
   );
 }

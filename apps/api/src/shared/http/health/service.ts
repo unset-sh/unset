@@ -6,15 +6,17 @@ import { within } from "../../../utils/within.ts";
 /** Less than the 3 s the image's HEALTHCHECK waits for the whole answer. */
 const ANSWER_WITHIN_MS = 2_000;
 
-/** What answers a readiness question; each is one shared client from src/libs. */
-export type Probes = {
+/** Whether the API can serve now; never throws. */
+export type Ready = () => Promise<boolean>;
+
+type Probes = {
   readonly db: { readonly ready: () => Promise<boolean> };
   readonly authDatabase: { readonly ready: () => Promise<boolean> };
   readonly valkey: { readonly ready: () => Promise<boolean> };
 };
 
-/** True when every probe says so in time; one that is down, throws or stalls makes this false, never an exception. */
-export function isReady({ db, authDatabase, valkey }: Probes, withinMs = ANSWER_WITHIN_MS): Promise<boolean> {
+/** Ready when every one says so in time; one that is down, throws or stalls makes this false, never an exception. */
+export function createReady({ db, authDatabase, valkey }: Probes, withinMs = ANSWER_WITHIN_MS): Ready {
   const all = async () => (await Promise.all([db.ready(), authDatabase.ready(), valkey.ready()])).every(Boolean);
-  return within(all(), withinMs, false).catch(() => false);
+  return () => within(all(), withinMs, false).catch(() => false);
 }

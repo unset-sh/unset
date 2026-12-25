@@ -4,7 +4,7 @@ import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit
 import { STOP_WITHIN_MS } from "./libs/atproto/oauth/renewals.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
-import { isReady } from "./shared/http/health/service.ts";
+import { createReady } from "./shared/http/health/service.ts";
 import { telemetryVariablesSet } from "./libs/auth/index.ts";
 import { backendConfig, membersAreReal } from "./config.ts";
 import type { InternalApiDeps } from "./app.ts";
@@ -69,14 +69,10 @@ const housekeeping = wireHousekeeping(
   jobs,
 );
 
-const clients = {
-  db: stores.database,
-  authDatabase: stores.authDatabase,
-  valkey: stores.valkeys,
-};
+const ready = createReady({ db: stores.database, authDatabase: stores.authDatabase, valkey: stores.valkeys });
 
 const deps = {
-  probes: clients,
+  ready,
   ...auth.routes,
   ...graph.routes,
   ...pages.routes,
@@ -94,7 +90,6 @@ const deps = {
   webOrigin: config.WEB_ORIGIN,
 } satisfies InternalApiDeps;
 
-const ready = () => isReady(clients);
 serve(
   createServer(deps, log),
   ready,
