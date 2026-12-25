@@ -109,7 +109,7 @@ const exportBody = (held: MemberExport) => ({
 });
 
 export type AccountDeps = {
-  readonly sessions: Pick<SessionsPort, "current">;
+  readonly sessions: Pick<SessionsPort, "current" | "list">;
   readonly accounts: AccountsPort;
   readonly clearRecords: MemberRecordsPort;
   readonly passkeys: Pick<PasskeysPort, "takeStepUp">;
@@ -129,10 +129,11 @@ export function plugin({
 }: AccountDeps) {
   return new Elysia({ name: "account" })
     .use(authz({ sessions, authorizer }))
-    .get(
+    .post(
       "/me/export",
       {
         authz: { resource: "account", action: "export", whileInactive: "own account" },
+        body: NoBody,
         response: {
           200: ExportBody,
           401: ExportRefused[401],
@@ -147,15 +148,22 @@ export function plugin({
             "passkeys, notifications, Search and AI choices, new-member limits, chat account state, the communities " +
             "unset.sh acts in for them, and each plugin's installation and stored values. Never a token, secret or " +
             "key; records on the member's own PDS are in its own copy. Like the sessions list, it needs a session " +
-            "from the last day (`sign_in_again`). A member with a way to confirm must also have used one in the last " +
-            "five minutes, else `passkey_required`, and the request uses that confirmation up, so each download, a " +
-            "retry after a failure too, needs a new one. A member with none needs a sign-in within the last ten " +
-            "minutes instead, else `sign_in_again`. A store that does not answer fails the whole request, so no " +
-            "partial copy is given.",
+            "from the last day (`sign_in_again`, which uses up no confirmation). A member with a way to confirm must " +
+            "also have used one in the last five minutes, else `passkey_required`, and the request uses that " +
+            "confirmation up, so each download, a retry after a failure too, needs a new one. A member with none " +
+            "needs a sign-in within the last ten minutes instead, else `sign_in_again`. A store that does not answer " +
+            "fails the whole request, so no partial copy is given.",
           tags: ["account"],
         },
       },
       async ({ request, session, status }) => {
+        // The sign-in's age first: a member who has to sign in again keeps the confirmation they made.
+        const listed = await sessions.list(request.headers);
+        if (!listed.ok) {
+          return listed.reason === "no_session"
+            ? status(401, problem(401, listed.reason))
+            : status(403, problem(403, listed.reason));
+        }
         const taken = await passkeys.takeStepUp(request.headers);
         if (taken === "no_session") return status(401, problem(401, taken));
         if (taken !== null) return status(403, problem(403, taken));

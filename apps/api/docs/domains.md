@@ -1244,8 +1244,12 @@ the member is back and the erasure is off record; no user at all means the erasu
 
 ## Data export
 
-`GET /me/export` (`modules/account/export.ts`) answers everything unset.sh keeps about the caller, for a session signed
-in within the day: the account and its agreements, sign-ins with their addresses, passkeys, the agents they allowed
+`POST /me/export` (`modules/account/export.ts`) answers everything unset.sh keeps about the caller, for a session signed
+in within the day. That is checked first, so an older one uses up no confirmation; then the request takes the member's
+confirmation, once, before anything is gathered. Web asks only when the member presses Download
+(`/settings/account/export`, POST only) and never again by itself.
+
+The answer holds the account and its agreements, sign-ins with their addresses, passkeys, the agents they allowed
 (Better Auth's `oauthConsent`: client, scopes and times), notifications and the events they were told of, whose they hide, Search and AI choices, new member limits, the
 chat account, community grants and plugin data. It also reads, with the member's own grant, their records in each of
 their spaces (`SPACE_COLLECTIONS`, following [spaces](../../../docs/protocol/spaces.md)); a space that can't be read is

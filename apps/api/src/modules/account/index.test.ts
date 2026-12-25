@@ -4,14 +4,19 @@ import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
 import type { PasskeysPort } from "../security/passkey/contracts.ts";
+import type { SessionsPort } from "../session/contracts.ts";
 import { problemOf } from "../../app-tests/test-deps/requests.ts";
 
 describe("downloading the caller's data", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const app = (passkeys: Partial<Pick<PasskeysPort, "takeStepUp">>, gathered: { count: number }) =>
+  const app = (
+    passkeys: Partial<Pick<PasskeysPort, "takeStepUp">>,
+    gathered: { count: number },
+    list: SessionsPort["list"] = async () => ({ ok: true, sessions: [] }),
+  ) =>
     internalApi(
       testDeps({
-        sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+        sessions: { current: async () => ({ did: ME, expiresAt: new Date() }), list },
         authorizer: { may: async () => "allow" },
         passkeys: { takeStepUp: async () => null, ...passkeys },
         exportOf: async () => {
@@ -20,7 +25,32 @@ describe("downloading the caller's data", () => {
         },
       }),
     );
-  const download = (api: ReturnType<typeof app>) => api.handle(new Request("http://backend/me/export"));
+  const download = (api: ReturnType<typeof app>, method = "POST") =>
+    api.handle(new Request("http://backend/me/export", { method }));
+
+  test("reading its address uses up no confirmation and gathers nothing", async () => {
+    for (const method of ["GET", "HEAD"]) {
+      const gathered = { count: 0 };
+      let taken = 0;
+      const response = await download(app({ takeStepUp: async () => (taken++, null) }, gathered), method);
+      expect([method, response.ok, taken, gathered.count]).toEqual([method, false, 0, 0]);
+    }
+  });
+
+  test("a sign-in that is over or too long ago is told so with its confirmation still there", async () => {
+    for (const [reason, status] of [
+      ["sign_in_again", 403],
+      ["no_session", 401],
+    ] as const) {
+      const gathered = { count: 0 };
+      let taken = 0;
+      const response = await download(
+        app({ takeStepUp: async () => (taken++, null) }, gathered, async () => ({ ok: false, reason })),
+      );
+      expect([response.status, taken, gathered.count]).toEqual([status, 0, 0]);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(reason);
+    }
+  });
 
   test("a confirmation comes first, and a refusal gathers nothing", async () => {
     for (const [gate, status, code] of [

@@ -124,7 +124,10 @@ export function createFactorApi(
   });
   const api = internalApi(
     testDeps({
-      sessions: { current: () => Promise.resolve({ did: FACTOR_DID, expiresAt: new Date() }) },
+      sessions: {
+        current: () => Promise.resolve({ did: FACTOR_DID, expiresAt: new Date() }),
+        list: (headers) => sessions.list(headers),
+      },
       authorizer: { may: () => Promise.resolve("allow" as const) },
       profiles: { get: () => Promise.resolve({ ok: false, reason: "pds_unreachable" }) },
       passkeys,

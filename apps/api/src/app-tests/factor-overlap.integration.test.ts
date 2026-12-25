@@ -113,7 +113,7 @@ const confirmed = async (browser: string) =>
  * the test's API then answers as no session. For a sign-in too long ago to open it by itself.
  */
 const opens = async (browser: string) => {
-  const answer = await one.outcome(browser, "GET", "/me/export");
+  const answer = await one.outcome(browser, "POST", "/me/export");
   if (Bun.deepEquals(answer, [401, "no_session"])) return true;
   expect(answer).toEqual([403, expect.stringMatching(/^(passkey_required|sign_in_again)$/)]);
   return false;
@@ -372,7 +372,7 @@ const cases: readonly Case[] = [
     [
       ["deleting the account", "DELETE", "/me/account", 204],
       // The test's API gathers nothing, which it answers as no session.
-      ["downloading everything", "GET", "/me/export", [401, "no_session"]],
+      ["downloading everything", "POST", "/me/export", [401, "no_session"]],
     ] as const
   ).map(([what, method, path, passed]): Case => ({
     what: `removing the last passkey, and ${what}, confirmed with it in another browser`,
@@ -397,7 +397,7 @@ const cases: readonly Case[] = [
       await one.addPasskey(await one.signIn());
       await confirmToDelete(own);
       return {
-        left: () => one.outcome(own, "GET", "/me/export"),
+        left: () => one.outcome(own, "POST", "/me/export"),
         right: () => two.outcome(own, "DELETE", "/me/account"),
         after: async () => expect(await confirmed(own)).toBe(false),
       };

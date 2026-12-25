@@ -828,7 +828,7 @@ describe("passkey step-up", () => {
     async function nothingOpens(token: string) {
       expect(await whoami(token)).toBe(401);
       expect((await ticket(token)).status).toBe(401);
-      expect((await call("GET", "/me/export", { headers: bearer(token) })).status).toBe(401);
+      expect((await call("POST", "/me/export", { headers: bearer(token) })).status).toBe(401);
       expect((await call("DELETE", "/me/account", { headers: bearer(token) })).status).toBe(401);
       expect((await startAssertion(token)).status).toBe(401);
       expect(await sessionsOf(DID_A)).toBe("0");
@@ -1123,7 +1123,7 @@ describe("devices", () => {
       INSERT INTO app.notification_event (user_id, event, reason)
       SELECT "userId", '${"f".repeat(43)}', 'friend_accepted' FROM auth.account WHERE "accountId" = '${DID_B}';
     `);
-    const response = await call("GET", "/me/export", { headers: bearer(token) });
+    const response = await call("POST", "/me/export", { headers: bearer(token) });
     expect(response.status).toBe(200);
     const text = await response.text();
     const held = JSON.parse(text) as {
@@ -1202,9 +1202,9 @@ describe("devices", () => {
     await admin(
       `UPDATE auth.session SET "createdAt" = now() - interval '25 hours', arrived = true, browser = NULL WHERE token = '${String(token.split(".")[0])}'`,
     );
-    const late = await call("GET", "/me/export", { headers: bearer(token) });
+    const late = await call("POST", "/me/export", { headers: bearer(token) });
     expect([late.status, ((await late.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
-    expect((await call("GET", "/me/export")).status).toBe(401);
+    expect((await call("POST", "/me/export")).status).toBe(401);
     await signOutEverywhere(DID_A);
   });
 
@@ -1214,7 +1214,7 @@ describe("devices", () => {
       expect((await call("DELETE", "/me/account", { headers: bearer(deleting) })).status).toBe(204);
     };
     try {
-      const answer = await call("GET", "/me/export", { headers: bearer(asking) });
+      const answer = await call("POST", "/me/export", { headers: bearer(asking) });
       expect(await code(answer)).toEqual([401, "no_session"]);
     } finally {
       whileExporting = async () => undefined;
@@ -1225,7 +1225,7 @@ describe("devices", () => {
     const asking = await signIn(DID_A);
     whileExporting = () => signOutEverywhere(DID_A);
     try {
-      const answer = await call("GET", "/me/export", { headers: bearer(asking) });
+      const answer = await call("POST", "/me/export", { headers: bearer(asking) });
       expect(await code(answer)).toEqual([401, "no_session"]);
     } finally {
       whileExporting = async () => undefined;
@@ -1246,7 +1246,7 @@ describe("devices", () => {
         INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
         VALUES (gen_random_uuid(), 'passkey-step-up:${forSession}', ${value}, ${expires}, now(), now())`);
     const download = async () => {
-      const response = await call("GET", "/me/export", { headers: bearer(token) });
+      const response = await call("POST", "/me/export", { headers: bearer(token) });
       return response.status === 200 ? 200 : [response.status, ((await response.json()) as { code: string }).code];
     };
     const mine = mailedCodeOf(userId);
@@ -1263,8 +1263,17 @@ describe("devices", () => {
     );
     expect(await download()).toEqual(refused);
     await confirm(sessionId, mine, "now() + interval '5 minutes'");
+    const signedIn = (ago: string) =>
+      admin(`UPDATE auth.session SET "createdAt" = now() - interval '${ago}' WHERE id = '${sessionId}'`);
+    await signedIn("25 hours");
+    expect(await download()).toEqual([403, "sign_in_again"]);
+    await signedIn("1 hour");
     expect(await download()).toBe(200);
     expect(await download()).toEqual(refused);
+    await confirm(sessionId, mine, "now() + interval '5 minutes'");
+    const both = await Promise.all([download(), download()]);
+    expect(both).toContain(200);
+    expect(both).toContainEqual(refused);
     await admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`);
     await admin(
       `UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL WHERE id = '${userId}'`,
