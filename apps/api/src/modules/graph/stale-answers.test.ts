@@ -232,12 +232,12 @@ describe.each([
   });
 
   test.each([
-    ["the other person's server is away", (w: World) => away(w)],
-    ["the member's own server is away", (w: World) => ownAway(w)],
-    ["both can be read", () => () => undefined],
+    ["the other person's server is away", (w: World) => away(w), AWAY],
+    ["the member's own server is away", (w: World) => ownAway(w), CHANGED],
+    ["both can be read", () => () => undefined, CHANGED],
   ])(
     "a no to a request without an id leaves a yes on its way to the one that replaced it, when %s",
-    async (_what, cut) => {
+    async (_what, cut, said) => {
       const w = world(true, portable);
       const leave = (createdAt: string) =>
         w.spaces.set(`${inboxOf(A)} ${B} ${FRIEND_REQUEST} self`, { $type: FRIEND_REQUEST, subject: A, createdAt });
@@ -247,7 +247,7 @@ describe.each([
       await yesThatFails(w, await waiting(w));
       const before = [new Map(w.own), await w.ports.ended.between(A, B)];
       const back = cut(w);
-      expect(await createGraph(w.ports).answer(A, B, false, first)).toEqual(CHANGED);
+      expect(await createGraph(w.ports).answer(A, B, false, first)).toEqual(said);
       back();
       expect([w.own, await w.ports.ended.between(A, B)]).toEqual(before);
       await w.graph.reconcile(A);
@@ -255,18 +255,24 @@ describe.each([
     },
   );
 
-  test("a no to a request without an id, which cannot be read now, is refused, and goes through once it can", async () => {
-    const w = world(true, portable);
-    const request = { $type: FRIEND_REQUEST, subject: A, createdAt: "2026-12-01T00:00:00.000Z" };
-    w.spaces.set(`${inboxOf(A)} ${B} ${FRIEND_REQUEST} self`, request);
-    const first = await waiting(w);
-    const back = away(w);
-    expect(await createGraph(w.ports).answer(A, B, false, first)).toEqual(CHANGED);
-    back();
-    expect(await shown(w)).toBe(first);
-    expect(await w.graph.answer(A, B, false, first)).toEqual(DONE);
-    expect(await shown(w)).toBeUndefined();
-  });
+  test.each([
+    ["unavailable", AWAY],
+    ["forbidden", { ok: false, failure: "failed" }],
+  ] as const)(
+    "a no to a request without an id that cannot be read (%s) does nothing and says so, and goes through once it can",
+    async (reason, said) => {
+      const w = world(true, portable);
+      const request = { $type: FRIEND_REQUEST, subject: A, createdAt: "2026-12-01T00:00:00.000Z" };
+      w.spaces.set(`${inboxOf(A)} ${B} ${FRIEND_REQUEST} self`, request);
+      const first = await waiting(w);
+      const back = away(w, reason);
+      expect(await createGraph(w.ports).answer(A, B, false, first)).toEqual(said);
+      back();
+      expect(await shown(w)).toBe(first);
+      expect(await w.graph.answer(A, B, false, first)).toEqual(DONE);
+      expect(await shown(w)).toBeUndefined();
+    },
+  );
 
   test("a no takes back a yes on its way to the same request without an id", async () => {
     const w = world(true, portable);

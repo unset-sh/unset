@@ -3,6 +3,7 @@
 // already filled often is not.
 import { render, screen } from "@testing-library/svelte";
 import { expect, test, vi } from "vitest";
+import { messageOf } from "#lib/errors/index.ts";
 import { viewOf } from "#lib/notifications/view.ts";
 import Page from "./+page.svelte";
 
@@ -121,13 +122,17 @@ test("a no to a friend says they are friends already, and leads to ending that",
 
 test("a failed answer is shown once, beside the request", () => {
   const form = {
-    error: "The service is unavailable.",
+    error: messageOf("graph.unavailable"),
     did: DID,
     request: REQUEST,
   };
   render(Page, { props: { data, form } as unknown as Props });
   expect(screen.getAllByRole("alert")).toHaveLength(1);
-  expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t answer the request.");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Couldn’t answer the request. That could not be done right now. Try again.",
+  );
+  // Nobody knows that it is gone.
+  expect(screen.queryByText(/gone|changed/)).not.toBeInTheDocument();
 });
 
 test("the form names the request on screen, and an outcome or failure of another one never shows on it", async () => {

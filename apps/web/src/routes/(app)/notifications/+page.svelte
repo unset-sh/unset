@@ -515,7 +515,7 @@
     </p>
     {#if answerFailed}
       <p role="alert" class="mt-3 text-sm text-destructive">
-        Couldn’t answer the request. It may be gone by now: reload the page to see, then try again.
+        Couldn’t answer the request. {form?.error}
       </p>
     {/if}
     <!-- The answer stays in place: the status line reads it out, so the list is not reloaded under it. Refused because

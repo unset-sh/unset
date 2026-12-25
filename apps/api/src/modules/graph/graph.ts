@@ -245,7 +245,11 @@ export function createGraph(ports: GraphPorts) {
       return begun === null ? fail("failed") : { ok: true, value: begun };
     };
     if (idShown(shown) !== undefined) return note();
-    const noteThere = async () => ((await friendships.isThere(me, other, shown)) ? note() : CHANGED);
+    const noteThere = async () => {
+      const there = await friendships.isThere(me, other, shown);
+      if (!there.ok) return there;
+      return there.value ? note() : CHANGED;
+    };
     return locked(noteThere, { removal: true, other })(me);
   };
   /**
