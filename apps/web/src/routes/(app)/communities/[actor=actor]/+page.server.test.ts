@@ -212,6 +212,23 @@ test("a member's Activity tab reads the community's activity at the cursor given
   expect(accounts.communityActivity).not.toHaveBeenCalled();
 });
 
+test("the Activity tab asks for no choices about cards, and the next tab with cards does", async () => {
+  accounts.communityStanding.mockResolvedValue({
+    ok: true,
+    standing: { status: "member", tabs: ["public", "members"], admits: false },
+  });
+  accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
+  accounts.communityActivity.mockResolvedValue({ ok: true, entries: [] });
+  const chosen = {
+    externalContent: "always",
+    sensitivePictures: { nudity: "hide", sexual: "hide", porn: "hide", graphicMedia: "show" },
+  };
+  accounts.preferences.mockResolvedValue({ ok: true, preferences: chosen });
+  expect(await visit("riders.c.unset.test", MEMBER, "?tab=activity")).toMatchObject({ externalContent: "click" });
+  expect(accounts.preferences).not.toHaveBeenCalled();
+  expect(await visit("riders.c.unset.test", MEMBER, "?tab=members")).toMatchObject(chosen);
+});
+
 test("someone not in it is not shown the members, and an old sign-in is told to sign in again", async () => {
   accounts.communityStanding.mockResolvedValue({
     ok: true,

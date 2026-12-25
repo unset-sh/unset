@@ -14,7 +14,7 @@ import { refusalCode } from "#lib/server/route.ts";
 import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
 import { pageSubject } from "#lib/bookmarks/subject.ts";
 import { outsideAction, viewerChoicesOf } from "#lib/server/outside-content.ts";
-import { COMMUNITY_TABS, tabOf as cardTabOf, type CommunityTab } from "#lib/community-tabs.ts";
+import { COMMUNITY_TABS, tabOf, type CommunityTab } from "#lib/community-tabs.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 type Standing = Extract<Awaited<ReturnType<Accounts["communityStanding"]>>, { ok: true }>["standing"];
@@ -38,14 +38,16 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
   const accounts = services().accounts;
   const did = read.community.did;
   const member = locals.member;
+  const asked = url.searchParams.get("tab");
   const [standing, bookmark, choices] = await Promise.all([
     member === undefined ? null : accounts.communityStanding(member.token, did, "read", locals.deadline),
     bookmarkOf(member, pageSubject(did), locals.deadline),
-    viewerChoicesOf(member, locals.deadline),
+    // They are about cards, which Activity has none of.
+    viewerChoicesOf(asked === "activity" ? undefined : member, locals.deadline),
   ]);
   const isMember = standing?.ok === true && standing.standing.status === "member";
   const shown: readonly CommunityTab[] = ["members", ...(standing?.ok === true ? standing.standing.tabs : [])];
-  const tab = tabOf(url, shown);
+  const tab: CommunityTab | "activity" = asked === "activity" ? asked : tabOf(asked, shown);
   const editing = url.searchParams.has("edit") && member !== undefined && isMember && tab !== "activity";
   const cursor = url.searchParams.get("cursor") ?? undefined;
   const membersFrom = url.searchParams.get("members") ?? undefined;
@@ -96,13 +98,6 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     /** How a labelled card's pictures show for this viewer: shown, blurred or hidden. */
     sensitivePictures: choices.sensitivePictures,
   };
-};
-
-type Tab = CommunityTab | "activity";
-
-const tabOf = (url: URL, shown: readonly CommunityTab[]): Tab => {
-  const asked = url.searchParams.get("tab");
-  return asked === "activity" ? asked : cardTabOf(asked, shown);
 };
 
 /** Joins the community, leaves it, or withdraws the ask; the page then shows where the member stands. */
