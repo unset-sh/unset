@@ -1,8 +1,8 @@
 // The request detail rendered in the DOM. The answer's outcome goes into a
 // status line that is on the page before the answer, so a screen reader reads the change out; a region inserted
 // already filled often is not.
-import { render, screen } from "@testing-library/svelte";
-import { expect, test, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/svelte";
+import { describe, expect, test, vi } from "vitest";
 import { messageOf } from "#lib/errors/index.ts";
 import { viewOf } from "#lib/notifications/view.ts";
 import Page from "./+page.svelte";
@@ -387,4 +387,54 @@ test("the notice itself shows the proven handle beside a chosen name, where a na
   };
   expect(shown("mallory.test", "unset.sh Support")).toContain("@mallory.test");
   expect(shown("mallory.test")).not.toContain("@mallory.test");
+});
+
+describe("a friend request's notification", () => {
+  const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const own = data.requests;
+  const others = [{ ...own[0], did: OTHER, handle: "bob.example.com" }];
+  const GONE = "This request has been answered or withdrawn.";
+  /** Where the notification about DID's request leads, and whether it says that the request is gone. */
+  const told = (over: object, member: string | null = DID) => {
+    const wire = {
+      id: "e1",
+      reason: "friend_request",
+      topic: "ada.example.com",
+      text: null,
+      plugin: null,
+      place: null,
+    };
+    const about = { ...wire, sentAt: "2026-12-01T00:00:00.000Z", seen: false, ...(member === null ? {} : { member }) };
+    shows({ inbox: { entries: [viewOf(about)], count: 1, next: null }, chosen: "e1", ...over });
+    const link = screen.queryByRole("link", { name: "Answer requests" });
+    return { to: link?.getAttribute("href") ?? null, gone: screen.queryByText(GONE) !== null };
+  };
+  const REQUESTS = { to: "/notifications?f=requests", gone: false };
+
+  test.each([
+    ["Unread", { filter: "unread" }],
+    ["an older page", { older: CURSOR }],
+  ])("on %s leads to that person's own request, and to nobody else's once it is gone", (_where, over) => {
+    expect(told({ ...over, requests: [...others, ...own] })).toEqual({
+      to: `/notifications?r=friend%3A${encodeURIComponent(DID)}`,
+      gone: false,
+    });
+    cleanup();
+    expect(told({ ...over, requests: others })).toEqual({ to: null, gone: true });
+  });
+
+  test.each([
+    ["could not be read", { requests: null }],
+    ["go on after this part", { requests: others, nextPart: "3kbbb" }],
+    ["go on after this part, which is empty", { requests: [], nextPart: "3kbbb" }],
+    ["began before this part", { requests: others, part: "3kaaa" }],
+  ])("leads to the requests while they %s, and does not say that this one is gone", (_how, over) => {
+    expect(told(over)).toEqual(REQUESTS);
+  });
+
+  test("from before notifications named their member leads to the requests while there are any", () => {
+    expect(told({ requests: others }, null)).toEqual(REQUESTS);
+    cleanup();
+    expect(told({ requests: [] }, null)).toEqual({ to: null, gone: true });
+  });
 });

@@ -78,6 +78,7 @@ test("a friend-request notification leads to its pending request, so it can be a
   const notice = {
     ...entry("f", "2026-12-07T10:00:00.000Z"),
     reason: "friend_request",
+    member: DID,
     href: "/(app)/notifications",
     action: "Answer requests",
   };

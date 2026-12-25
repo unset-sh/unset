@@ -78,6 +78,8 @@
 
   /** Whether requests are left that this part of the inbox does not list. */
   const moreRequests = $derived((data.nextPart ?? null) !== null);
+  /** Whether the page was given every request there is: only then is one that is not among them gone. */
+  const hasAllRequests = $derived(data.requests !== null && !data.part && !moreRequests);
   const NO_REQUESTS = $derived(moreRequests ? "No requests found so far" : "No pending requests");
 
   /** The query of a link that keeps the filter and page (selection mode, part of the requests) and adds `extra`: "f=unread&n=…". */
@@ -487,17 +489,23 @@
     {:else if entry.href !== "/(app)/notifications"}
       <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
     {:else}
-      {@const pending = entry.reason === "friend_request" ? requests : []}
-      {@const only = pending.length === 1 ? pending[0] : undefined}
-      {#if pending.length > 0}
+      {@const own = requests.find((request) => pointsAtRequest(entry, [request]))}
+      {#if own !== undefined}
         <Button
           href={resolve(
-            `/(app)/notifications?${queryOf({ ...(only ? { r: `${only.kind}:${only.did}` } : { f: "requests" }), ...(data.part ? { more: data.part } : {}) }, false)}`,
+            `/(app)/notifications?${queryOf({ r: `${own.kind}:${own.did}`, ...(data.part ? { more: data.part } : {}) }, false)}`,
           )}
           size="sm">{entry.action}</Button
         >
       {:else if entry.reason === "friend_request"}
-        <p class="text-sm text-muted-foreground">This request has been answered or withdrawn.</p>
+        <!-- An old entry does not say whose request it is about, so it is only gone when none is left. -->
+        {#if hasAllRequests && (entry.member !== undefined || requests.length === 0)}
+          <p class="text-sm text-muted-foreground">This request has been answered or withdrawn.</p>
+        {:else}
+          <Button href={resolve(`/(app)/notifications?${queryOf({ f: "requests" }, false)}`)} size="sm"
+            >{entry.action}</Button
+          >
+        {/if}
       {/if}
     {/if}
     {#if entry.own}
