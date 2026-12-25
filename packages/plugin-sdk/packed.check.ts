@@ -12,7 +12,12 @@ const PACKAGES = join(import.meta.dir, "..");
 const HELLO = join(PACKAGES, "plugins/hello");
 const NAMES = ["lexicons", "plugin-contract", "plugin-sdk"] as const;
 
+/** The workspace's own rules for what an install may bring in (bunfig.toml). */
+const INSTALL_RULES = '[install]\nignoreScripts = true\nlinker = "isolated"\nminimumReleaseAge = 259200\n';
+
 let project = "";
+/** Another empty project, which installs lexicons alone. */
+let reader = "";
 const tarballs = new Map<string, string>();
 
 const json = async (path: string) => JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
@@ -59,17 +64,28 @@ beforeAll(async () => {
       overrides: Object.fromEntries(tarballs),
     }),
   );
-  // The workspace's own rules for what an install may bring in (bunfig.toml).
-  await writeFile(
-    join(project, "bunfig.toml"),
-    '[install]\nignoreScripts = true\nlinker = "isolated"\nminimumReleaseAge = 259200\n',
-  );
+  await writeFile(join(project, "bunfig.toml"), INSTALL_RULES);
   for (const file of ["manifest.json", "backend.js", "backend.test.ts", "ui.html"])
     await cp(join(HELLO, file), join(project, file));
   await ran(project, "bun", "install", "--prefer-offline");
+
+  reader = await mkdtemp(join(tmpdir(), "unset-reader-"));
+  const lexicons = tarballs.get("@unset-sh/lexicons")?.replace("file:.", project);
+  await writeFile(
+    join(reader, "package.json"),
+    JSON.stringify({
+      name: "a-reader",
+      private: true,
+      type: "module",
+      dependencies: { "@unset-sh/lexicons": `file:${lexicons}` },
+      devDependencies: { "@types/bun": catalog["@types/bun"], typescript: catalog.typescript },
+    }),
+  );
+  await writeFile(join(reader, "bunfig.toml"), INSTALL_RULES);
+  await ran(reader, "bun", "install", "--prefer-offline");
 }, 120_000);
 
-afterAll(() => rm(project, { recursive: true, force: true }));
+afterAll(() => Promise.all([project, reader].map((folder) => rm(folder, { recursive: true, force: true }))));
 
 const installed = (name: string) => join(project, "node_modules/@unset-sh", name);
 
@@ -168,12 +184,17 @@ export const use = async (core: Core) => {
 };
 `,
   );
+  await typeChecks(project);
+}, 60_000);
+
+/** Type-checks a folder's files with strict settings, as a bundler and as Node resolve their imports. */
+const typeChecks = async (folder: string) => {
   for (const [module, moduleResolution] of [
     ["Preserve", "bundler"],
     ["NodeNext", "nodenext"],
   ] as const) {
     await writeFile(
-      join(project, "tsconfig.json"),
+      join(folder, "tsconfig.json"),
       JSON.stringify({
         compilerOptions: {
           target: "ESNext",
@@ -190,8 +211,46 @@ export const use = async (core: Core) => {
         include: ["*.js", "*.ts"],
       }),
     );
-    await ran(project, "bun", "x", "tsc", "-p", ".");
+    await ran(folder, "bun", "x", "tsc", "-p", ".");
   }
+};
+
+test("lexicons installed by itself gives each of its four paths, with their types", async () => {
+  const { exports } = (await json(join(reader, "node_modules/@unset-sh/lexicons/package.json"))) as Packed;
+  expect(Object.keys(exports).sort()).toEqual([".", "./atproto", "./community", "./crop"]);
+  // Types that did not resolve would be `any`, and leave each expected error unused.
+  await writeFile(
+    join(reader, "reads.ts"),
+    `import { fromJson, sh } from "@unset-sh/lexicons";
+import { com } from "@unset-sh/lexicons/atproto";
+import { community } from "@unset-sh/lexicons/community";
+import { ASPECTS, type Crop } from "@unset-sh/lexicons/crop";
+
+// @ts-expect-error -- a display name is text
+const wrongName: sh.unset.actor.profile.Main["displayName"] = 1;
+// @ts-expect-error -- a record is named by an address
+const wrongRef: com.atproto.repo.strongRef.Main["uri"] = 1;
+// @ts-expect-error -- a bookmark's subject is an address
+const wrongSubject: community.lexicon.bookmarks.bookmark.Main["subject"] = 1;
+// @ts-expect-error -- no such aspect
+const wrongAspect: Crop["aspect"] = "3:1";
+void [wrongName, wrongRef, wrongSubject, wrongAspect];
+
+const reads = (parsed: { readonly success: boolean }) => parsed.success;
+const at = "2026-01-01T00:00:00.000Z";
+console.log(
+  JSON.stringify([
+    reads(sh.unset.actor.profile.$safeParse(fromJson({ $type: "sh.unset.actor.profile", createdAt: at }))),
+    reads(sh.unset.actor.profile.$safeParse(fromJson({ $type: "sh.unset.actor.profile", displayName: 1 }))),
+    reads(com.atproto.repo.strongRef.$safeParse({ uri: 1 })),
+    reads(community.lexicon.bookmarks.bookmark.$safeParse({ subject: "https://unset.sh", createdAt: at, $type: "community.lexicon.bookmarks.bookmark" })),
+    ASPECTS["2:1"],
+  ]),
+);
+`,
+  );
+  await typeChecks(reader);
+  expect(JSON.parse(await ran(reader, "bun", "reads.ts"))).toEqual([true, false, false, true, [2, 1]]);
 }, 60_000);
 
 test("Hello builds to one module that passes its own tests", async () => {
