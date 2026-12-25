@@ -225,7 +225,8 @@ test("a list of what plugins stored that is not all of it says so", () => {
     withdrawn: [],
   };
   const { unmount } = render(Page, { props: { data: data as never, params: {}, form: null } });
-  expect(screen.getByText(/There is more in your account than this part of the list/)).toBeInTheDocument();
+  // The answer does not say whether the export has the rest.
+  expect(screen.getByText("There is more in your account than this part of the list shows.")).toBeInTheDocument();
   unmount();
   render(Page, { props: { data: { ...data, moreStored: false, nextStored: null } as never, params: {}, form: null } });
   expect(screen.queryByText(/There is more in your account/)).toBeNull();

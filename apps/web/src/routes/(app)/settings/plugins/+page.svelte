@@ -244,10 +244,7 @@
           This is kept with your account provider and stays when you remove a plugin. It is part of your data export.
         </p>
         {#if data.moreStored}
-          <p class="text-sm">
-            There is more in your account than this part of the list and your data export can show. Your account
-            provider has all of it.
-          </p>
+          <p class="text-sm">There is more in your account than this part of the list shows.</p>
         {/if}
         {#if data.stored.length === 0}<p class="text-sm">Nothing is stored in this part.</p>{/if}
         {#each data.stored as stored (stored.key)}
