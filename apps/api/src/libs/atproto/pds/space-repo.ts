@@ -360,7 +360,7 @@ export function createPrivatePages(pdsCall: PdsCall) {
  * version `cid`, then its file (com.atproto.space.getBlob), answered only when it is the WebP the record names, with
  * Exif and XMP stripped as public-image.ts does. `not_found` only when the PDS says so: one it, or the member's ended
  * sign-in, keeps from being read now is `unavailable`. The caller decides first whether the viewer may see it, and checks it
- * for anyone but the owner (wiring/images.ts). `readWithin`: in
+ * for anyone but the owner (modules/image/served.ts). `readWithin`: in
  * `ms` at most.
  */
 export function createPrivateImages(pdsCall: PdsCall) {
