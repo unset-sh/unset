@@ -8,7 +8,8 @@ import { type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import { createMemberEmail, createMemberJoined, createMemberUser } from "../libs/auth/member-user.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
-import { createAuthConnection } from "../libs/auth/create.ts";
+import { createAuthDatabase } from "../libs/auth/index.ts";
+import { connectionOf } from "../libs/postgres/config.ts";
 import { createDatabase } from "../libs/postgres/create.ts";
 import { createValkeys } from "../libs/valkey/create.ts";
 import { createAccountChecks } from "../libs/postgres/account-checks.ts";
@@ -30,7 +31,13 @@ export async function wireStores({ config, log }: Base) {
   const database = createDatabase(config, log);
   const { ready: _databaseReady, ...pools } = database;
   const { pool } = pools;
-  const authDatabase = createAuthConnection(config, log);
+  // Better Auth's own pool, as the separate `backend_auth` login.
+  const authDatabase = createAuthDatabase({
+    connection: { ...connectionOf(config), username: config.PG_AUTH_USER, password: config.PG_AUTH_PASSWORD.reveal() },
+    max: config.PG_AUTH_POOL_MAX,
+    connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+    log,
+  });
   const memberUser = createMemberUser(authDatabase);
   const runtime = await createAtprotoRuntime(config, pools, memberUser, log).catch(exitOnConfigError);
   const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY, {
