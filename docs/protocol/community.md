@@ -179,15 +179,18 @@ not shown, because the host keeps no record of them; keeping one needs an admin-
 A community's page shows its Public tab to anyone, its Members tab (`?tab=members`) to members and its Admins tab
 (`?tab=admins`) to admins: `GET /me/communities/<actor>` answers `tabs`, the tabs the caller's roles read. unset reads
 them from the host's space index (`org.atgrp.internal.listSpaceRecords`): Public as itself, which a `publicRead` policy
-lets any signed-in caller do, and the others as the member, with service auth their PDS signs, so the host decides. A tab whose space was never
-made is empty.
+lets any signed-in caller do, and the others as the member, with service auth their PDS signs, so the host decides. The page is
+asked for by its URI and the cards are listed, a hundred a call: the host takes one URI a call, so asking for each card
+would be a call for each. A tab whose space was never made is empty.
 
 Admins save a tab through `PATCH /communities/<actor>/tabs/<tab>/documents`, which takes what a member's own page
 save takes. unset asks `org.atgrp.internal.getGroupAuth` with the admin's service auth and a DPoP proof from a key made
 for that one token, and writes as the group with the 15-minute token the host answers, scoped to what the admin's roles
 may write there. The first save makes the space, under a policy that gives `admin` the page and card writes there, and
 gives read to each role that reads the tab; a fresh token then holds those writes. A member the host gives no write there is
-`forbidden`. Reads for the editor come from the space index, as the admin. One save of a tab runs at a time, under a
+`forbidden`. Reads for the editor come from the space index, as the admin. The tab's picture records are listed for the
+picture chooser, and once in a save, when it first needs them: to find a new picture's file among them, or a picture a
+card names and did not have before. One save of a tab runs at a time, under a
 lock named by the group and the tab: the host takes no swap, so each save reads the tab after the one before it is
 written, and two admins' new cards both stay on its page. The lock stays held while its process sleeps, so a late write
 never goes over a newer save ([0026](../decisions/0026-long-work-holds-a-lease.md)). A save asks whether it still holds it

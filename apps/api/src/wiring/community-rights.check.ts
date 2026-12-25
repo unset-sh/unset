@@ -79,6 +79,10 @@ function api(between?: Parameters<typeof host.through>[0], active = true) {
       tabLease: lease,
       joinForms: createJoinForms(acting),
       communityImages: createTabImages({ ...options, asGroup: acting.asGroup, fileFetch: fetch }),
+      images: {
+        ...testDeps().images,
+        draft: (_did, id) => Promise.resolve({ webp: webpOf(id), width: 640, height: 480, saved: async () => {} }),
+      },
     }),
   );
   return async (caller: Did, method: string, path: string, body?: object) => {
@@ -647,6 +651,101 @@ test("nobody asks to join a community whose settings the host keeps from them, a
 const WEBP = new TextEncoder().encode(
   "RIFF\x1e\x00\x00\x00WEBPVP8X\n\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00VP8L\x00\x00\x00\x00",
 );
+
+/** A file for each draft, so that two drafts are two pictures. */
+const webpOf = (draft: string) => new Uint8Array([...WEBP, ...new TextEncoder().encode(draft)]);
+
+/** The Public tab of a new community with a picture of its own, on the card `KEYS[0]`, and what a save asks the host. */
+async function pictured() {
+  const KEYS = ["3jzfcijpj2z3a", "3jzfcijpj2z3b", "3jzfcijpj2z3c", "3jzfcijpj2z3d"] as const;
+  const { admin, at } = await community();
+  const asked: string[] = [];
+  const send = api((lxm, url) => {
+    const named = url.searchParams.get("collection") ?? url.searchParams.get("uri")?.split("/").at(-2);
+    asked.push([lxm.split(".").at(-1), named?.split(".").at(-1)].filter(Boolean).join(" "));
+    return undefined;
+  });
+  const save = async (document: object, tab = "public") => {
+    asked.length = 0;
+    const { status, body } = await send(admin, "PATCH", `${at}/tabs/${tab}/documents`, { documents: [document] });
+    const saved = (body.saved as { rkey: string; cid: string }[] | undefined)?.[0];
+    const refused = (body.refused as { code: string }[] | undefined)?.map(({ code }) => code);
+    return {
+      status,
+      saved,
+      answer: saved === undefined ? (refused?.[0] ?? (body.stopped as string | undefined) ?? "unsaved") : "saved",
+    };
+  };
+  /** The pictures the editor lists for each card, by record key. */
+  const pictures = async (tab = "public") => {
+    const { body } = await send(admin, "GET", `${at}/tabs/${tab}/documents`);
+    const cards = body.cards as unknown as readonly {
+      rkey: string;
+      images?: { image: { uri: string; cid: string } }[];
+    }[];
+    return new Map(cards.map(({ rkey, images = [] }) => [rkey, images.map(({ image }) => image)]));
+  };
+  const show = (key: string, ...images: object[]) => ({
+    rkey: "",
+    cid: "",
+    key,
+    content: { kind: "pictures", images: images.map((use) => ({ alt: "Ride", ...use })) },
+  });
+  const DRAFTS = ["8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f", "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e30"] as const;
+  const first = await save(show(KEYS[0], { draft: DRAFTS[0] }));
+  const [image] = (await pictures()).get(KEYS[0]) ?? [];
+  if (first.saved === undefined || image === undefined) throw new Error(`not saved: ${first.answer}`);
+  const listed = () => asked.filter((each) => each === "listSpaceRecords image").length;
+  return { KEYS, DRAFTS, save, show, pictures, image, card: first.saved, asked, listed };
+}
+
+test("a picture of the tab's own is put on a card by its address, and back on one it was taken off", async () => {
+  const { KEYS, save, show, pictures, image, card: shown, asked, listed } = await pictured();
+  const answers: string[] = [];
+  const saved = async (document: object) => {
+    const { answer, saved: stored } = await save(document);
+    answers.push(
+      `${answer}, listed ${listed()}, uploaded ${asked.filter((each) => each.startsWith("uploadBlob")).length}`,
+    );
+    return { rkey: KEYS[0], cid: stored?.cid ?? "" };
+  };
+  // Chosen from the tab's pictures, and named in the words.
+  await saved(show(KEYS[1], { image }));
+  await saved({ rkey: "", cid: "", key: KEYS[2], text: `A ride ![Ride](${image.uri})`, pictures: [image] });
+  // Taken off, and put back as the editor's Undo does.
+  const opened = { rkey: KEYS[0], cid: shown.cid };
+  const without = await saved({ ...opened, content: { kind: "pictures", images: [] } });
+  await saved({ ...without, content: { kind: "pictures", images: [{ image, alt: "Ride" }] } });
+  const once = "saved, listed 1, uploaded 0";
+  expect(answers).toEqual([once, once, "saved, listed 0, uploaded 0", once]);
+  const now = await pictures();
+  expect(KEYS.slice(0, 3).map((key) => now.get(key))).toEqual([[image], [image], [image]]);
+});
+
+test("a picture that is not this tab's, or not in the version named, is put on no card", async () => {
+  const { KEYS, DRAFTS, save, show, pictures, image } = await pictured();
+  const other = await pictured();
+  expect((await save(show(KEYS[0], { draft: DRAFTS[1] }), "members")).answer).toBe("saved");
+  const [elsewhere] = (await pictures("members")).get(KEYS[0]) ?? [];
+  if (elsewhere === undefined) throw new Error("no picture on Members");
+  const wrong = { uri: image.uri, cid: elsewhere.cid };
+  for (const named of [other.image, elsewhere, wrong]) {
+    const words = { rkey: "", cid: "", key: KEYS[3], text: `![Ride](${named.uri})`, pictures: [named] };
+    expect([(await save(show(KEYS[3], { image: named }))).answer, (await save(words)).answer]).toEqual([
+      "image_new",
+      "image_address",
+    ]);
+  }
+  expect((await pictures()).has(KEYS[3])).toBe(false);
+});
+
+test("a save lists the tab's pictures once for all it names, and one of words alone never", async () => {
+  const { KEYS, DRAFTS, save, show, image, listed } = await pictured();
+  expect((await save({ rkey: "", cid: "", key: KEYS[1], text: "Words" })).answer).toBe("saved");
+  expect(listed()).toBe(0);
+  expect((await save(show(KEYS[2], { image }, { draft: DRAFTS[1] }))).answer).toBe("saved");
+  expect(listed()).toBe(1);
+});
 
 test("a picture that no card on a tab shows is given to the tab's editors, not to those who only read it", async () => {
   const { admin, second, member, group } = await community();
