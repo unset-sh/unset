@@ -46,10 +46,17 @@ async function behindFence<Found extends { readonly size: number }>(
   return (await readFence(client, space)).begun ? behindFence(client, space, read) : { fence: null, found };
 }
 
+/**
+ * The pages of a plugin's values. A deletion ends, and an export is whole, by what is not listed, so the list has to say
+ * that it ended: @atproto/pds 0.6.0 gives no cursor with its last page (dist/api/com/atproto/space/listRecords.js).
+ */
+const valuePages = (client: Client, space: string, excludeValues: boolean) =>
+  spaceRecords(client, space, VALUE, undefined, excludeValues, true);
+
 async function contentsOf(client: Client, space: string): Promise<SpaceContents<Fence | null> | null> {
   const held = await behindFence(client, space, async () => {
     const values = new Map<string, unknown>();
-    for await (const page of spaceRecords(client, space, VALUE))
+    for await (const page of valuePages(client, space, false))
       for (const { rkey, value } of page) values.set(rkey as string, (value as { value?: unknown } | null)?.value);
     return values;
   });
@@ -76,7 +83,7 @@ async function valueOf(client: Client, space: string, rkey: string) {
 /** Up to `most` keys, listed without their values and no further than that, so a space of any size answers. */
 async function firstKeys(client: Client, space: string, most: number): Promise<ReadonlySet<string>> {
   const keys = new Set<string>();
-  for await (const page of spaceRecords(client, space, VALUE, undefined, true)) {
+  for await (const page of valuePages(client, space, true)) {
     for (const { rkey } of page) if (keys.size < most) keys.add(rkey as string);
     if (keys.size >= most) break;
   }

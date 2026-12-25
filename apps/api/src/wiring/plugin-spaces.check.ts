@@ -109,6 +109,45 @@ test("of writes that read the same values one lands, and the others are told so"
   expect((await spaces.read(did, keyOf(NOTES)))?.values.size).toBe(1);
 }, 60_000);
 
+// What a deletion and an export take for the whole list (libs/atproto/pds/plugin-spaces.ts `valuePages`).
+test("the list of values ends with a page without a cursor, with the values and without, and no cursor comes twice", async () => {
+  const { did, bearer } = await newAccount();
+  const pages = async (limit: number, excludeValues: boolean) => {
+    const found: { readonly keys: number; readonly cursor: string | undefined }[] = [];
+    do {
+      const query = new URLSearchParams({
+        space: `at:space/${did}/${PLUGIN_SPACE}/${keyOf(NOTES)}`,
+        repo: did,
+        collection: sh.unset.plugin.value.$type,
+        limit: String(limit),
+        excludeValues: String(excludeValues),
+      });
+      const cursor = found.at(-1)?.cursor;
+      if (cursor !== undefined) query.set("cursor", cursor);
+      const answer = await fetch(`${PDS}/xrpc/com.atproto.space.listRecords?${query.toString()}`, {
+        headers: { authorization: bearer },
+      });
+      const body = (await answer.json()) as { records: unknown[]; cursor?: string };
+      found.push({ keys: body.records.length, cursor: body.cursor });
+    } while (found.at(-1)?.cursor !== undefined && found.length < 9);
+    const cursors = found.slice(0, -1).map(({ cursor }) => cursor);
+    expect(cursors.every((cursor) => cursor !== "")).toBe(true);
+    expect(new Set(cursors).size).toBe(cursors.length);
+    expect(found.at(-1)?.cursor).toBeUndefined();
+    return found.map(({ keys }) => keys);
+  };
+  const { fence } = await spaces.open(did, keyOf(NOTES));
+  for (const excludeValues of [false, true]) expect(await pages(100, excludeValues)).toEqual([0]);
+  const puts = [1, 2, 3].map((n) => ({ op: "put", rkey: `k.${n}`, value: { n }, held: false }) as const);
+  expect(await spaces.change(did, keyOf(NOTES), fence, puts)).toBe("made");
+  for (const excludeValues of [false, true]) {
+    expect(await pages(100, excludeValues)).toEqual([3]);
+    // The last page is full: another one, with nothing in it, ends the list.
+    expect(await pages(3, excludeValues)).toEqual([3, 0]);
+    expect(await pages(1, excludeValues)).toEqual([1, 1, 1, 0]);
+  }
+}, 60_000);
+
 test("a write under way when the plugin's values are deleted is refused, and the fence stays", async () => {
   const { did } = await newAccount();
   const values = valuesOf();
