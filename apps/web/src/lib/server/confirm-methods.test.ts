@@ -2,10 +2,13 @@
 // the API, what reaches the page, the step-up and sign-in-again flags, and an ended session's way back to sign in.
 import { isActionFailure, isRedirect } from "@sveltejs/kit";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { messageOf } from "#lib/errors/index.ts";
+import { inspect } from "node:util";
+import { AppError, messageOf } from "#lib/errors/index.ts";
 import type { Refusal } from "#lib/server/accounts/index.ts";
 
-const URI = "otpauth://totp/Unset:me?secret=JBSWY3DPEHPK3PXPABCD&issuer=Unset";
+const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPABCA";
+const GROUPED = "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP ABCA";
+const URI = `otpauth://totp/unset:me.example?secret=${SECRET}&issuer=unset&digits=6&period=30`;
 const asked: string[] = [];
 let answer: Record<string, unknown> | Refusal;
 const reply = (name: string) => async (_token: string, value?: unknown) => {
@@ -56,12 +59,40 @@ beforeEach(() => {
 
 describe("confirm methods", () => {
   test("the authenticator's secret is shown in groups of four for typing by hand", async () => {
-    expect(actions.secretOf(URI)).toBe("JBSW Y3DP EHPK 3PXP ABCD");
-    expect(actions.secretOf("otpauth://totp/x")).toBe("");
     answer = { ok: true, uri: URI, backupCodes: ["aaaaa-bbbbb"] };
     expect(await actions.authStart(event().event)).toEqual({
-      authenticator: { uri: URI, secret: "JBSW Y3DP EHPK 3PXP ABCD", backupCodes: ["aaaaa-bbbbb"] },
+      authenticator: { uri: URI, secret: GROUPED, backupCodes: ["aaaaa-bbbbb"] },
     });
+  });
+
+  test("an authenticator without exactly one whole secret is unavailable, and the error says nothing of it", async () => {
+    const totp = "otpauth://totp/unset:me.example?";
+    for (const uri of [
+      `${totp}issuer=unset`,
+      `${totp}secret=`,
+      // Cut short: by a character base32 has not, to a length no bytes have, or to fewer than 128 bits.
+      `${totp}secret=${SECRET}!`,
+      `${totp}secret=${SECRET.slice(0, 30)}%20${SECRET.slice(30)}`,
+      `${totp}secret=${SECRET.slice(0, -1)}`,
+      `${totp}secret=${SECRET.slice(0, 24)}`,
+      `${totp}secret=${SECRET}&secret=${SECRET}`,
+      `${totp}secret=${SECRET}&secret=`,
+      `otpauth://hotp/unset:me.example?secret=${SECRET}`,
+      `https://totp/unset:me.example?secret=${SECRET}`,
+      `otpauth://[totp/unset:me.example?secret=${SECRET}`,
+      `secret=${SECRET}`,
+      undefined,
+      { secret: SECRET },
+    ]) {
+      answer = { ok: true, uri, backupCodes: ["aaaaa-bbbbb"] };
+      const error = await Promise.resolve(actions.authStart(event().event)).then(
+        (shown) => ({ shown }),
+        (thrown: unknown) => thrown,
+      );
+      expect(error, JSON.stringify(uri)).toBeInstanceOf(AppError);
+      expect(error).toMatchObject({ code: "service.unavailable", message: "service.unavailable" });
+      expect(inspect(error, { showHidden: true })).not.toContain(SECRET.slice(0, 8));
+    }
   });
 
   test("each action answers its own outcome", async () => {
