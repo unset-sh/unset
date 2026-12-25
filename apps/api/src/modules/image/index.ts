@@ -195,7 +195,8 @@ export function plugin({
   };
   /**
    * A member's avatar, and `not_found` for one they deleted. What says so is asked before the file is read and
-   * again after it, as is whether the account still stands: a deletion asked for meanwhile starts this over once.
+   * again after it, as is whether the account still stands: a deletion asked for meanwhile, or a move to a server the index
+   * does not hear of, starts this over once.
    */
   const memberAvatar = async (
     standing: "known" | "unrecorded",
@@ -230,7 +231,9 @@ export function plugin({
     const since = await ownerFor(owner, headers);
     if (now === undefined || since === "unavailable") return { ok: false, reason: "unavailable" };
     if (since !== "known" && since !== "unrecorded") return { ok: false, reason: "not_found" };
-    if (now.every((row) => known.some((each) => each.version === row.version))) return file;
+    // Their account moved meanwhile, so the server it is on now is asked whether it serves them, and for the file.
+    const isMoved = standing === "known" && since === "unrecorded";
+    if (!isMoved && now.every((row) => known.some((each) => each.version === row.version))) return file;
     return again ? memberAvatar(since, owner, cid, headers, false) : { ok: false, reason: "unavailable" };
   };
   // A copy of the headers: the session read for these very ones is kept, and would answer as it was.

@@ -93,6 +93,8 @@ let servers: Record<string, Server>;
 let tellsStatus: boolean;
 /** What happens once a PDS has listed records and before its answer comes. */
 let whileListed: (() => Promise<void>) | undefined;
+/** What happens once a PDS was asked for a file and before its answer comes. */
+let whileFileRead: (() => void) | undefined;
 /** Each question a PDS was asked, its method alone. */
 let asked: string[];
 let now = 0;
@@ -148,6 +150,10 @@ const fetch: Fetch = async (input) => {
     whileListed = undefined;
     await meanwhile?.();
   }
+  if (url.pathname.endsWith("getBlob")) {
+    whileFileRead?.();
+    whileFileRead = undefined;
+  }
   return answer;
 };
 
@@ -167,6 +173,7 @@ beforeEach(async () => {
   await postgres.empty(database);
   tellsStatus = true;
   whileListed = undefined;
+  whileFileRead = undefined;
   // A day apart, so that nothing an earlier test looked up is still known.
   now += 24 * 60 * 60_000;
   home = OURS;
@@ -355,6 +362,24 @@ describe.each(VIEWERS)("%s", (_who, viewer) => {
     expect(await seen(viewer)).toEqual({ ...BEFORE, page: "1 cards", picture: 404 });
   });
 });
+
+test.each<[string, number, () => void]>([
+  ["does not serve the account", 404, () => (elsewhere().status = "deactivated")],
+  ["does not say whether it serves the account", 503, () => (tellsStatus = false)],
+  ["is away", 503, () => (elsewhere().status = "away")],
+  ["serves the account", 200, () => undefined],
+])(
+  "an avatar whose owner moves while it is read is given as their new server, which %s, has it",
+  async (_how, status, then) => {
+    whileFileRead = () => {
+      move();
+      then();
+    };
+    expect((await get(`/users/${OWNER}/avatar`, null)).status).toBe(status);
+    expect(whileFileRead).toBeUndefined();
+    expect(asked.filter((each) => each === "elsewhere getRepoStatus")).toHaveLength(1);
+  },
+);
 
 test("a member who signs in again after the move has a page that stays as closed as their server says, and no stale card", async () => {
   move();
