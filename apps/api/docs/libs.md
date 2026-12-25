@@ -32,7 +32,7 @@ Elysia's own advice is to decorate only request-dependent properties
 A feature module never imports a lib, its config or the wiring (`modules-through-ports`).
 
 `shared/http/health` shows the shape: `index.ts` takes `ready` as a parameter. `main.ts` makes it once from the shared
-clients (`service.ts`, `createReady`) and gives the same one to the probe's own listener.
+clients (`service.ts`, `createReadiness`) and gives the same one to the probe's own listener.
 
 Tests build the app the same way. `testDeps(overrides)` in `app-tests/test-deps/index.ts` gives `createServer` its
 dependencies and the test calls `app.handle(new Request(...))`, as Elysia's

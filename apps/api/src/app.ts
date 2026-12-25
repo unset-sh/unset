@@ -58,7 +58,6 @@ export type InternalApiDeps = health.HealthDeps &
   spaceSync.SpaceSyncDeps &
   chat.ChatDeps &
   trust.TrustDeps & {
-    readonly ready: health.HealthDeps["ready"];
     /** Web's origin: a request that carries a cookie must come from it. */
     readonly webOrigin: string;
   };

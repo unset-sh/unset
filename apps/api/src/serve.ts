@@ -21,6 +21,7 @@ import { stepsField, withSteps } from "./shared/log/steps.ts";
 import { type InternalApiDeps, internalApi } from "./app.ts";
 import { apiDocumentation } from "./openapi.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./shared/http/problem.ts";
+import type { Readiness } from "./shared/http/health/service.ts";
 import { createPlaces } from "./shared/http/places.ts";
 import { createUploadPlaces } from "./shared/http/upload-places.ts";
 
@@ -199,12 +200,12 @@ export function apiListen(port: number, tls?: InternalTls) {
 
 /**
  * Listens on `port`, over mutual TLS when `tls` is given (plain HTTP only in dev and test, config.ts), and stops
- * taking requests on SIGTERM or SIGINT, letting those in flight finish. `onShutdown` ends the process's own work
- * then, and `stopWithinMs` is how long the whole stop may take (default: server-kit's).
+ * taking requests on SIGTERM or SIGINT, letting those in flight finish, though a health answer among them says no.
+ * `onShutdown` ends the process's own work then, and `stopWithinMs` is how long the whole stop may take (default: server-kit's).
  */
 export function serve(
   app: AnyElysia,
-  ready: () => Promise<boolean>,
+  { ready, stop: notReady, stopping }: Readiness,
   log: Logger,
   ports: { readonly api: number; readonly probe: number; readonly probeHost?: string },
   tls?: InternalTls,
@@ -222,7 +223,7 @@ export function serve(
       hostname: ports.probeHost ?? "127.0.0.1",
       port: ports.probe,
       maxRequestBodySize: NO_BODY_BYTES,
-      fetch: probeAnswer(ready, tls?.cert, counts),
+      fetch: probeAnswer(ready, tls?.cert, counts, stopping),
     });
   } catch (error) {
     log.error("http.listen_failed", { kind: error instanceof Error ? error.name : typeof error });
@@ -231,6 +232,7 @@ export function serve(
   const unwatch =
     tls === undefined ? undefined : watchCertificate(tls.cert, (count) => log.warn("tls.cert_expiring", { count }));
   const stop = async () => {
+    notReady();
     log.info("http.drain");
     unwatch?.();
     // Housekeeping stops alongside the HTTP drain: the application owns those resources, not Elysia's listener.

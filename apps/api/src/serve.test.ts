@@ -224,8 +224,9 @@ test("termination drains housekeeping and exits 0", async () => {
     import { testDeps, WEB_ORIGIN } from ${JSON.stringify(new URL("./app-tests/test-deps/index.ts", import.meta.url).href)};
     import { createLogger } from ${JSON.stringify(new URL("./shared/log/index.ts", import.meta.url).href)};
     const log = createLogger({service:"test",commit:"a".repeat(40),env:"test",write:()=>{}});
+    const readiness = { ready: async () => true, stop: () => {}, stopping: () => false };
     const deps = testDeps();
-    serve(createServer(deps, log), async () => true, log, {api:0,probe:0}, undefined, async () => {
+    serve(createServer(deps, log), readiness, log, {api:0,probe:0}, undefined, async () => {
       console.log("cleanup-start");
       await Bun.sleep(20);
       console.log("cleanup-done");
@@ -250,13 +251,14 @@ test("what runs once drained waits for the requests in flight", async () => {
     import { serve } from ${JSON.stringify(new URL("./serve.ts", import.meta.url).href)};
     import { createLogger } from ${JSON.stringify(new URL("./shared/log/index.ts", import.meta.url).href)};
     const log = createLogger({service:"test",commit:"a".repeat(40),env:"test",write:()=>{}});
+    const readiness = { ready: async () => true, stop: () => {}, stopping: () => false };
     const app = new Elysia().get("/", async () => {
       process.emit("SIGTERM");
       await Bun.sleep(50);
       console.log("answered");
       return "ok";
     });
-    serve(app, async () => true, log, {api:0,probe:0}, undefined, undefined, async () => console.log("drained"));
+    serve(app, readiness, log, {api:0,probe:0}, undefined, undefined, async () => console.log("drained"));
     fetch("http://127.0.0.1:" + app.server.port).catch(() => {});
   `;
   const child = Bun.spawn([process.execPath, "-e", code], { cwd: import.meta.dir, stdout: "pipe", stderr: "pipe" });

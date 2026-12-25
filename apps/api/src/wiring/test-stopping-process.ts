@@ -31,7 +31,7 @@ const telling = Object.assign((strings: TemplateStringsArray, ...values: unknown
 const grants = await memberGrants({ pool: telling, lockPool: pool("grants-lock") }, server);
 serve(
   createServer(testDeps(), silent),
-  () => Promise.resolve(true),
+  { ready: () => Promise.resolve(true), stop: () => {}, stopping: () => false },
   silent,
   { api: 0, probe: 0 },
   undefined,

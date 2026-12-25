@@ -80,6 +80,19 @@ describe("probeAnswer", () => {
     expect(await (await probeAnswer(() => Promise.resolve(true))(at("/health"))).json()).toEqual({ status: "ok" });
   });
 
+  test("a_process_that_begins_to_stop_while_its_counts_are_asked_is_down", async () => {
+    let stopping = false;
+    const answer = probeAnswer(
+      () => Promise.resolve(true),
+      undefined,
+      () => Bun.sleep(5).then(() => ((stopping = true), { waiting: 3 })),
+      () => stopping,
+    );
+    const down = await answer(at("/health"));
+    expect([down.status, await down.json()]).toEqual([503, { status: "unavailable", waiting: 3 }]);
+    expect((await answer(at("/health/live"))).status).toBe(200);
+  });
+
   test("shows_counts_that_never_change_the_status", async () => {
     const shown = probeAnswer(
       () => Promise.resolve(true),
