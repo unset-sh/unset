@@ -316,9 +316,16 @@ export async function findSpace(
 export const usedOf = (did: Did, type: SpaceType, all: readonly string[]): string | undefined =>
   all.find((space) => space === `at:space/${did}/${type}/self`) ?? all[0];
 
-/** Every space of `type` the member has. Unset makes one of each; another app with the grant may have made more. */
-export async function allSpaces(client: Client, did: Did, type: ListedSpaceType): Promise<string[]> {
-  const found: string[] = [];
+/**
+ * Every space of `type` the member has. Unset makes one of each; another app with the grant may have made more. Throws
+ * when they cannot be listed whole; `found` then holds those named until then.
+ */
+export async function allSpaces(
+  client: Client,
+  did: Did,
+  type: ListedSpaceType,
+  found: string[] = [],
+): Promise<string[]> {
   for await (const page of spacePages(client, did, type)) found.push(...page.map(({ space }) => space as string));
   return found;
 }

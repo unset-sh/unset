@@ -75,7 +75,10 @@ export type AppHeld = {
   readonly removals: readonly { readonly ended: string; readonly with: Did; readonly askedAt: Date }[];
 };
 
-/** The member's own records in one of their spaces, or `available: false` when the space could not be read. */
+/**
+ * The member's own records in one of their spaces, named by its type and key, or `available: false` when some of it could
+ * not be read. The type alone names its spaces together: there are none, or not all of them could be found.
+ */
 export type HeldSpace =
   | {
       readonly space: string;
@@ -136,11 +139,11 @@ export type SpaceList = (
   | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
 >;
 
-/**
- * The member's space of a type as their PDS names it (the private one has a key the PDS assigned), undefined when there
- * is none, or null when the PDS cannot answer.
- */
-export type SpaceFind = (did: Did, type: keyof typeof SPACE_COLLECTIONS) => Promise<string | undefined | null>;
+/** The addresses of the member's own spaces of a type, as their PDS names them; not `whole` when it did not name them all. */
+export type SpaceFind = (
+  did: Did,
+  type: keyof typeof SPACE_COLLECTIONS,
+) => Promise<{ readonly spaces: readonly string[]; readonly whole: boolean }>;
 
 /** What every listing of one export may take together: a member with full pages in each space stays below a third. */
 const exportAllowance = () => ({ memory: 48 * 1024 * 1024, records: 30_000 });
@@ -152,7 +155,7 @@ const exportAllowance = () => ({ memory: 48 * 1024 * 1024, records: 30_000 });
 const SPACES_MS = 29_000;
 
 /**
- * Every collection of every space, read as the member; a space they never made, or a collection with no records, is
+ * Every collection of each of the member's own spaces, two of one type included, read as the member; a space they never made, or a collection with no records, is
  * empty. Every call ends once `stop` aborts or `ms` have passed. A space not read whole by then, or that failed on the
  * way, has what was read of it and beside that an entry that says some is missing.
  */
@@ -165,23 +168,30 @@ export async function spacesOf(
 ): Promise<HeldSpace[]> {
   const left = exportAllowance();
   const types = Object.keys(SPACE_COLLECTIONS) as (keyof typeof SPACE_COLLECTIONS)[];
-  const read = async (type: keyof typeof SPACE_COLLECTIONS): Promise<HeldSpace[]> => {
-    const missing = { space: type, available: false } as const;
-    const space = await find(did, type).catch(() => null);
-    if (space === null) return [missing];
+  const read = async (type: keyof typeof SPACE_COLLECTIONS, address: string): Promise<HeldSpace[]> => {
+    const space = address.slice(`at:space/${did}/`.length);
     const records: { collection: string; rkey: string; value: unknown }[] = [];
-    if (space === undefined) return [{ space: type, available: true, records }];
     for (const collection of SPACE_COLLECTIONS[type] as readonly string[]) {
-      const listed = await list(did, space, did, collection, left).catch(
+      const listed = await list(did, address, did, collection, left).catch(
         () => ({ ok: false, reason: "unavailable" }) as const,
       );
       if (!listed.ok && listed.reason !== "not_found")
-        return records.length === 0 ? [missing] : [{ space: type, available: true, records }, missing];
+        return [
+          ...(records.length === 0 ? [] : [{ space, available: true as const, records }]),
+          { space, available: false },
+        ];
       if (listed.ok) records.push(...listed.records.map((record) => ({ collection, ...record })));
     }
-    return [{ space: type, available: true, records }];
+    return [{ space, available: true, records }];
   };
-  return (await untilStopped(stop, ms, () => Promise.all(types.map(read)))).flat();
+  const readAll = async (type: keyof typeof SPACE_COLLECTIONS): Promise<HeldSpace[]> => {
+    const { spaces, whole } = await find(did, type).catch(() => ({ spaces: [], whole: false }));
+    if (whole && spaces.length === 0) return [{ space: type, available: true, records: [] }];
+    const held: HeldSpace[] = [];
+    for (const address of spaces) held.push(...(await read(type, address)));
+    return whole ? held : [...held, { space: type, available: false }];
+  };
+  return (await untilStopped(stop, ms, () => Promise.all(types.map(readAll)))).flat();
 }
 
 /** What plugins stored in the member's data server, a space for each; one entry that says so when not all can be read. */

@@ -405,8 +405,9 @@ beforeAll(async () => {
               await whileExporting();
               return spacesOf(
                 async (did, type) => {
-                  if (type === "sh.unset.space.chosen") return null;
-                  return type === "sh.unset.space.private" ? `at:space/${did}/${type}/3n3nuu23k2l2d` : undefined;
+                  if (type === "sh.unset.space.chosen") return { spaces: [], whole: false };
+                  const spaces = type === "sh.unset.space.private" ? [`at:space/${did}/${type}/3n3nuu23k2l2d`] : [];
+                  return { spaces, whole: true };
                 },
                 async (_viewer, space, _repo, collection) =>
                   collection === "community.lexicon.bookmarks.bookmark" && space.endsWith("/3n3nuu23k2l2d")
@@ -1170,7 +1171,7 @@ describe("devices", () => {
       { clientId: "https://agent.example/client.json", scopes: ["profile:read"] },
     ]);
     expect(held.spaces.map((s) => [s.space, s.available, s.records?.length ?? null])).toEqual([
-      ["sh.unset.space.private", true, 1],
+      ["sh.unset.space.private/3n3nuu23k2l2d", true, 1],
       ["sh.unset.space.followers", true, 0],
       ["sh.unset.space.friends", true, 0],
       ["sh.unset.space.chosen", false, null],

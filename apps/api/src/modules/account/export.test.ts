@@ -10,9 +10,9 @@ test("a space is read where its PDS names it; one that refuses or fails is unava
   const spaces = await spacesOf(
     async (did, type) => {
       expect(did).toBe(DID);
-      if (type === "sh.unset.space.private") return PRIVATE;
-      if (type === "sh.unset.space.chosen") return undefined;
-      return `at:space/${DID}/${type}/self`;
+      if (type === "sh.unset.space.private") return { spaces: [PRIVATE], whole: true };
+      if (type === "sh.unset.space.chosen") return { spaces: [], whole: true };
+      return { spaces: [`at:space/${DID}/${type}/self`], whole: true };
     },
     async (viewer, space, repo, collection) => {
       asked.push(`${space} ${collection}`);
@@ -27,12 +27,12 @@ test("a space is read where its PDS names it; one that refuses or fails is unava
   );
   expect(spaces).toEqual([
     {
-      space: "sh.unset.space.private",
+      space: "sh.unset.space.private/3n3nuu23k2l2d",
       available: true,
       records: [{ collection: "community.lexicon.bookmarks.bookmark", rkey: "b", value: { n: 1 } }],
     },
-    { space: "sh.unset.space.followers", available: false },
-    { space: "sh.unset.space.friends", available: false },
+    { space: "sh.unset.space.followers/self", available: false },
+    { space: "sh.unset.space.friends/self", available: false },
     { space: "sh.unset.space.chosen", available: true, records: [] },
   ]);
   expect(asked).toContain(`${PRIVATE} community.lexicon.bookmarks.bookmark`);
@@ -40,9 +40,34 @@ test("a space is read where its PDS names it; one that refuses or fails is unava
   expect(Object.values(SPACE_COLLECTIONS).flat()).not.toContain("sh.unset.chat.keyBackup");
 });
 
+test("two spaces of one type are both in it, each under its own name, and a list cut short says so beside them", async () => {
+  const type = "sh.unset.space.chosen";
+  const spaces = await spacesOf(
+    async (_did, asked) =>
+      asked === type
+        ? { spaces: [`at:space/${DID}/${type}/work`, `at:space/${DID}/${type}/self`], whole: false }
+        : { spaces: [], whole: true },
+    async (_viewer, space, repo, collection) =>
+      collection === "sh.unset.card" && repo === DID
+        ? { ok: true, records: [{ rkey: "same", value: { of: space } }] }
+        : { ok: false, reason: "not_found" },
+    DID,
+  );
+  const held = (key: string) => ({
+    space: `${type}/${key}`,
+    available: true,
+    records: [{ collection: "sh.unset.card", rkey: "same", value: { of: `at:space/${DID}/${type}/${key}` } }],
+  });
+  expect(spaces.filter((each) => each.space.startsWith(type))).toEqual([
+    held("work"),
+    held("self"),
+    { space: type, available: false },
+  ] as never);
+});
+
 test("a space whose PDS cannot say where it is, is unavailable", async () => {
   const spaces = await spacesOf(
-    async () => null,
+    async () => ({ spaces: [], whole: false }),
     async () => ({ ok: true, records: [] }),
     DID,
   );

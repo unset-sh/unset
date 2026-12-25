@@ -233,7 +233,10 @@ describe("an export's file", () => {
       const download = exporting(async (did, _headers, _signedIn, leaving) => ({
         ...heldWith(did, null),
         spaces: await spacesOf(
-          async (_did, type) => (type === "sh.unset.space.private" && did.endsWith("a") ? "s" : undefined),
+          async (_did, type) => ({
+            spaces: type === "sh.unset.space.private" && did.endsWith("a") ? [`at:space/${did}/${type}/self`] : [],
+            whole: true,
+          }),
           async (_viewer, _space, _repo, collection) => {
             if (collection === "sh.unset.actor.page") return { ok: true, records: [{ rkey: "self", value: 1 }] };
             const { promise, reject } = Promise.withResolvers<never>();
@@ -255,11 +258,11 @@ describe("an export's file", () => {
       expect(answer.status).toBe(200);
       expect(((await answer.json()) as MemberExport).spaces).toEqual([
         {
-          space: "sh.unset.space.private",
+          space: "sh.unset.space.private/self",
           available: true,
           records: [{ collection: "sh.unset.actor.page", rkey: "self", value: 1 }],
         },
-        { space: "sh.unset.space.private", available: false },
+        { space: "sh.unset.space.private/self", available: false },
         { space: "sh.unset.space.followers", available: true, records: [] },
         { space: "sh.unset.space.friends", available: true, records: [] },
         { space: "sh.unset.space.chosen", available: true, records: [] },
