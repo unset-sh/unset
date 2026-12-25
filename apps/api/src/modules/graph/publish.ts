@@ -22,8 +22,8 @@ export function createPublisher({ ports, own, ended, now }: Context) {
     if (repo === undefined) return OK;
     const stored = await own.get(me, PREFERENCES_COLLECTION, PREFERENCES_KEY);
     if (!stored.ok) return fail(stored.failure);
-    const over = await ended.of(me);
     const preferences = readPreferences(stored.value?.value ?? null);
+    const over = preferences.publicFollows || preferences.publicFriends ? await ended.of(me) : [];
     for (const kind of ["follow", "friend"] as const) {
       const collection = SIDE[kind];
       const on = kind === "follow" ? preferences.publicFollows : preferences.publicFriends;
