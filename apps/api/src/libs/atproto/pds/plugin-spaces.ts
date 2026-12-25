@@ -11,6 +11,7 @@ import type { Client } from "@atproto/lex-client";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { PluginSpaces, SpaceContents } from "../../../modules/plugins/contracts.ts";
 import { PLUGIN_SPACE } from "../oauth/scopes.ts";
+import { UnclearEndError } from "../listing.ts";
 import type { PdsCall } from "./repo-record.ts";
 import { isRefusal } from "./pds-errors.ts";
 import {
@@ -20,6 +21,7 @@ import {
   context,
   createSpace,
   PERSONAL,
+  recordIn,
   spaceRecords,
   underOurRules,
 } from "./space-client.ts";
@@ -31,16 +33,83 @@ const NO_FENCE: Fence = { begun: false, newest: undefined };
 
 const prefixOf = (did: Did) => `at:space/${did}/${PLUGIN_SPACE}/`;
 
-/** The values and the fence they were read behind; null when the space, or its fence, is not made yet and nothing is there. */
-async function contentsOf(client: Client, space: string): Promise<SpaceContents<Fence | null> | null> {
+/** What `read` finds and the fence it was read behind; null when the space, or its fence, is not made yet and nothing is there. */
+async function behindFence<Found extends { readonly size: number }>(
+  client: Client,
+  space: string,
+  read: () => Promise<Found>,
+): Promise<{ readonly fence: Fence | null; readonly found: Found } | null> {
   const fence = await readFence(client, space);
-  const values = new Map<string, unknown>();
-  for await (const page of spaceRecords(client, space, VALUE))
-    for (const { rkey, value } of page) values.set(rkey as string, (value as { value?: unknown } | null)?.value);
-  if (fence.begun) return { fence, values };
-  if (values.size === 0) return null;
+  const found = await read();
+  if (fence.begun) return { fence, found };
+  if (found.size === 0) return null;
   // The space may have been made, and its first value written, between the two reads: then it has a fence by now.
-  return (await readFence(client, space)).begun ? contentsOf(client, space) : { fence: null, values };
+  return (await readFence(client, space)).begun ? behindFence(client, space, read) : { fence: null, found };
+}
+
+/**
+ * The pages of a plugin's values. A deletion ends, a write is made and an export is whole by what is not listed, so the
+ * list has to say that it ended: @atproto/pds 0.6.0 gives no cursor with its last page
+ * (dist/api/com/atproto/space/listRecords.js).
+ */
+const valuePages = (client: Client, space: string, excludeValues: boolean) =>
+  spaceRecords(client, space, VALUE, undefined, excludeValues, true);
+
+/** Without `onCut` it throws where the list does not say that it ended; with it, what was named is given and it is told. */
+async function contentsOf(
+  client: Client,
+  space: string,
+  onCut?: () => void,
+): Promise<SpaceContents<Fence | null> | null> {
+  const held = await behindFence(client, space, async () => {
+    const values = new Map<string, unknown>();
+    try {
+      for await (const page of valuePages(client, space, false))
+        for (const { rkey, value } of page) values.set(rkey as string, (value as { value?: unknown } | null)?.value);
+    } catch (error) {
+      if (onCut === undefined || !(error instanceof UnclearEndError)) throw error;
+      onCut();
+    }
+    return values;
+  });
+  return held && { fence: held.fence, values: held.found };
+}
+
+/** What can be read, for an export: one that is cut short is still the member's, and says that it is not whole. */
+async function readableOf(client: Client, space: string): ReturnType<PluginSpaces<Fence>["read"]> {
+  let whole = true;
+  const held = await contentsOf(client, space, () => {
+    whole = false;
+  });
+  return whole ? held : { ...(held ?? { fence: null, values: new Map() }), whole: false };
+}
+
+/**
+ * As `contentsOf`, with the value under `rkey` alone. The fence is read after the value: one that is there then was there
+ * when the value was read, since an erasure takes it first.
+ */
+async function valueOf(client: Client, space: string, rkey: string) {
+  const record = await recordIn(client, space, { collection: VALUE, rkey });
+  const value = (record?.value as { value?: unknown } | null | undefined)?.value;
+  const fence = await readFence(client, space);
+  const isValueless = record !== null && value === undefined;
+  if (fence.begun) return { fence, value, isValueless };
+  // A value is never sent before there is a fence, so this one's is gone. Without one here, others may be left.
+  if (record !== null) return { fence: null, value, isValueless };
+  if ((await firstKeys(client, space, 1)).size === 0) return null;
+  // The space may have been made, and its first value written, since the fence was read.
+  const since = await readFence(client, space);
+  return { fence: since.begun ? since : null, value, isValueless };
+}
+
+/** Up to `most` keys, listed without their values and no further than that, so a space of any size answers. */
+async function firstKeys(client: Client, space: string, most: number): Promise<ReadonlySet<string>> {
+  const keys = new Set<string>();
+  for await (const page of valuePages(client, space, true)) {
+    for (const { rkey } of page) if (keys.size < most) keys.add(rkey as string);
+    if (keys.size >= most) break;
+  }
+  return keys;
 }
 
 /** Makes the space and its fence. Another process may have made either since: then that one stands. */
@@ -74,7 +143,20 @@ export function createPluginSpaces(pdsCall: PdsCall): PluginSpaces<Fence> {
         (await allSpaces(client, did, PLUGIN_SPACE)).map((space) => space.slice(prefixOf(did).length)),
       ),
 
-    read: (did, skey) => call(did, true, (client) => contentsOf(client, prefixOf(did) + skey)),
+    read: (did, skey) => call(did, true, (client) => readableOf(client, prefixOf(did) + skey)),
+
+    readKeys: (did, skey, most) =>
+      call(did, true, async (client) => {
+        const space = prefixOf(did) + skey;
+        const held = await behindFence(client, space, () => firstKeys(client, space, most));
+        return held && { fence: held.fence, keys: held.found };
+      }),
+
+    async readOne(did, skey, rkey) {
+      const held = await call(did, true, (client) => valueOf(client, prefixOf(did) + skey, rkey));
+      if (held?.isValueless) throw new Error("plugin space: a record without its value");
+      return held && { fence: held.fence, value: held.value };
+    },
 
     async open(did, skey) {
       const { fence, values } = await call(did, false, async (client) => {

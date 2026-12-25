@@ -270,6 +270,8 @@ member removes the plugin or their account ends. With it on:
   stored there ([spaces](protocol/spaces.md#a-spaces-rules-are-read-before-each-write)). In one that others can read
   nothing is stored, the plugin's write fails, and the member is told. Their values can still be read and deleted.
 - What a plugin may do stays in Postgres alone. Nothing read from a space gives a permission.
+- A read asks for that one value and the fence, for no other value. It answers nothing while a deletion is on record, or
+  when the space has values and no fence.
 - A write reads the space's fence, asks Postgres whether the plugin still may, and sends the value and the next fence in
   one batch, so a write that a removal or a deletion overtook is refused. Two plugins never share a fence.
 - All of a member's plugins together may write 100 times an hour (`VALUE_WRITES_PER_HOUR`), a small part of what the data
@@ -279,6 +281,10 @@ member removes the plugin or their account ends. With it on:
   not arrive afterwards. While the member's data server cannot be reached the removal is not finished: the plugin is off,
   and Settings offers to try again. Settings > Plugins lists them with a button to delete them, for a plugin that is
   gone from the catalogue and with the runner off too. Adding the plugin again asks whether it gets them back.
+- Removing a plugin, the list in Settings and a deletion ask for keys and never for values, so they also work on a space
+  that holds more than unset reads at once, as when another app filled it. A deletion takes 190 records in each batch. The
+  data server's own limit, 5,000 points an hour with one for each record deleted, stops a deletion of more than that; what
+  is gone stays gone, and asking again goes on with the rest.
 - A deletion goes on for a minute at most, and is on record in `app.plugin_deletion` until nothing is left. Until then the plugin stores and reads nothing and
   cannot be added, and Settings says that not all of it is deleted. That holds also when an erasure that stopped, or
   another app, took the values or the whole space meanwhile: Settings still lists the deletion, and asking again makes
@@ -287,10 +293,16 @@ member removes the plugin or their account ends. With it on:
 - Deleting the account takes a space's fence before its values. When that stops in between, the values left count as a
   deletion that is unfinished: they are in the export, no plugin reads or adds to them, and the next try of the erasure
   or the member's own button in Settings deletes them.
-- The data export has each such space. When one cannot be read it says the plugin spaces are unavailable. Settings and
-  the export read at most 100 spaces and about 16 MB (`MAX_KEPT_SPACES`), four at a time: unfinished deletions first,
-  then those that can be a plugin's. When there is more, as when another app made thousands, both show what was read
-  and say that it is not all.
+- Another app can write a record there without the value it has to hold. A plugin that reads or writes under that key is
+  answered `unavailable`, and the record is not written over; its other keys work. The data export says that some of that
+  plugin's are missing, and deleting what the plugin stored takes that record too.
+- The data export has each such space. When one cannot be read it says the plugin spaces are unavailable. When the
+  data server does not say that its list of one space ended, the export has what it named and says that some of that
+  plugin's may be missing; a deletion or a write is refused then. Both
+  Settings and the export read four spaces at a time: unfinished deletions first, then those that can be a plugin's.
+  Settings shows 100 (`MAX_KEPT_SPACES`) and goes on with the next part. The export reads at most 1,000
+  (`MAX_EXPORTED_SPACES`), and begins no other after 14 seconds or about 16 MB. When there is more, as when another app
+  made thousands, it has what was read and says that it is not all.
 
 `apps/api/src/wiring/plugin-spaces.check.ts` (`bun run check:pds`) holds this to a real data server.
 

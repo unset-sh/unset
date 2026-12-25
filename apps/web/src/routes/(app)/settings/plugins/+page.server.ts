@@ -11,10 +11,15 @@ import type { Actions, PageServerLoad } from "./$types";
 
 const NAME = /^[a-z][a-z0-9-]{1,39}$/;
 
-export const load: PageServerLoad = async ({ locals, cookies }) => {
+/** A place in the list of what plugins stored (?after=), as backend gave it. */
+const AFTER = /^[A-Za-z0-9._:~-]{1,512}$/;
+
+export const load: PageServerLoad = async ({ locals, cookies, url }) => {
+  const given = url.searchParams.get("after");
+  const after = given !== null && AFTER.test(given) ? given : null;
   const [read, stored, confirm] = await Promise.all([
     services().accounts.plugins(memberOf(locals).token, locals.deadline),
-    services().accounts.pluginData(memberOf(locals).token, locals.deadline),
+    services().accounts.pluginData(memberOf(locals).token, after, locals.deadline),
     confirmMethods(locals),
   ]);
   if (read.ok)
@@ -41,6 +46,8 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
       /** Null when it cannot be read: the page says so, and never that there is nothing. */
       stored: stored.ok ? stored.stored : null,
       moreStored: stored.ok && stored.more,
+      nextStored: stored.ok ? stored.next : null,
+      storedAfter: after,
       confirm,
     };
   const code = refusalCode(read, cookies);

@@ -1,6 +1,6 @@
 // How a member's spaces come to be, over a fake PDS that keys, lists and refuses them as @atproto/pds 0.6.0 does
 // (dist/api/com/atproto/space/createSpace.js and listSpaces.js). ../spaces.check.ts asks a real one.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { createPdsCall } from "./pds-call.ts";
@@ -51,6 +51,7 @@ function pds(
     return held.$type === MEMBERS ? { ...off, ...held } : held;
   };
   const asked: string[] = [];
+  const listed: Record<string, unknown>[] = [];
   const told: string[] = [];
   let made = 0;
   const refused = (error: string) => Response.json({ error, message: error }, { status: 400 });
@@ -92,11 +93,19 @@ function pds(
         return Response.json({});
       case "/xrpc/com.atproto.space.getLatestCommit":
         return refused("RepoNotFound");
-      case "/xrpc/com.atproto.space.listRecords":
+      case "/xrpc/com.atproto.space.listRecords": {
+        listed.push(query);
+        const from = `${query.space}/${query.collection}/`;
+        const kept = [...records].filter(([key]) => key.startsWith(from));
         return Response.json({
           records:
             holds[body.space as string] === undefined
-              ? []
+              ? kept.map(([key, value]) => ({
+                  collection: query.collection,
+                  rkey: key.slice(from.length),
+                  cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
+                  ...(query.excludeValues === "true" ? {} : { value }),
+                }))
               : [
                   {
                     collection: holds[body.space as string],
@@ -106,6 +115,7 @@ function pds(
                   },
                 ],
         });
+      }
       case "/xrpc/com.atproto.space.applyWrites":
         for (const write of body.writes as { $type: string; collection: string; rkey: string; value?: unknown }[]) {
           const each = [body.space, write.collection, write.rkey].join("/");
@@ -148,6 +158,7 @@ function pds(
     spaces,
     records,
     asked,
+    listed,
     told,
     policyOf,
     /** Another app changes the rules of `space`. */
@@ -474,6 +485,51 @@ describe("a plugin's space", () => {
   const put = { op: "put", rkey: "k.a", value: { n: 1 }, held: false } as const;
   const gone = { op: "delete", rkey: "k.a" } as const;
   const refusal = () => Response.json({ error: "ScopeMissingError", message: "no" }, { status: 403 });
+
+  describe("read for one value", () => {
+    const VALUE = "sh.unset.plugin.value";
+    /** The space with `values` in it, and its fence unless an erasure took that. */
+    const holding = (values: Readonly<Record<string, unknown>>, fenced = true) => {
+      const server = pds([space]);
+      for (const [rkey, value] of Object.entries(values))
+        server.records.set(`${space}/${VALUE}/${rkey}`, { $type: VALUE, value });
+      if (fenced) for (const rkey of ["first", fence.newest]) server.records.set(`${space}/sh.unset.fence/${rkey}`, {});
+      return server;
+    };
+
+    test("asks for that record and the fence, and for no other value", async () => {
+      const { plugins, asked, listed } = holding({ "k.a": { n: 1 }, "k.b": { n: 2 } });
+      expect(await plugins.readOne(DID, KEY, "k.a")).toEqual({ fence, value: { n: 1 } });
+      expect(await plugins.readOne(DID, KEY, "k.none")).toEqual({ fence, value: undefined });
+      expect(asked).toEqual(["getRecord", "listRecords", "getRecord", "listRecords"]);
+      expect(listed.map(({ collection }) => collection)).toEqual(["sh.unset.fence", "sh.unset.fence"]);
+    });
+
+    test("says that the space has values without a fence, for a key with a value and one without", async () => {
+      const { plugins, listed } = holding({ "k.a": { n: 1 } }, false);
+      expect(await plugins.readOne(DID, KEY, "k.a")).toEqual({ fence: null, value: { n: 1 } });
+      expect(await plugins.readOne(DID, KEY, "k.none")).toEqual({ fence: null, value: undefined });
+      // Only whether there are any is asked, never what they are.
+      expect(listed.filter(({ collection }) => collection === VALUE).map((query) => query.excludeValues)).toEqual([
+        "true",
+      ]);
+    });
+
+    test("whose erasure took the fence after the value was read says so", async () => {
+      const server = holding({ "k.a": { n: 1 } });
+      const { records } = server;
+      const value = records.get(`${space}/${VALUE}/k.a`);
+      spyOn(records, "get").mockImplementation(() => {
+        for (const rkey of ["first", fence.newest]) records.delete(`${space}/sh.unset.fence/${rkey}`);
+        return value;
+      });
+      expect(await server.plugins.readOne(DID, KEY, "k.a")).toEqual({ fence: null, value: { n: 1 } });
+    });
+
+    test("is null with neither a value nor a fence", async () => {
+      expect(await holding({}, false).plugins.readOne(DID, KEY, "k.a")).toBeNull();
+    });
+  });
 
   test("under unset's rules takes a value, and nobody is told anything", async () => {
     const { plugins, asked, told } = pds([space]);

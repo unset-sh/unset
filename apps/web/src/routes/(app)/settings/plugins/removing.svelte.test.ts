@@ -1,5 +1,5 @@
 // Removing a plugin, or what one stored, from Settings › Plugins, each form sent to the page's own actions: only what backend answers is made up.
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { messageOf } from "#lib/errors/index.ts";
 import { actions, load } from "./+page.server.ts";
@@ -67,14 +67,15 @@ const listed = (plugins: object[], withdrawn: object[] = []) =>
   accounts.plugins.mockResolvedValue({ ok: true, valuesStay: false, plugins, withdrawn });
 const NOT_REMOVED = { ok: false, code: "plugins.not_removed" };
 
-const event = (body?: FormData) => ({
+const event = (body?: FormData, search = "") => ({
+  url: new URL(`https://unset.test/settings/plugins${search}`),
   locals: { member: { token: "t" }, deadline: AbortSignal.timeout(5_000) },
   cookies: {},
   request: new Request("https://unset.test/settings/plugins", { method: "POST", ...(body && { body }) }),
 });
-const open = async () => {
+const open = async (search = "") => {
   let form: unknown = null;
-  const props = async () => ({ data: await load(event() as never), params: {}, form }) as never;
+  const props = async () => ({ data: await load(event(undefined, search) as never), params: {}, form }) as never;
   const view = render(Page, { props: await props() });
   browser.refresh = async () => view.rerender(await props());
   browser.send = async (action, body) => {
@@ -93,7 +94,7 @@ const press = (name: string) => fireEvent.click(screen.getByRole("button", { nam
 
 beforeEach(() => {
   vi.resetAllMocks();
-  accounts.pluginData.mockResolvedValue({ ok: true, stored: [], more: false });
+  accounts.pluginData.mockResolvedValue({ ok: true, stored: [], more: false, next: null });
   accounts.confirmMethods.mockResolvedValue({ ok: false, code: "security.unavailable" });
 });
 
@@ -317,7 +318,7 @@ test("a plugin no longer offered is removed, or says that did not finish", async
 describe("deleting what a plugin stored", () => {
   const notes = { key: `notes:${AUTHOR}`, name: "notes", author: AUTHOR };
   const stores = (deleting: boolean) =>
-    accounts.pluginData.mockResolvedValue({ ok: true, stored: [{ ...notes, deleting }], more: false });
+    accounts.pluginData.mockResolvedValue({ ok: true, stored: [{ ...notes, deleting }], more: false, next: null });
   const UNAVAILABLE = { ok: false, code: "plugins.stored_unavailable" };
 
   beforeEach(() => {
@@ -335,7 +336,7 @@ describe("deleting what a plugin stored", () => {
     await screen.findByText(messageOf("plugins.stored_unavailable"));
     expect(screen.getByText("Not all of it is deleted yet.")).toBeInTheDocument();
     accounts.deletePluginData.mockImplementation(() => {
-      accounts.pluginData.mockResolvedValue({ ok: true, stored: [], more: false });
+      accounts.pluginData.mockResolvedValue({ ok: true, stored: [], more: false, next: null });
       return Promise.resolve({ ok: true });
     });
     await press("Delete what notes stored, again");
@@ -363,6 +364,28 @@ describe("deleting what a plugin stored", () => {
     await press("Delete what notes stored");
     await screen.findByText(messageOf("plugins.stored_unavailable"));
     expect(screen.getByText(/stored in your own account can't be read right now/)).toBeInTheDocument();
+  });
+
+  test("goes on in the next part of the list, also from one with nothing in it", async () => {
+    accounts.pluginData.mockResolvedValue({ ok: true, stored: [], more: true, next: "feed:did:web:a.example" });
+    await open();
+    expect(accounts.pluginData).toHaveBeenLastCalledWith("t", null, expect.anything());
+    expect(screen.getByText("Nothing is stored in this part.")).toBeInTheDocument();
+    const next = screen.getByRole("link", { name: "Show the next part" }).getAttribute("href") ?? "";
+    cleanup();
+
+    stores(false);
+    await open(next);
+    expect(accounts.pluginData).toHaveBeenLastCalledWith("t", "feed:did:web:a.example", expect.anything());
+    expect(screen.queryByRole("link", { name: "Show the next part" })).not.toBeInTheDocument();
+    // Without a script the answer lands on the same part.
+    const form = screen.getByRole("button", { name: "Delete what notes stored" }).closest("form");
+    expect(form?.getAttribute("action")).toContain("&after=feed%3Adid%3Aweb%3Aa.example");
+  });
+
+  test("is listed from the start when the address names no key", async () => {
+    await open("?after=a%20b");
+    expect(accounts.pluginData).toHaveBeenLastCalledWith("t", null, expect.anything());
   });
 
   test("that was refused leaves the page as it is", async () => {

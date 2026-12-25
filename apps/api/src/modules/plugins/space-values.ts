@@ -8,7 +8,10 @@ import { localQueue, MAX_DATA_BYTES, type PluginId, SETTINGS_KEY, type ValueStor
 export type SpaceContents<Fence> = {
   /** What a write names, so that of all writes built on one read a single one lands. */
   readonly fence: Fence;
-  /** Each record's value by its key, as the data server sent it. */
+  /**
+   * Each record's value by its key, as the data server sent it. Undefined for a record without the value it has to hold,
+   * as another app can write one: its key is there all the same.
+   */
   readonly values: ReadonlyMap<string, unknown>;
 };
 export type SpaceChange =
@@ -21,9 +24,28 @@ export type PluginSpaces<Fence = unknown> = {
   readonly keys: (member: Did) => Promise<readonly string[]>;
   /**
    * Null when there is no such space. The fence is null when an erasure of the account took it and stopped before the
-   * values: they are the member's to export and delete, and no plugin's.
+   * values: they are the member's to export and delete, and no plugin's. Where the data server does not say that its list
+   * ended, this is what it named, not `whole`; the other methods throw then.
    */
-  readonly read: (member: Did, key: string) => Promise<SpaceContents<Fence | null> | null>;
+  readonly read: (
+    member: Did,
+    key: string,
+  ) => Promise<(SpaceContents<Fence | null> & { readonly whole?: false }) | null>;
+  /** As `read`, of the keys alone and at most `most` of them: no value is asked for, so it answers however much is there. */
+  readonly readKeys: (
+    member: Did,
+    key: string,
+    most: number,
+  ) => Promise<{ readonly fence: Fence | null; readonly keys: ReadonlySet<string> } | null>;
+  /**
+   * As `read`, of the value under `rkey` alone; undefined when there is no such record. Throws for one without its value.
+   * No other value is asked for.
+   */
+  readonly readOne: (
+    member: Did,
+    key: string,
+    rkey: string,
+  ) => Promise<{ readonly fence: Fence | null; readonly value: unknown } | null>;
   /** As `read`, making the space and its fence first when they are not there; throws for values without a fence. */
   readonly open: (member: Did, key: string) => Promise<SpaceContents<Fence>>;
   /** Gives values without a fence one again. Only for deleting them, once that is on record. */
@@ -63,14 +85,18 @@ export type Writer = "member" | "plugins";
 export const VALUE_WRITES_PER_HOUR: Readonly<Record<Writer, number>> = { plugins: 100, member: 50 };
 
 /**
- * What `kept` reads of one member's spaces: another app with the grant can have made thousands, and the answers are held
- * in memory together. Far more than plugins could be installed.
+ * What one part of `listed` and all of `kept` read of one member's spaces: another app with the grant can have made
+ * thousands, and the answers are held in memory together. Far more than plugins could be installed.
  */
 export const MAX_KEPT_SPACES = 100;
+export const MAX_EXPORTED_SPACES = 1000;
 const MAX_KEPT_BYTES = 16 * 1024 * 1024;
 const READS_AT_ONCE = 4;
+const FIRST_DELETIONS = MAX_KEPT_SPACES - READS_AT_ONCE;
 /** After this no further space is read: web waits half a minute for an answer. */
 const KEPT_MS = 20_000;
+/** After this `kept` begins no further space, so the last ones, 15 seconds at most, end within web's half minute. */
+const EXPORT_MS = 14_000;
 
 /** Deletes in one batch at most; the batch holds the fence's own writes as well (com.atproto.space.applyWrites takes 200). */
 const DELETES_PER_BATCH = 190;
@@ -116,15 +142,19 @@ const keyFor = (plugin: PluginId): string => {
 const isObject = (value: unknown): value is object =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** What is kept for a member under one space key. */
-export type KeptValues = {
+/** What is kept for a member under one space key, without the values. */
+export type ListedValues = {
   readonly key: string;
   /** Null when the key names no plugin of ours. */
   readonly plugin: PluginId | null;
   /** A deletion of it, or of the whole account, began and has not finished: no plugin has it until it has. */
   readonly deleting: boolean;
+};
+export type KeptValues = ListedValues & {
   /** Each value by its record key, as the data server holds it. */
   readonly values: Readonly<Record<string, unknown>>;
+  /** The data server did not say that these are all, or a record there has no value. */
+  readonly whole?: false;
 };
 
 export type SpaceValuePorts<Fence> = {
@@ -143,12 +173,11 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
 
   const store: ValueStore = {
     async read(member, plugin, key) {
-      const held = await spaces.read(member, keyFor(plugin));
+      const held = await spaces.readOne(member, keyFor(plugin), rkeyOf(key));
       if (held?.fence === null) throw new Error("plugin space: not all deleted by an erasure");
-      // Asked after the values were read, so none is given out once their deletion is on record.
+      // Asked after the value was read, so none is given out once their deletion is on record.
       if (await isDeleting(member, keyFor(plugin))) throw new Error("plugin space: being deleted");
-      const value = held?.values.get(rkeyOf(key));
-      return isObject(value) ? value : undefined;
+      return isObject(held?.value) ? held.value : undefined;
     },
 
     write: (member, plugin, key, value, allowed) => {
@@ -157,6 +186,9 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
       return inTurn(`${member}/${space}`, async () => {
         for (let attempt = 0; attempt < 2; attempt += 1) {
           const { fence, values } = await spaces.open(member, space);
+          // Not written over: it is another app's, and goes only when the member deletes what is stored here.
+          if (values.has(rkey) && values.get(rkey) === undefined)
+            throw new Error("plugin space: a record without its value");
           const after = Object.fromEntries([...values, [rkey, value]]);
           if (new TextEncoder().encode(JSON.stringify(after)).length > MAX_DATA_BYTES) return "too_large";
           if (!(await countWrite(member, key === SETTINGS_KEY ? "member" : "plugins"))) return "rate_limited";
@@ -172,6 +204,55 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
     },
   };
 
+  /**
+   * Those of the member's spaces that have something in them or a deletion unfinished, with what `look` found there, until
+   * `full`: the first part of them, or the one that comes `after` a key. `more`: not every space was looked at. `next`
+   * is the key to go on after, and is there whenever there is more and `full` never said yes.
+   *
+   * The order is by the key alone, so that nobody misses a space for what happens between two parts. Unfinished deletions
+   * come before all others in the first part and have their place in that order as well: one that begins or ends
+   * meanwhile is at its place, and one listed first may be listed twice. A space made meanwhile at a place that was
+   * passed is in the list asked for anew.
+   */
+  const eachSpace = async <Found extends { readonly fence: Fence | null | undefined; readonly empty: boolean }>(
+    member: Did,
+    look: (key: string) => Promise<Found>,
+    {
+      after,
+      most = MAX_KEPT_SPACES,
+      full = () => false,
+    }: { readonly after?: string | undefined; readonly most?: number; readonly full?: () => boolean } = {},
+  ) => {
+    const inTime = within(KEPT_MS);
+    const [keys, deleting] = await Promise.all([spaces.keys(member), deletions.keys(member)]);
+    const one = async (key: string) => {
+      const { fence, empty, ...held } = await look(key);
+      return { empty, entry: { key, plugin: pluginOf(key), deleting: deleting.has(key) || fence === null, ...held } };
+    };
+    // Those a plugin can have come before the others, so spaces of any other name never crowd one out.
+    const isOurs = (key: string) => pluginOf(key) !== null;
+    const passed = (key: string) => after !== undefined && (isOurs(key) === isOurs(after) ? key <= after : isOurs(key));
+    // A deletion on record may have no space left, and can be finished only from this list.
+    const sorted = [...new Set([...keys, ...deleting])].toSorted();
+    const inOrder = [...sorted.filter(isOurs), ...sorted.filter((key) => !isOurs(key))];
+    // Some places are left for the order itself, or a part of deletions alone would have no key to go on after.
+    const first = after === undefined ? inOrder.filter((key) => deleting.has(key)).slice(0, FIRST_DELETIONS) : [];
+    const all = [...new Set([...first, ...inOrder.filter((key) => !passed(key))])];
+    const wanted = all.slice(0, most);
+    const looked: Awaited<ReturnType<typeof one>>[] = [];
+    for (let from = 0; from < wanted.length && !full(); from += READS_AT_ONCE) {
+      if (!(await inTime())) throw new Error("plugin space: not all read in time");
+      looked.push(...(await Promise.all(wanted.slice(from, from + READS_AT_ONCE).map(one))));
+    }
+    const more = looked.length < all.length;
+    return {
+      // An emptied space stays, since deleting it would let a late write land in the next one of its name.
+      found: looked.filter(({ empty, entry }) => entry.deleting || !empty).map(({ entry }) => entry),
+      more,
+      next: more && looked.length > first.length ? looked.at(-1)?.entry.key : undefined,
+    };
+  };
+
   return {
     store,
 
@@ -182,7 +263,7 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
     endWrites: async (member: Did, plugin: PluginId): Promise<void> => {
       const key = spaceKeyOf(plugin);
       // A plugin no key can name has no space, and so nothing under way.
-      const held = key === null ? null : await spaces.read(member, key);
+      const held = key === null ? null : await spaces.readKeys(member, key, 1);
       // `superseded` serves as well: then another write passed the fence that was read here. Without a fence there is
       // nothing to end: every write names one that is gone.
       if (key !== null && held !== null && held.fence !== null) await spaces.change(member, key, held.fence, []);
@@ -190,47 +271,53 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
 
     /**
      * What plugins stored for the member, installed or not. `more`: there are more spaces, or more in them, than are read
-     * at once, so this is not all of it. Throws when a space could not be read, or not in time.
+     * for one export or in the time it has, so this is not all of it. Throws when a space could not be read.
      */
     kept: async (member: Did): Promise<{ readonly kept: readonly KeptValues[]; readonly more: boolean }> => {
-      const inTime = within(KEPT_MS);
-      const [keys, deleting] = await Promise.all([spaces.keys(member), deletions.keys(member)]);
-      const one = async (key: string): Promise<KeptValues> => {
-        const held = await spaces.read(member, key);
-        return {
-          key,
-          plugin: pluginOf(key),
-          deleting: deleting.has(key) || held?.fence === null,
-          values: Object.fromEntries(held?.values ?? []),
-        };
-      };
-      // A deletion on record may have no space left, and can be finished only from this list: those come first. Then
-      // those a plugin can have, so spaces of any other name never crowd one out.
-      const ours = keys.filter((key) => pluginOf(key) !== null);
-      const all = [...new Set([...deleting, ...ours, ...keys])];
-      const wanted = all.slice(0, MAX_KEPT_SPACES);
-      const found: KeptValues[] = [];
+      const until = performance.now() + EXPORT_MS;
       let bytes = 0;
-      for (let from = 0; from < wanted.length && bytes <= MAX_KEPT_BYTES; from += READS_AT_ONCE) {
-        if (!(await inTime())) throw new Error("plugin space: not all read in time");
-        const read = await Promise.all(wanted.slice(from, from + READS_AT_ONCE).map(one));
-        found.push(...read);
-        for (const { values } of read) bytes += Buffer.byteLength(JSON.stringify(values));
-      }
-      return {
-        // An emptied space stays, since deleting it would let a late write land in the next one of its name.
-        kept: found.filter(({ values, deleting }) => deleting || Object.keys(values).length > 0),
-        more: found.length < all.length,
-      };
+      const { found, more } = await eachSpace(
+        member,
+        async (key) => {
+          const read = await spaces.read(member, key);
+          const named = [...(read?.values ?? [])];
+          const there = named.filter(([, value]) => value !== undefined);
+          const values = Object.fromEntries(there);
+          bytes += Buffer.byteLength(JSON.stringify(values));
+          const whole = read?.whole !== false && there.length === named.length;
+          return { values, ...(whole ? {} : { whole }), fence: read?.fence, empty: whole && named.length === 0 };
+        },
+        { most: MAX_EXPORTED_SPACES, full: () => bytes > MAX_KEPT_BYTES || performance.now() >= until },
+      );
+      return { kept: found, more };
+    },
+
+    /**
+     * As `kept`, without the values, so one with more in it than can be read is listed and can be deleted. In parts: with
+     * `next` there are more spaces, which are asked for `after` it, and a part may have nothing in it.
+     */
+    listed: async (
+      member: Did,
+      after?: string,
+    ): Promise<{ readonly listed: readonly ListedValues[]; readonly next: string | undefined }> => {
+      const { found, next } = await eachSpace(
+        member,
+        async (key) => {
+          const read = await spaces.readKeys(member, key, 1);
+          return { fence: read?.fence, empty: read === null || read.keys.size === 0 };
+        },
+        { after },
+      );
+      return { listed: found, next };
     },
 
     /** Whether this author's plugin has values of the member's, or a deletion of them is unfinished. */
     state: async (member: Did, plugin: PluginId): Promise<"none" | "kept" | "deleting"> => {
       const key = keyFor(plugin);
       if (await isDeleting(member, key)) return "deleting";
-      const held = await spaces.read(member, key);
+      const held = await spaces.readKeys(member, key, 1);
       if (held?.fence === null) return "deleting";
-      return (held?.values.size ?? 0) > 0 ? "kept" : "none";
+      return (held?.keys.size ?? 0) > 0 ? "kept" : "none";
     },
 
     /**
@@ -249,12 +336,12 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
       goOn: () => Promise<boolean> = within(DELETION_MS),
     ): Promise<"deleted" | "not_found"> => {
       const member = who.did;
-      if ((await spaces.read(member, key)) === null && !(await isDeleting(member, key))) return "not_found";
+      if ((await spaces.readKeys(member, key, 1)) === null && !(await isDeleting(member, key))) return "not_found";
       if (!(await goOn())) throw new Error("plugin space: no longer to be deleted");
       const begun = await deletions.begin(who, key);
       let passed = false;
       for (let attempt = 0; attempt < DELETION_TRIES; attempt += 1) {
-        const held = await spaces.read(member, key);
+        const held = await spaces.readKeys(member, key, DELETES_PER_BATCH);
         if (!(await goOn())) throw new Error("plugin space: not deleted in time");
         // Asked after the read. A later deletion passes the fence after it is on record and before it ends, so when this
         // one still stood, the fence read above refuses every change once anything new can be stored.
@@ -271,13 +358,12 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
           await spaces.refence(member, key);
           continue;
         }
-        if (passed && held.values.size === 0) {
+        if (passed && held.keys.size === 0) {
           await deletions.end(member, key, begun);
           return "deleted";
         }
         // Passed even when nothing is there: a write under way may have read the fence before the deletion began.
-        const gone = [...held.values.keys()].slice(0, DELETES_PER_BATCH);
-        const changes = gone.map((rkey) => ({ op: "delete", rkey }) as const);
+        const changes = [...held.keys].map((rkey) => ({ op: "delete", rkey }) as const);
         passed = (await spaces.change(member, key, held.fence, changes)) === "made" || passed;
       }
       throw new Error("plugin space: values are still being written");

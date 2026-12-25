@@ -217,10 +217,17 @@ export async function spacesOf(
   return (await untilStopped(stop, ms, () => Promise.all(types.map(readAll)))).flat();
 }
 
-/** What plugins stored in the member's data server, a space for each; one entry that says so when not all can be read. */
+/**
+ * What plugins stored in the member's data server, a space for each. One more entry says so when not all can be read: of
+ * that space when something of it is missing, else of them all.
+ */
 export async function pluginSpacesOf(
   kept: (did: Did) => Promise<{
-    readonly kept: readonly { readonly key: string; readonly values: Readonly<Record<string, unknown>> }[];
+    readonly kept: readonly {
+      readonly key: string;
+      readonly values: Readonly<Record<string, unknown>>;
+      readonly whole?: false;
+    }[];
     readonly more: boolean;
   }>,
   did: Did,
@@ -229,11 +236,17 @@ export async function pluginSpacesOf(
   // The export says it is missing, as for any space the data server does not answer for.
   const found = await kept(did).catch(() => null);
   if (found === null) return [{ space: type, available: false }];
-  const spaces: HeldSpace[] = found.kept.map(({ key, values }) => ({
-    space: `${type}/${key}`,
-    available: true,
-    records: Object.entries(values).map(([rkey, value]) => ({ collection: "sh.unset.plugin.value", rkey, value })),
-  }));
+  const spaces = found.kept.flatMap(({ key, values, whole }): HeldSpace[] => {
+    const space = `${type}/${key}`;
+    const records = Object.entries(values).map(([rkey, value]) => ({
+      collection: "sh.unset.plugin.value",
+      rkey,
+      value,
+    }));
+    const held = { space, available: true, records } as const;
+    if (whole !== false) return [held];
+    return [...(records.length === 0 ? [] : [held]), { space, available: false }];
+  });
   // Beside those that are here, the export says that some are missing.
   return found.more ? [...spaces, { space: type, available: false }] : spaces;
 }

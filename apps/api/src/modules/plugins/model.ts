@@ -121,7 +121,10 @@ export const StoredList = closed({
       deleting: t.Boolean(),
     }),
   ),
-  /** There is more than is listed. */
+  /** There is more than is listed: the rest is asked for `after` this `next`. */
   more: t.Boolean(),
+  next: t.Optional(t.String()),
 });
 export const StoredParams = closed({ key: t.String({ minLength: 1, maxLength: 512 }) });
+/** A space's key is a record key (com.atproto.space.createSpace). This one only says where in the caller's own to go on. */
+export const StoredQuery = t.Object({ after: t.Optional(t.String({ pattern: "^[A-Za-z0-9._:~-]{1,512}$" })) });

@@ -215,10 +215,18 @@ test("what plugins stored is listed whether or not the plugin is there, and can 
 });
 
 test("a list of what plugins stored that is not all of it says so", () => {
-  const data = { stored: [], moreStored: true, valuesStay: true, plugins: [], withdrawn: [] };
+  const data = {
+    stored: [],
+    moreStored: true,
+    nextStored: "feed:did:web:a.example",
+    storedAfter: null,
+    valuesStay: true,
+    plugins: [],
+    withdrawn: [],
+  };
   const { unmount } = render(Page, { props: { data: data as never, params: {}, form: null } });
-  expect(screen.getByText(/There is more in your account than this list/)).toBeInTheDocument();
+  expect(screen.getByText(/There is more in your account than this part of the list/)).toBeInTheDocument();
   unmount();
-  render(Page, { props: { data: { ...data, moreStored: false } as never, params: {}, form: null } });
+  render(Page, { props: { data: { ...data, moreStored: false, nextStored: null } as never, params: {}, form: null } });
   expect(screen.queryByText(/There is more in your account/)).toBeNull();
 });
