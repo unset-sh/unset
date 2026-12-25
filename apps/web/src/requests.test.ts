@@ -195,10 +195,11 @@ describe("two members at the same time", () => {
   });
 });
 
-test("a form of over a mebibyte is read whole: the search settings with hundreds of long source names", async () => {
-  const names = (count: number, word: string) =>
-    Array.from({ length: count }, (_, index) => `${word}${String(index).padStart(3, "0")}${"界".repeat(94)}`);
-  const [chosen, gone] = [names(500, "src"), names(400, "old")];
+test("the largest search settings are read whole: every source of a full catalog, and both saved lists to remove", async () => {
+  // As long as each may be: 100 characters in the catalog, 100 bytes in what a member saved.
+  const names = (from: number, characters: number) =>
+    Array.from({ length: 500 }, (_, index) => `${"界".repeat(characters)}${String(from + index).padStart(4, "0")}`);
+  const [chosen, on, off] = [names(0, 96), names(1000, 32), names(2000, 32)];
   special = ({ path }) => {
     if (path === "/me/preferences") return json({});
     if (path !== "/search/capabilities") return undefined;
@@ -210,7 +211,7 @@ test("a form of over a mebibyte is read whole: the search settings with hundreds
         ...offered,
         name,
         categories: ["news"],
-        defaultEnabled: false,
+        defaultEnabled: true,
         available: true,
       })),
     });
@@ -219,17 +220,18 @@ test("a form of over a mebibyte is read whole: the search settings with hundreds
   const fields = new URLSearchParams({ ...shown, sourcesPresent: "1" });
   for (const [name, value] of Object.entries(shown)) fields.append(`${name}Was`, value);
   for (const name of chosen) fields.append("enabledSources", name);
-  for (const name of gone) {
-    fields.append("removeUnavailable", name);
-    fields.append("enabledEnginesWas", name);
-  }
+  for (const name of [...on, ...off]) fields.append("removeUnavailable", name);
+  for (const name of on) fields.append("enabledEnginesWas", name);
+  for (const name of off) fields.append("disabledEnginesWas", name);
   const body = fields.toString();
   expect(body.length).toBeGreaterThan(1024 * 1024);
+  expect(body.length).toBeLessThan(ROUTES["/(app)/settings/search"].maxBody ?? 0);
   await web.call(`/settings/search?/save&member=${didOf("anna")}`, form(tokenOf("anna"), body));
   const [saved] = asked("/me/preferences").filter(({ method }) => method === "PATCH");
   expect(JSON.parse(saved?.body.toString("utf8") ?? "null")).toEqual({
-    searchEnabledEngines: chosen,
-    was: { searchEnabledEngines: gone },
+    searchEnabledEngines: [],
+    searchDisabledEngines: [],
+    was: { searchEnabledEngines: on, searchDisabledEngines: off },
   });
 });
 

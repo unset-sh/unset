@@ -291,8 +291,8 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     maxBody: 32_768,
     session: "required",
   },
-  // Up to 500 source choices and 1,000 unavailable override removals, each at most 100 characters.
-  // Form URL encoding can use 12 bytes per Unicode character; 2 MiB covers that bounded form plus its fields.
+  // Up to 500 sources of the catalog, 100 UTF-16 units each and so at most 900 bytes in a form, and up to 1,000 saved
+  // names, 100 bytes each and so at most 300, sent twice: as shown and to remove. That is some 1.1 MB; 2 MiB covers it.
   // Other settings routes keep their own smaller limits.
   "/(app)/settings/search": {
     group: "app",
