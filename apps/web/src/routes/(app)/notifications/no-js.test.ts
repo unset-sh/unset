@@ -90,7 +90,9 @@ test("a friend-request notification leads to its pending request, so it can be a
     /<a[^>]*href="\/notifications\?r=friend%3Adid%3Aplc%3Aa+"[^>]*>(<!---->)?Answer requests/,
   );
   const answered = { data: { ...props.data, requests: [] }, form: null } as unknown as Props;
-  expect(render(Page, { props: answered }).body).toContain("This request has been answered or withdrawn.");
+  expect(render(Page, { props: answered }).body).toMatch(
+    /<a[^>]*href="\/notifications\?f=requests"[^>]*>(<!---->)?Answer requests/,
+  );
 });
 
 test("without script, the form names the request it answers, and a refused answer is said above what waits now", () => {

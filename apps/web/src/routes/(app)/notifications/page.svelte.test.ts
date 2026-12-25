@@ -393,8 +393,7 @@ describe("a friend request's notification", () => {
   const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
   const own = data.requests;
   const others = [{ ...own[0], did: OTHER, handle: "bob.example.com" }];
-  const GONE = "This request has been answered or withdrawn.";
-  /** Where the notification about DID's request leads, and whether it says that the request is gone. */
+  /** Where the notification about DID's request leads. */
   const told = (over: object, member: string | null = DID) => {
     const wire = {
       id: "e1",
@@ -406,35 +405,32 @@ describe("a friend request's notification", () => {
     };
     const about = { ...wire, sentAt: "2026-12-01T00:00:00.000Z", seen: false, ...(member === null ? {} : { member }) };
     shows({ inbox: { entries: [viewOf(about)], count: 1, next: null }, chosen: "e1", ...over });
-    const link = screen.queryByRole("link", { name: "Answer requests" });
-    return { to: link?.getAttribute("href") ?? null, gone: screen.queryByText(GONE) !== null };
+    return screen.getByRole("link", { name: "Answer requests" }).getAttribute("href");
   };
-  const REQUESTS = { to: "/notifications?f=requests", gone: false };
+  const REQUESTS = "/notifications?f=requests";
 
   test.each([
     ["Unread", { filter: "unread" }],
     ["an older page", { older: CURSOR }],
-  ])("on %s leads to that person's own request, and to nobody else's once it is gone", (_where, over) => {
-    expect(told({ ...over, requests: [...others, ...own] })).toEqual({
-      to: `/notifications?r=friend%3A${encodeURIComponent(DID)}`,
-      gone: false,
-    });
+  ])("on %s leads to that person's own request, and never to another's", (_where, over) => {
+    const theirs = `/notifications?r=friend%3A${encodeURIComponent(DID)}`;
+    expect(told({ ...over, requests: [...others, ...own] })).toBe(theirs);
     cleanup();
-    expect(told({ ...over, requests: others })).toEqual({ to: null, gone: true });
+    expect(told({ ...over, requests: others })).toBe(REQUESTS);
   });
 
+  // The list is no proof that a request is gone: the API leaves out those of people the member muted or does not admit.
   test.each([
+    ["is answered, withdrawn or left out, and another's waits", { requests: others }],
+    ["is answered, withdrawn or left out, and no other waits", { requests: [] }],
     ["could not be read", { requests: null }],
-    ["go on after this part", { requests: others, nextPart: "3kbbb" }],
-    ["go on after this part, which is empty", { requests: [], nextPart: "3kbbb" }],
-    ["began before this part", { requests: others, part: "3kaaa" }],
-  ])("leads to the requests while they %s, and does not say that this one is gone", (_how, over) => {
-    expect(told(over)).toEqual(REQUESTS);
+    ["may be in a later part", { requests: others, nextPart: "3kbbb" }],
+    ["may be in an earlier part", { requests: others, part: "3kaaa" }],
+  ])("leads to the requests where this one %s", (_how, over) => {
+    expect(told(over)).toBe(REQUESTS);
   });
 
-  test("from before notifications named their member leads to the requests while there are any", () => {
-    expect(told({ requests: others }, null)).toEqual(REQUESTS);
-    cleanup();
-    expect(told({ requests: [] }, null)).toEqual({ to: null, gone: true });
+  test("from before notifications named their member leads to the requests, whoever's they are", () => {
+    expect(told({ requests: others }, null)).toBe(REQUESTS);
   });
 });
