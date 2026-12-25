@@ -20,6 +20,7 @@ import {
   context,
   createSpace,
   PERSONAL,
+  recordIn,
   spaceRecords,
   underOurRules,
 } from "./space-client.ts";
@@ -41,6 +42,28 @@ async function contentsOf(client: Client, space: string): Promise<SpaceContents<
   if (values.size === 0) return null;
   // The space may have been made, and its first value written, between the two reads: then it has a fence by now.
   return (await readFence(client, space)).begun ? contentsOf(client, space) : { fence: null, values };
+}
+
+/**
+ * As `contentsOf`, with the value under `rkey` alone. The fence is read after the value: one that is there then was there
+ * when the value was read, since an erasure takes it first.
+ */
+async function valueOf(client: Client, space: string, rkey: string) {
+  const record = await recordIn(client, space, { collection: VALUE, rkey });
+  const value = (record?.value as { value?: unknown } | null | undefined)?.value;
+  const fence = await readFence(client, space);
+  if (fence.begun) return { fence, value };
+  // A value is never sent before there is a fence, so this one's is gone. Without one here, others may be left.
+  if (record !== null) return { fence: null, value };
+  if (!(await hasValues(client, space))) return null;
+  // The space may have been made, and its first value written, since the fence was read.
+  const since = await readFence(client, space);
+  return { fence: since.begun ? since : null, value };
+}
+
+async function hasValues(client: Client, space: string): Promise<boolean> {
+  for await (const page of spaceRecords(client, space, VALUE, undefined, true)) if (page.length > 0) return true;
+  return false;
 }
 
 /** Makes the space and its fence. Another process may have made either since: then that one stands. */
@@ -75,6 +98,8 @@ export function createPluginSpaces(pdsCall: PdsCall): PluginSpaces<Fence> {
       ),
 
     read: (did, skey) => call(did, true, (client) => contentsOf(client, prefixOf(did) + skey)),
+
+    readOne: (did, skey, rkey) => call(did, true, (client) => valueOf(client, prefixOf(did) + skey, rkey)),
 
     async open(did, skey) {
       const { fence, values } = await call(did, false, async (client) => {

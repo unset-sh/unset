@@ -88,6 +88,11 @@ export function memorySpaces() {
     keys: (member) =>
       answer(() => [...held.keys()].filter((k) => k.startsWith(at(member, ""))).map((k) => k.slice(member.length + 1))),
     read: (member, key) => answer(() => copyOf(held.get(at(member, key)))),
+    readOne: (member, key, rkey) =>
+      answer(() => {
+        const space = copyOf(held.get(at(member, key)));
+        return space && { fence: space.fence, value: space.values.get(rkey) };
+      }),
     open: (member, key) =>
       answer(() => {
         const there = held.get(at(member, key));

@@ -270,6 +270,8 @@ member removes the plugin or their account ends. With it on:
   stored there ([spaces](protocol/spaces.md#a-spaces-rules-are-read-before-each-write)). In one that others can read
   nothing is stored, the plugin's write fails, and the member is told. Their values can still be read and deleted.
 - What a plugin may do stays in Postgres alone. Nothing read from a space gives a permission.
+- A read asks for that one value and the fence, for no other value. It answers nothing while a deletion is on record, or
+  when the space has values and no fence.
 - A write reads the space's fence, asks Postgres whether the plugin still may, and sends the value and the next fence in
   one batch, so a write that a removal or a deletion overtook is refused. Two plugins never share a fence.
 - All of a member's plugins together may write 100 times an hour (`VALUE_WRITES_PER_HOUR`), a small part of what the data

@@ -137,7 +137,7 @@ test("what an erasure that stopped half way left is exported, given to no plugin
   expect((await values.kept(did)).kept).toEqual([left]);
   // The member adds the plugin again: it is asked to finish the deletion first, and nothing of it reaches the plugin.
   expect(await values.state(did, NOTES)).toBe("deleting");
-  await expect(values.store.read(did, NOTES, "k")).rejects.toThrow("not all deleted");
+  for (const key of ["k", "none"]) await expect(values.store.read(did, NOTES, key)).rejects.toThrow("not all deleted");
   await expect(values.store.write(did, NOTES, "new", { n: 2 }, always)).rejects.toThrow("not all deleted");
   await expect(spaces.open(did, keyOf(NOTES))).rejects.toThrow("not all deleted");
   expect((await values.kept(did)).kept).toEqual([left]);

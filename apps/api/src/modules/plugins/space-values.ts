@@ -24,6 +24,12 @@ export type PluginSpaces<Fence = unknown> = {
    * values: they are the member's to export and delete, and no plugin's.
    */
   readonly read: (member: Did, key: string) => Promise<SpaceContents<Fence | null> | null>;
+  /** As `read`, of the value under `rkey` alone; undefined when there is none. No other value is asked for. */
+  readonly readOne: (
+    member: Did,
+    key: string,
+    rkey: string,
+  ) => Promise<{ readonly fence: Fence | null; readonly value: unknown } | null>;
   /** As `read`, making the space and its fence first when they are not there; throws for values without a fence. */
   readonly open: (member: Did, key: string) => Promise<SpaceContents<Fence>>;
   /** Gives values without a fence one again. Only for deleting them, once that is on record. */
@@ -143,12 +149,11 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
 
   const store: ValueStore = {
     async read(member, plugin, key) {
-      const held = await spaces.read(member, keyFor(plugin));
+      const held = await spaces.readOne(member, keyFor(plugin), rkeyOf(key));
       if (held?.fence === null) throw new Error("plugin space: not all deleted by an erasure");
-      // Asked after the values were read, so none is given out once their deletion is on record.
+      // Asked after the value was read, so none is given out once their deletion is on record.
       if (await isDeleting(member, keyFor(plugin))) throw new Error("plugin space: being deleted");
-      const value = held?.values.get(rkeyOf(key));
-      return isObject(value) ? value : undefined;
+      return isObject(held?.value) ? held.value : undefined;
     },
 
     write: (member, plugin, key, value, allowed) => {
