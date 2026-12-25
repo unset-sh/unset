@@ -71,7 +71,8 @@ test("a member's own form gets everything as a dated file no cache keeps", async
   expect(headers["content-type"]).toBe("application/json; charset=utf-8");
   expect(headers["content-disposition"]).toMatch(/^attachment; filename="unset-data-\d{4}-\d\d-\d\d\.json"$/);
   expect(headers["cache-control"]).toBe("private, no-store");
-  expect(JSON.parse(bytes.toString("utf8"))).toEqual(HELD);
+  // Exactly this, with no indentation: around nested values it would outweigh the data many times over.
+  expect(bytes.toString("utf8")).toBe(JSON.stringify(HELD));
 });
 
 test.each(["GET", "HEAD"])("%s asks the API for nothing and leaves the confirmation", async (method) => {

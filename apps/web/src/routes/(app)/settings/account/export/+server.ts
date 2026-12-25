@@ -16,7 +16,7 @@ export const POST: RequestHandler = async ({ locals, cookies }) => {
   const read = await services().accounts.exportData(memberOf(locals).token, locals.deadline).catch(unanswered);
   if (!read.ok) redirect(303, back(refusalCode(read, cookies)));
   const day = new Date().toISOString().slice(0, 10);
-  return new Response(JSON.stringify(read.data, null, 2), {
+  return new Response(JSON.stringify(read.data), {
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "private, no-store",
