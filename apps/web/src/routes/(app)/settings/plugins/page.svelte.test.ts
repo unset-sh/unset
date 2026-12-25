@@ -1,7 +1,13 @@
 // Settings › Plugins, for an installed plugin whose newer version asks for more.
 import { render, screen, within } from "@testing-library/svelte";
 import { expect, test } from "vitest";
+import type { KeptFor } from "./+page.server.ts";
 import Page from "./+page.svelte";
+
+/** What the install action answers with when it asks what happens to what the plugin stored. */
+const asked = (ticked: readonly string[]): { readonly keptFor: KeptFor } => ({
+  keptFor: { name: "hello", author: "did:web:unset.sh", ticked },
+});
 
 const plugin = {
   name: "hello",
@@ -160,8 +166,7 @@ test("a plugin that stored something before asks what happens to it, and keeps w
       form: {
         pluginError: "Choose.",
         stepUp: false,
-        keptFor: { name: "hello", author: "did:web:unset.sh" },
-        ticked: ["sh.unset.plugin.notify"],
+        ...asked(["sh.unset.plugin.notify"]),
       } as never,
     },
   });
@@ -182,8 +187,7 @@ test("one whose removal did not finish is asked the same when it is added again,
   const form = {
     pluginError: "Choose.",
     stepUp: false,
-    keptFor: { name: "hello", author: "did:web:unset.sh" },
-    ticked: [],
+    ...asked([]),
   };
   render(Page, {
     props: { data: { stored: [], valuesStay: true, plugins: [unfinished] } as never, params: {}, form: form },

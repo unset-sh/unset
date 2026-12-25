@@ -15,6 +15,7 @@
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { focus, holdFocus } from "#lib/components/keep-focus.ts";
   import type { PageProps } from "./$types";
+  import type { KeptFor } from "./+page.server.ts";
 
   let { data, form }: PageProps = $props();
   let confirmDialog = $state<ReturnType<typeof ConfirmDialog>>();
@@ -43,11 +44,11 @@
       ? "It is off, but it still has to be removed."
       : "It is off, but some of what it stored for you may be left.",
   );
-  /** The plugin that stored something before, while its member is asked what happens to it, and what they had ticked. */
-  const asking = $derived(form !== null && "keptFor" in form && form.keptFor ? form : null);
+  // SvelteKit's type of `form` does not carry this field of install's refusal.
+  const asking = $derived(form !== null && "keptFor" in form ? (form.keptFor as KeptFor) : null);
   /** The question is for one author's plugin: not for another's of that name, nor once it can't be added. */
   const isAsked = (plugin: PageProps["data"]["plugins"][number]) =>
-    asking?.keptFor.name === plugin.name && asking.keptFor.author === plugin.author && !plugin.switchedOff;
+    asking?.name === plugin.name && asking.author === plugin.author && !plugin.switchedOff;
   const isTicked = (plugin: PageProps["data"]["plugins"][number], operation: string) =>
     asking !== null && isAsked(plugin)
       ? asking.ticked.includes(operation)

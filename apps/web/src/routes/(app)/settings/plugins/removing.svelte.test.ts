@@ -195,8 +195,8 @@ test("permissions saved from a page opened before the removal are refused, and t
 
 describe("the question what happens to what a plugin stored before", () => {
   const KEPT = { ok: false, code: "plugins.values_kept" };
-  const box = () => screen.getByRole("checkbox", { name: "Read your profile", hidden: true });
-  /** Asked while adding `offered` with nothing ticked. */
+  const box = (name = "Read your profile") => screen.getByRole("checkbox", { name, hidden: true });
+  /** Asked while adding `offered` with its first permission not ticked. */
   const asked = async (offered: object) => {
     listed([offered]);
     await open();
@@ -229,10 +229,16 @@ describe("the question what happens to what a plugin stored before", () => {
   });
 
   test("stays, with the ticks, while the plugin is the one it was asked for", async () => {
-    await asked(hello);
+    const NOTIFY = "sh.unset.plugin.notify";
+    await asked({ ...hello, operations: [...hello.operations, { id: NOTIFY, consent: "Send you notices" }] });
     await browser.refresh();
-    expect(screen.getByRole("button", { name: "Delete it, then add" })).toBeEnabled();
     expect(box()).not.toBeChecked();
+    expect(box("Send you notices")).toBeChecked();
+    accounts.installPlugin.mockResolvedValue({ ok: true });
+    await press("Add and give it back");
+    await screen.findByText(/^Added\./);
+    const kept = { again: false, kept: "use" };
+    expect(accounts.installPlugin).toHaveBeenLastCalledWith("t", "hello", [NOTIFY], AUTHOR, kept, expect.anything());
   });
 });
 

@@ -9,6 +9,9 @@ import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOption
 import { memberOf, refusalCode } from "#lib/server/route.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
+/** The plugin whose member is asked what happens to what it stored before, and the permissions they had ticked. */
+export type KeptFor = { readonly name: string; readonly author: string; readonly ticked: readonly string[] };
+
 const NAME = /^[a-z][a-z0-9-]{1,39}$/;
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
@@ -73,7 +76,7 @@ export const actions = {
         pluginError: messageOf(code),
         stepUp: code === "security.passkey_required",
         // Asked beside the plugin, with the permissions as they were ticked.
-        ...(code === "plugins.values_kept" ? { keptFor: { name, author, ticked: operations } } : {}),
+        ...(code === "plugins.values_kept" ? { keptFor: { name, author, ticked: operations } satisfies KeptFor } : {}),
         // Backend may have stored it, or switched the plugin off, before what follows was unavailable.
         changed: code === "plugins.removal_unfinished" || code === "plugins.unavailable",
       });
