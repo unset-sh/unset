@@ -593,6 +593,38 @@ describe("search filter validation", () => {
     expect(asked[0]).toHaveLength(12);
     expect((await over(13).handle(new Request("http://backend/search/web?q=garden"))).status).toBe(200);
     expect(asked[1]).toHaveLength(12);
+    expect((await over(12).handle(new Request("http://backend/search/web?q=garden"))).status).toBe(200);
+    expect(asked[2]).toBeUndefined();
+  });
+  test("a default source that is offline takes no place among the twelve, and one to opt in to changes nothing", async () => {
+    const asked: (readonly string[] | undefined)[] = [];
+    const source = (name: string, defaultEnabled: boolean, available: boolean) => ({
+      name,
+      defaultEnabled,
+      available,
+      paging: true,
+      categories: ["web"] as const,
+      languages: [],
+      language: false,
+      freshness: false,
+      safeSearch: false,
+    });
+    const online = Array.from({ length: 12 }, (_, i) => source(`default ${i}`, true, true));
+    const search = (first: ReturnType<typeof source>) =>
+      internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: active,
+          searchCapabilities: async () => ({ ...SEARCH_CAPS, engines: [first, ...online] }),
+          searchWeb: async (...args) => {
+            asked.push(args[3]?.engines);
+            return { ok: true, results: [], partial: false };
+          },
+        }),
+      ).handle(new Request("http://backend/search/web?q=garden"));
+    expect((await search(source("offline", true, false))).status).toBe(200);
+    expect((await search(source("offline extra", false, false))).status).toBe(200);
+    expect(asked).toEqual([online.map(({ name }) => name), undefined]);
   });
   test("unavailable capabilities fail recoverably before search", async () => {
     let calls = 0;

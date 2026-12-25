@@ -145,20 +145,19 @@ export function plugin({
         if (capabilities.categories.length === 0) return status(503, problem(503, "search_unavailable"));
         const category = query.category ?? "web";
         const engines = query.engines?.split(",");
-        const categoryEngines = capabilities.engines.filter(
-          (engine) => engine.available && engine.categories.includes(category),
-        );
+        const categoryEngines = capabilities.engines.filter((engine) => engine.categories.includes(category));
+        const available = categoryEngines.filter((engine) => engine.available);
         if (
           engines !== undefined &&
           (!isSearchEngineSelection(engines) ||
-            engines.some((name) => !categoryEngines.some((engine) => engine.name === name)))
+            engines.some((name) => !available.some((engine) => engine.name === name)))
         )
           return status(422, problem(422, "invalid_request"));
         const defaults = categoryEngines.filter((engine) => engine.defaultEnabled);
         const selectedEngines =
           engines === undefined
-            ? defaults.slice(0, MAX_ENGINES_ASKED)
-            : categoryEngines.filter((engine) => engines.includes(engine.name));
+            ? defaults.filter((engine) => engine.available).slice(0, MAX_ENGINES_ASKED)
+            : available.filter((engine) => engines.includes(engine.name));
         if (
           selectedEngines.length === 0 ||
           !capabilities.categories.includes(category) ||
@@ -176,10 +175,8 @@ export function plugin({
           ...(query.safeSearch !== undefined ? { safeSearch: query.safeSearch } : {}),
           ...(engines !== undefined
             ? { engines }
-            : defaults.length > MAX_ENGINES_ASKED ||
-                capabilities.engines.some(
-                  (engine) => !engine.available && engine.defaultEnabled && engine.categories.includes(category),
-                )
+            : // The search server asks all its defaults unless the sources are named.
+              selectedEngines.length !== defaults.length
               ? { engines: selectedEngines.map((engine) => engine.name) }
               : {}),
         });
