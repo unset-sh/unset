@@ -343,7 +343,6 @@
         "apps/api/src/libs/atproto/pds/repo-record.ts",
         "apps/api/src/libs/atproto/pds/record-store.ts",
         "apps/api/src/libs/atproto/pds/profile-record.ts",
-        "apps/api/src/libs/atproto/pds/profile-store.ts",
         "apps/api/src/libs/atproto/pds/page-store.ts",
         "apps/api/src/libs/atproto/pds/page-store.test.ts",
         "apps/api/src/libs/atproto/pds/pds-call.guard.test.ts",

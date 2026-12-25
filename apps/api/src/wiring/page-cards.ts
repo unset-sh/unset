@@ -5,6 +5,8 @@ import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { allowsFence, PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
 import { underLease } from "../libs/atproto/pds/pds-call.ts";
 import { type PublicRepos, readWithoutGrant } from "../libs/atproto/pds/page-store.ts";
+import { PROFILE } from "../libs/atproto/pds/profile-record.ts";
+import { createRecordStore } from "../libs/atproto/pds/record-store.ts";
 import { createSpaceCardRepo, type SpaceType } from "../libs/atproto/pds/space-repo.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
@@ -24,14 +26,13 @@ import { createLevelTurns, type LevelTimes } from "../modules/page/level-turns.t
 import { publishPage, withdrawAudience } from "../modules/page/audience-copies.ts";
 import { recordedCopies } from "../modules/page/copies.ts";
 import { loosePictures, moveLoosePictures } from "../modules/page/loose-pictures.ts";
-import { createProfileVisibility } from "../modules/profile/operations.ts";
+import { createProfileVisibility, type ProfileStore } from "../modules/profile/operations.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import { holds, isAvatarGone } from "../shared/documents/narrowing.ts";
 import { mayCommit } from "../shared/documents/put-back.ts";
 import { commitProfileAsIs, noted } from "../shared/documents/repo-head.ts";
 import type { PictureDeletion } from "../modules/page/picture-deletion.ts";
 import { dropAvatarIn, leavingOutGoneAvatar, withoutGoneAvatar } from "../modules/profile/operations.ts";
-import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
 import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
 
@@ -130,7 +131,7 @@ export function wirePageCards(
       },
     },
   };
-  const profiles = createProfileStore(pdsCall);
+  const profiles: ProfileStore = createRecordStore(pdsCall, PROFILE);
   /** Asked before a write to the public repo that `pageCards` does not make: an old state of it is on record first. */
   const mayWriteOther = (did: Did) => mayCommit({ repo: pageCards.public, narrowings }, did);
   const dropAvatar: PictureDeletion["dropAvatar"] = async (did, file) =>

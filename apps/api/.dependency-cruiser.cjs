@@ -50,7 +50,6 @@ const LIB_FEATURE_IMPORTS = [
   ["libs/atproto/group-host/tab-policy.ts", "modules/communities/join-form.ts"],
   ["libs/atproto/group-host/tab-policy.ts", "modules/communities/tabs.ts"],
   ["libs/atproto/pds/page-store.ts", "modules/profile/operations.ts"],
-  ["libs/atproto/pds/profile-store.ts", "modules/profile/operations.ts"],
   ["libs/atproto/pds/space-repo.ts", "modules/graph/graph.ts"],
   ["libs/atproto/public-image.ts", "modules/image/upload.ts"],
   ["libs/atproto/space-fence.check.ts", "modules/account/export.ts"],
