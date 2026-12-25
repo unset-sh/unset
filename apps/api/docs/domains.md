@@ -1257,7 +1257,9 @@ The answer holds the account and its agreements, sign-ins with their addresses, 
 chat account, community grants and plugin data. It also reads, with the member's own grant, their records in each of
 their spaces (`SPACE_COLLECTIONS`, following [spaces](../../../docs/protocol/spaces.md)); each of their own spaces has
 its entry, named by type and key, also when there are two of one type; one that can't be read, or a type whose spaces can't all be found, is
-marked `available: false` rather than failing the export; one read in part has that mark beside an entry with what was read. The chat server is asked for the member's devices and how
+marked `available: false` rather than failing the export; one read in part has that mark beside an entry with what was read.
+`coverage.incomplete` names every such part, and a chat server that did not answer; `coverage.outside` lists what is never in the file.
+A store of unset.sh that does not answer still fails the whole export. The chat server is asked for the member's devices and how
 many rooms they are in; their messages are encrypted on their devices and are only listed as held.
 
 `sections` labels each part with its source (unset, your PDS, chat server) and how long it is kept, from one table

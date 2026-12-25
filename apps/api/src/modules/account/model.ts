@@ -102,6 +102,16 @@ export const ExportBody = closed({
       closed({ available: t.Literal(false) }),
     ]),
   ),
+  coverage: closed({
+    incomplete: t.Array(
+      closed({
+        section: t.Union([t.Literal("spaces"), t.Literal("chatServer")]),
+        space: maybe(t.String()),
+        missing: t.String(),
+      }),
+    ),
+    outside: t.Array(t.String()),
+  }),
   sections: t.Record(
     t.String(),
     closed({

@@ -199,6 +199,7 @@ describe("an export's file", () => {
     plugins: [],
     spaces: [{ space: "s", available: true, records: [{ collection: "c", rkey: "r", value }] }],
     chatServer: null,
+    coverage: { incomplete: [{ section: "spaces", space: "s", missing: "m" }], outside: ["o"] },
     sections: HELD,
   });
   const exporting = (exportOf: ExportPort) => {

@@ -187,8 +187,10 @@
   <Card.Content class={action}>
     <div class="flex flex-col gap-2">
       <p class="m-0 text-sm text-muted-foreground">
-        Everything unset itself keeps about you as one file: your sign-ins and the address each came from, passkeys,
-        notifications, settings, plugins and chat. Secrets such as sign-in codes are never in it.
+        What unset itself keeps about you, and what it saved in your private spaces, as one file: your sign-ins and the
+        address each came from, passkeys, notifications, settings, plugins, chat details and private cards. Your
+        pictures, messages and public records are not in it, nor are secrets such as sign-in codes. If something can't
+        be read right now, the file says what is missing.
       </p>
       <p role="status" class="m-0 text-sm">
         {exportAnswer === null ? `Confirmed for the next five minutes. ${EXPORT_CONFIRMED}` : ""}

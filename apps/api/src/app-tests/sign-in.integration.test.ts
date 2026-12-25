@@ -1141,6 +1141,7 @@ describe("devices", () => {
       spaces: { space: string; available: boolean; records?: { collection: string; rkey: string }[] }[];
       chatServer: unknown;
       sections: Record<string, { source: string; kept: string } | undefined>;
+      coverage: { incomplete: { section: string; space: string | null }[]; outside: string[] };
     };
     expect(held.account).toMatchObject({ did: DID_A, authenticatorApp: false, securityEmail: null });
     expect(held.signIns.map(({ browser, thisBrowser, address }) => ({ browser, thisBrowser, address }))).toEqual([
@@ -1156,7 +1157,7 @@ describe("devices", () => {
     expect(held.notificationEvents).toEqual([{ reason: "new_follower", handledAt: "2026-12-20T10:00:00.000Z" }]);
     expect(Object.keys(held.sections).toSorted()).toEqual(
       Object.keys(held)
-        .filter((key) => key !== "sections")
+        .filter((key) => key !== "sections" && key !== "coverage")
         .toSorted(),
     );
     expect(held.passkeys).toEqual([]);
@@ -1180,6 +1181,10 @@ describe("devices", () => {
       collection: "community.lexicon.bookmarks.bookmark",
       rkey: "3n3pfgfshrz2d",
     });
+    expect(held.coverage.incomplete.map(({ section, space }) => [section, space])).toEqual([
+      ["spaces", "sh.unset.space.chosen"],
+    ]);
+    expect(held.coverage.outside).not.toEqual([]);
     expect(held.chatServer).toEqual({
       available: true,
       devices: [{ name: "unset chat", lastSeenAt: null }],

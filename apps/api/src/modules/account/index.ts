@@ -106,6 +106,7 @@ const exportBody = (held: MemberExport) => ({
           ...held.chatServer,
           devices: held.chatServer.devices.map((d) => ({ ...d, lastSeenAt: iso(d.lastSeenAt) })),
         },
+  coverage: { incomplete: held.coverage.incomplete.map((each) => ({ ...each })), outside: [...held.coverage.outside] },
   sections: held.sections,
 });
 
@@ -179,15 +180,16 @@ export function plugin({
           description:
             "The caller's account, signed-in browsers with the address each signed in from (kept 30 days), " +
             "passkeys, notifications, Search and AI choices, new-member limits, chat account state, the communities " +
-            "unset.sh acts in for them, and each plugin's installation and stored values. Never a token, secret or " +
-            "key; records on the member's own PDS are in its own copy. Like the sessions list, it needs a session " +
+            "unset.sh acts in for them, each plugin's installation and stored values, and what unset.sh saved in the " +
+            "member's own spaces. Never a token, secret or key. `coverage` says what could not be read whole and what is " +
+            "never in the file, such as the public records. Like the sessions list, it needs a session " +
             "from the last day (`sign_in_again`, which uses up no confirmation). A member with a way to confirm must " +
             "also have used one in the last five minutes, else `passkey_required`, and the request uses that " +
             "confirmation up, so each download, a retry after a failure too, needs a new one. A member with none " +
             "needs a sign-in within the last ten minutes instead, else `sign_in_again`. `busy`: the caller already has an " +
             "export under way, or this process gathers as many as it does at once; the confirmation is still there, " +
-            "so try again. A store that does not answer " +
-            "fails the whole request, so no partial copy is given.",
+            "so try again. A store of unset.sh that does not answer " +
+            "fails the whole request; a space or a chat server that does not is named in `coverage`.",
           tags: ["account"],
         },
       },

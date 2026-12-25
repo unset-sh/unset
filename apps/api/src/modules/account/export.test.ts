@@ -93,33 +93,65 @@ test("each plugin's space is a space of the export, and when one cannot be read 
   expect(await pluginSpacesOf(away, DID)).toEqual([{ space: "sh.unset.space.plugin", available: false }]);
 });
 
+/** Ports of a member with nothing kept but their account. */
+const nothing: ExportPorts = {
+  sessions: async () => ({ ok: true, sessions: [] }),
+  userOf: async () => "u",
+  auth: async () => ({
+    joinedAt: new Date(0),
+    agreed: null,
+    emailCheckedAt: null,
+    securityEmail: null,
+    authenticatorApp: false,
+    passkeys: [],
+    agentConsents: [],
+  }),
+  app: async () => ({
+    notifications: [],
+    notificationEvents: [],
+    notificationSettings: [],
+    searchAndAi: null,
+    newMemberLimits: null,
+    chat: null,
+    communities: [],
+    removals: [],
+  }),
+  plugins: async () => [],
+  spaces: async () => [],
+  chatServer: async () => null,
+};
+
+test("the file names each part that is missing, and none that is only empty", async () => {
+  const missing = async (ports: Partial<ExportPorts>) => {
+    const held = await exportMember({ ...nothing, ...ports }, DID, new Headers(), []);
+    if (typeof held === "string") throw new Error(held);
+    return held.coverage.incomplete.map(({ section, space }) => [section, space]);
+  };
+  const empty = { space: "sh.unset.space.friends", available: true, records: [] } as const;
+  expect(await missing({ spaces: async () => [empty] })).toEqual([]);
+  const spaces = async () => [
+    empty,
+    { space: "sh.unset.space.chosen/work", available: true, records: [] } as const,
+    { space: "sh.unset.space.chosen/work", available: false } as const,
+    { space: "sh.unset.space.chosen", available: false } as const,
+  ];
+  expect(await missing({ spaces, chatServer: async () => undefined })).toEqual([
+    ["spaces", "sh.unset.space.chosen/work"],
+    ["spaces", "sh.unset.space.chosen"],
+    ["chatServer", null],
+  ]);
+});
+
+test.each(["auth", "app", "plugins", "userOf", "sessions"] as const)(
+  "there is no file when %s cannot be read",
+  async (port) => {
+    const down = () => Promise.reject(new Error("down"));
+    await expect(exportMember({ ...nothing, [port]: down }, DID, new Headers(), [])).rejects.toThrow("down");
+  },
+);
+
 test("a chat server that does not answer is unavailable; no chat account is null", async () => {
-  const ports = (chatServer: ExportPorts["chatServer"]): ExportPorts => ({
-    sessions: async () => ({ ok: true, sessions: [] }),
-    userOf: async () => "u",
-    auth: async () => ({
-      joinedAt: new Date(0),
-      agreed: null,
-      emailCheckedAt: null,
-      securityEmail: null,
-      authenticatorApp: false,
-      passkeys: [],
-      agentConsents: [],
-    }),
-    app: async () => ({
-      notifications: [],
-      notificationEvents: [],
-      notificationSettings: [],
-      searchAndAi: null,
-      newMemberLimits: null,
-      chat: null,
-      communities: [],
-      removals: [],
-    }),
-    plugins: async () => [],
-    spaces: async () => [],
-    chatServer,
-  });
+  const ports = (chatServer: ExportPorts["chatServer"]): ExportPorts => ({ ...nothing, chatServer });
   const down = await exportMember(
     ports(() => Promise.reject(new Error("down"))),
     DID,
@@ -139,30 +171,9 @@ test("a chat server that does not answer is unavailable; no chat account is null
 test("a member deleted while their copy is gathered gets none of it", async () => {
   let [signedIn, user] = [true, "u"];
   const ports: ExportPorts = {
+    ...nothing,
     sessions: async () => (signedIn ? { ok: true, sessions: [] } : { ok: false, reason: "no_session" }),
     userOf: async () => user,
-    auth: async () => ({
-      joinedAt: new Date(0),
-      agreed: null,
-      emailCheckedAt: null,
-      securityEmail: null,
-      authenticatorApp: false,
-      passkeys: [],
-      agentConsents: [],
-    }),
-    app: async () => ({
-      notifications: [],
-      notificationEvents: [],
-      notificationSettings: [],
-      searchAndAi: null,
-      newMemberLimits: null,
-      chat: null,
-      communities: [],
-      removals: [],
-    }),
-    plugins: async () => [],
-    spaces: async () => [],
-    chatServer: async () => null,
   };
   const during = (happens: () => void) =>
     exportMember({ ...ports, spaces: async () => (happens(), []) }, DID, new Headers(), []);

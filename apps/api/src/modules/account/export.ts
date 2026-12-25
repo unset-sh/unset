@@ -6,7 +6,7 @@
 import type { HeldPlugin } from "../plugins/contracts.ts";
 import { untilStopped } from "../../shared/change-time.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import { HELD } from "./held.ts";
+import { HELD, MISSING, OUTSIDE } from "./held.ts";
 
 export type ExportedSignIn = {
   readonly browser: string;
@@ -102,6 +102,16 @@ export type MemberExport = {
   readonly spaces: readonly HeldSpace[];
   /** Null without a chat account; `available: false` when the chat server could not be asked. */
   readonly chatServer: ({ readonly available: true } & ChatServerHeld) | { readonly available: false } | null;
+  /** What the file leaves out: the parts it should hold that could not be read whole now, and what is never in it. */
+  readonly coverage: {
+    /** `space` as `spaces` names it; null for a part that is no space. An empty part that was read is not named. */
+    readonly incomplete: readonly {
+      readonly section: "spaces" | "chatServer";
+      readonly space: string | null;
+      readonly missing: string;
+    }[];
+    readonly outside: readonly string[];
+  };
   readonly sections: typeof HELD;
 } & AppHeld;
 
@@ -240,7 +250,10 @@ export type ExportPorts = {
   readonly chatServer: (did: Did) => Promise<ChatServerHeld | null | undefined>;
 };
 
-/** The member's export, or why there is none. Throws when a store cannot answer, so no partial copy is handed out. */
+/**
+ * The member's export, or why there is none. Throws when one of our own stores cannot answer. The member's data server and
+ * the chat server may fail it: `coverage` names what is missing then.
+ */
 export async function exportMember(
   ports: ExportPorts,
   did: Did,
@@ -265,6 +278,13 @@ export async function exportMember(
   const still = await ports.sessions(headers);
   if (!still.ok) return still.reason;
   const { passkeys, agentConsents, ...account } = auth;
+  const unread = spaces.flatMap(({ space, available }) =>
+    // A type without a key: its spaces could not all be found.
+    available
+      ? []
+      : [{ section: "spaces" as const, space, missing: MISSING[space.includes("/") ? "records" : "spaces"] }],
+  );
+  const chatUnread = { section: "chatServer", space: null, missing: MISSING.chatServer } as const;
   return {
     account: { did, ...account },
     signIns: signedIn.map((s) => ({
@@ -280,6 +300,7 @@ export async function exportMember(
     spaces,
     chatServer:
       chatServer === null ? null : chatServer === undefined ? { available: false } : { available: true, ...chatServer },
+    coverage: { incomplete: chatServer === undefined ? [...unread, chatUnread] : unread, outside: OUTSIDE },
     sections: HELD,
     ...app,
   };
