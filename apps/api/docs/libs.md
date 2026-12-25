@@ -1096,8 +1096,8 @@ signatures and structure, backfills a repo when it is added and resends each eve
   read is unknown, never a member who left. A sign-in or a chat account makes nobody a member: `libs/postgres/known-accounts.ts`
   tells of those, for the identity cache and for endings, which finish for someone without a profile too.
 - An account its host reports inactive is hidden at once: page, bare page, pictures, avatar, search, plugins and agents
-  answer as for an unknown account, except the page to its own member. Signed in, that member keeps their account (security,
-  notifications, export, deletion), the sight of their own page without its pictures, signing in again and leaving a community. Until the
+  answer as for an unknown account, except the page and its pictures to its own member. Signed in, that member keeps their account (security,
+  notifications, export, deletion), the sight of their own page and its pictures, signing in again and leaving a community. Until the
   account is active again every other route that is not public refuses them (`shared/http/route-guards.ts`), Chat's
   aside, no plugin may do anything for them, and they read others' pages and communities' pictures as a visitor does
   (`libs/postgres/authorizer.ts`, `shared/authz/public-page.ts` `readsAs`). An event that says it is active again does not show it;

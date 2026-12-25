@@ -345,7 +345,11 @@ describe("an account without a profile", () => {
   test.each([
     ["another type", { $type: "sh.unset.actor.page", displayName: "Ada", description: "Hi", avatar: AVATAR }, {}],
     ["fields of a wrong type", { $type: "sh.unset.actor.profile", displayName: ["Ada"], avatar: "x" }, {}],
-    ["one field of a wrong type", { $type: "sh.unset.actor.profile", displayName: "Ada", description: 7 }, { displayName: "Ada" }],
+    [
+      "one field of a wrong type",
+      { $type: "sh.unset.actor.profile", displayName: "Ada", description: 7 },
+      { displayName: "Ada" },
+    ],
     ["no type, and text over its limit", { displayName: "a".repeat(5000), description: "Hi" }, { description: "Hi" }],
     ["no type and no fields", {}, {}],
     ["no type, and an avatar", { avatar: AVATAR }, { avatar: AVATAR.ref.$link }],

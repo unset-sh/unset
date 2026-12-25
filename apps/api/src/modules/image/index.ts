@@ -93,9 +93,10 @@ export function plugin({
   readMs = READ_MS,
 }: ImageDeps) {
   /** Whose picture is asked for, `unrecorded` for a member of `once_active`: `unavailable` when the database cannot tell. */
-  const ownerFor = async (actor: string): Promise<
-    "member" | "unrecorded" | "refused" | "unknown" | "unavailable"
-  > => {
+  const ownerFor = async (
+    actor: string,
+    headers: Headers,
+  ): Promise<"member" | "unrecorded" | "refused" | "unknown" | "unavailable"> => {
     const did = parseDid(actor);
     if (did === null) return "unknown";
     try {
@@ -105,6 +106,8 @@ export function plugin({
           return "member";
         case "once_active":
           return "unrecorded";
+        case "owner_only":
+          return (await sessions.current(headers))?.did === did ? "member" : "refused";
         case "never":
           return "refused";
         case "unknown":
@@ -178,7 +181,9 @@ export function plugin({
     again = true,
   ): ReturnType<LibraryImagesPort["read"]> => {
     const shown =
-      viewer === owner ? "own" : await pictureShown(standing, viewer, owner, rkey, cid).catch(() => "unavailable" as const);
+      viewer === owner
+        ? "own"
+        : await pictureShown(standing, viewer, owner, rkey, cid).catch(() => "unavailable" as const);
     if (shown === "unavailable") return { ok: false, reason: "unavailable" };
     if (shown === "no") return { ok: false, reason: "not_found" };
     if (shown === "own") {
@@ -209,6 +214,7 @@ export function plugin({
     standing: "member" | "unrecorded",
     owner: Did,
     cid: string | undefined,
+    headers: Headers,
     again = true,
   ): ReturnType<LibraryImagesPort["readAvatar"]> => {
     const deletions = async () =>
@@ -234,11 +240,11 @@ export function plugin({
     if (!file.ok) return file;
     // The changes first: deleting the account removes them, and its standing, read after, says why.
     const now = await deletions();
-    const since = await ownerFor(owner);
+    const since = await ownerFor(owner, headers);
     if (now === undefined || since === "unavailable") return { ok: false, reason: "unavailable" };
     if (since !== "member" && since !== "unrecorded") return { ok: false, reason: "not_found" };
     if (now.every((row) => known.some((each) => each.version === row.version))) return file;
-    return again ? memberAvatar(since, owner, cid, false) : { ok: false, reason: "unavailable" };
+    return again ? memberAvatar(since, owner, cid, headers, false) : { ok: false, reason: "unavailable" };
   };
   // A copy of the headers: the session read for these very ones is kept, and would answer as it was.
   const stillSignedIn = (did: Did, headers: Headers) => async () =>
@@ -273,7 +279,7 @@ export function plugin({
       async ({ params, request, set, status }) =>
         inReadTime(
           async () => {
-            const owner = await ownerFor(params.actor);
+            const owner = await ownerFor(params.actor, request.headers);
             if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
             if (owner === "refused") return status(404, problem(404, "not_found"));
             let result: Awaited<ReturnType<LibraryImagesPort["read"]>>;
@@ -341,8 +347,8 @@ export function plugin({
           tags: ["images"],
         },
       },
-      async ({ params, query, set, status }) => {
-        const owner = await ownerFor(params.actor);
+      async ({ params, query, request, set, status }) => {
+        const owner = await ownerFor(params.actor, request.headers);
         if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
         if (owner === "refused") return status(404, problem(404, "not_found"));
         let result: Awaited<ReturnType<LibraryImagesPort["readAvatar"]>>;
@@ -351,7 +357,7 @@ export function plugin({
           const group = parseDid(params.actor);
           if (communityAvatars === undefined || group === null) return status(404, problem(404, "not_found"));
           result = await communityAvatars(group, query.cid);
-        } else result = await memberAvatar(owner, params.actor as Did, query.cid);
+        } else result = await memberAvatar(owner, params.actor as Did, query.cid, request.headers);
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
           return result.bytes.slice().buffer;

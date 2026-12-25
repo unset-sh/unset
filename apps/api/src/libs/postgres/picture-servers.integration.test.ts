@@ -58,18 +58,22 @@ test("one of an account that is no member's may not, also when another of its re
 });
 
 test.each([
-  ["erased", "app.erased_member", (who: Did) => `(did) VALUES ('${who}')`],
-  ["being erased", "app.erasure_pending", (who: Did) => `(next_at, did) VALUES (now(), '${who}')`],
+  ["erased", "app.erased_member", "never", (who: Did) => `(did) VALUES ('${who}')`],
+  ["being erased", "app.erasure_pending", "never", (who: Did) => `(next_at, did) VALUES (now(), '${who}')`],
   [
     "not served by its host",
     "appview.account",
+    "owner_only",
     (who: Did) => `(did, active, status) VALUES ('${who}', false, 'suspended')`,
   ],
-] as const)("one of an account that is %s never is, though its rows are left over", async (_what, table, row) => {
-  for (const who of [INDEXED, SIGNED_IN, STRANGER]) {
-    await postgres.sql(database, `INSERT INTO ${table} ${row(who)}`);
-    expect(await servers.mayAsk(who)).toBe("never");
-    await postgres.sql(database, `DELETE FROM ${table} WHERE did = '${who}'`);
-  }
-  expect(await servers.mayAsk(SIGNED_IN)).toBe("once_active");
-});
+] as const)(
+  "one of an account that is %s may not be for others, though its rows are left over",
+  async (_what, table, may, row) => {
+    for (const who of [INDEXED, SIGNED_IN, STRANGER]) {
+      await postgres.sql(database, `INSERT INTO ${table} ${row(who)}`);
+      expect(await servers.mayAsk(who)).toBe(may);
+      await postgres.sql(database, `DELETE FROM ${table} WHERE did = '${who}'`);
+    }
+    expect(await servers.mayAsk(SIGNED_IN)).toBe("once_active");
+  },
+);

@@ -1177,7 +1177,9 @@ describe("a member's pictures, by what is known of the account here", () => {
     });
 
     test("is not asked about at all once the account is recorded here", async () => {
-      await sql.run(`INSERT INTO appview.account (did, active, status, updated_at) VALUES ('${ELSEWHERE}', true, 'active', now())`);
+      await sql.run(
+        `INSERT INTO appview.account (did, active, status, updated_at) VALUES ('${ELSEWHERE}', true, 'active', now())`,
+      );
       statusAsked.length = 0;
       expect(await pictures(ELSEWHERE, null)).toEqual({ statuses: [200, 200], asked: ["repo", "avatar"] });
       expect(statusAsked).toEqual([]);
@@ -1222,12 +1224,19 @@ describe("a member's pictures, by what is known of the account here", () => {
     ["erased", "app.erased_member", "(did) VALUES ("],
     ["being erased", "app.erasure_pending", "(next_at, did) VALUES (now(), "],
     ["not served by their host", "appview.account", "(active, status, did) VALUES (false, 'suspended', "],
-  ] as const)("a member who is %s has none, whatever is left of them here", async (_what, table, values) => {
+  ] as const)("a member who is %s has none for others, whatever is left of them here", async (_what, table, values) => {
+    tokens.set(ELSEWHERE, await members.signIn(ELSEWHERE));
     await sql.run(`INSERT INTO ${table} ${values}'${ELSEWHERE}')`);
     await indexed(ELSEWHERE, "sh.unset.actor.profile", PROFILE);
     try {
-      for (const viewer of [null, VIEWERS.stranger, ELSEWHERE])
+      for (const viewer of [null, VIEWERS.stranger])
         expect(await pictures(ELSEWHERE, viewer, true)).toEqual({ statuses: [404, 404], asked: [] });
+      // Their own page still shows to a member who is only inactive, and so do its pictures.
+      expect(await pictures(ELSEWHERE, ELSEWHERE, true)).toEqual(
+        table === "appview.account"
+          ? { statuses: [200, 200], asked: ["repo", "avatar"] }
+          : { statuses: [404, 404], asked: [] },
+      );
     } finally {
       await sql.run(`DELETE FROM ${table} WHERE did = '${ELSEWHERE}'`);
       await sql.run(`DELETE FROM appview.record WHERE did = '${ELSEWHERE}'`);
