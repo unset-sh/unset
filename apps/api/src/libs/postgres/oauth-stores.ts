@@ -352,11 +352,11 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
     del,
     delKnown,
     async current(did) {
-      const rows = await compile<{ sealed: string }[]>(
-        pool,
-        db.select({ sealed: oauthSession.sealed }).from(oauthSession).where(eq(oauthSession.did, did)),
-      );
-      return rows[0]?.sealed;
+      const [row] = await db
+        .select({ sealed: oauthSession.sealed })
+        .from(oauthSession)
+        .where(eq(oauthSession.did, did));
+      return row?.sealed;
     },
     async retire(did, old) {
       const { id, count } = await keepingForItsEnd(did, old, removing(did, old.version));

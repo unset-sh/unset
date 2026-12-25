@@ -75,10 +75,10 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
     failingAsStore({
       async get(group) {
         const key = keyOf(group, member);
-        const [row] = await compile<JweRow[]>(
-          pool,
-          db.select({ sealed: groupGrant.sealed, jwe: groupGrant.jwe }).from(groupGrant).where(eq(groupGrant.key, key)),
-        );
+        const [row] = await db
+          .select({ sealed: groupGrant.sealed, jwe: groupGrant.jwe })
+          .from(groupGrant)
+          .where(eq(groupGrant.key, key));
         if (row === undefined) return undefined;
         // One that does not open is kept: a wrong key and a damaged value look alike, and a corrected key ring would open
         // the first.
@@ -117,10 +117,7 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
       async del(group) {
         const only = known.get(group);
         const row = eq(groupGrant.key, keyOf(group, member));
-        await compile(
-          pool,
-          db.delete(groupGrant).where(only === undefined ? row : and(row, inArray(groupGrant.sealed, [...only]))),
-        );
+        await db.delete(groupGrant).where(only === undefined ? row : and(row, inArray(groupGrant.sealed, [...only])));
       },
     });
 

@@ -52,7 +52,11 @@ const storeCalls = (pool: Pool): Record<string, () => Promise<unknown>> => {
 
 /** The pool, except that the driver itself fails with a TypeError before anything is sent. */
 const buggy = (pool: Pool) => {
-  const fail = () => Promise.reject(new TypeError("undefined is not an object"));
+  const fail = () => {
+    const query = Promise.reject(new TypeError("undefined is not an object"));
+    // As Bun's own query has it, which Drizzle asks for a select's rows with.
+    return Object.assign(query, { values: () => query });
+  };
   return Object.assign(() => fail(), { unsafe: fail, begin: fail, options: pool.options }) as unknown as Pool;
 };
 
