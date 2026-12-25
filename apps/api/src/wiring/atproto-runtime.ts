@@ -53,6 +53,7 @@ export async function createAtprotoRuntime(
     commit: config.UNSET_COMMIT,
   });
   const plcUrl = new URL(config.PLC_URL);
+  const members = createMembers(pool);
   const identity = createIdentity({
     network: createIdentityNetwork({
       guard,
@@ -67,7 +68,7 @@ export async function createAtprotoRuntime(
     absentTtlMs: config.IDENTITY_ABSENT_TTL_S * 1000,
     max: config.IDENTITY_CACHE_MAX,
     ownDid: serviceDid(config.WEB_ORIGIN),
-    isMember: (did) => createMembers(pool).has(did),
+    isMember: (did) => members.has(did),
     onUnexpected: (error) => log.logError(error),
   });
   const oauthFetch = libraryFetch(guard);

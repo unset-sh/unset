@@ -107,6 +107,12 @@ function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFa
   }
 }
 
+/** What a caller here is told of a PDS call: its value, or why there is none. */
+const outcomeOf = <T>(result: PdsResult<T>) =>
+  result.kind === "ok"
+    ? { ok: true as const, value: result.value }
+    : { ok: false as const, failure: failureOf(result) };
+
 const NO_FENCE: Fence = { begun: false, newest: undefined };
 /** What a batch is refused with when another ended the fence it names. */
 export const REFUSED_FENCE = new Set(["RecordNotFound", "RecordAlreadyExists"]);
@@ -489,11 +495,7 @@ const LONG_LIST_THOUSANDS = 5;
 
 export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
   const call = <T>(did: Did, op: (client: Client) => Promise<T>, idempotent: boolean) =>
-    pdsCall(context(), did, (_agent, client) => op(client), { idempotent }).then((result) =>
-      result.kind === "ok"
-        ? { ok: true as const, value: result.value }
-        : { ok: false as const, failure: failureOf(result) },
-    );
+    pdsCall(context(), did, (_agent, client) => op(client), { idempotent }).then(outcomeOf);
   return {
     /** Makes the space (or finds it), so others can write to it or be admitted; answers its address. */
     ensure: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>) =>
@@ -595,11 +597,7 @@ export function createForeignSpaceWrites(pdsCall: PdsCall) {
     create: (did: Did, space: string, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
       pdsCall(context(), did, (_agent, client) => createRecord(client, space, { collection, rkey }, record), {
         idempotent: true,
-      }).then((result) =>
-        result.kind === "ok"
-          ? { ok: true as const, value: result.value }
-          : { ok: false as const, failure: failureOf(result) },
-      ),
+      }).then(outcomeOf),
     put: (did: Did, space: string, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
       pdsCall(context(), did, (_agent, client) => putRecord(client, space, { collection, rkey }, record), {
         idempotent: true,
@@ -624,17 +622,13 @@ export function createForeignSpaceWrites(pdsCall: PdsCall) {
   };
 }
 
-/** Any record of the member's own in their private space (their follows, friendships, answers), with their own grant. */
+/** A record as the client's own call for the public repo takes it. */
 type PublicRecord = Parameters<Client["putRecord"]>[0];
 
 /** Records in the member's public repo, for the graph's public copies (modules/graph `published`). */
 export function createPublicRecords(pdsCall: PdsCall) {
   const call = <T>(did: Did, op: (client: Client) => Promise<T>) =>
-    pdsCall(context(), did, (_agent, client) => op(client), { idempotent: true }).then((result) =>
-      result.kind === "ok"
-        ? { ok: true as const, value: result.value }
-        : { ok: false as const, failure: failureOf(result) },
-    );
+    pdsCall(context(), did, (_agent, client) => op(client), { idempotent: true }).then(outcomeOf);
   return {
     list: (did: Did, collection: string) =>
       call(did, async (client) => {
@@ -705,17 +699,13 @@ const FENCED_TRIES = 5;
  * writes later than that, and what is still on its way is refused from their first batch on.
  */
 export function createPrivateRecords(pdsCall: PdsCall) {
-  const done = <T>(result: PdsResult<T>) =>
-    result.kind === "ok"
-      ? { ok: true as const, value: result.value }
-      : { ok: false as const, failure: failureOf(result) };
   /** Each of `keys`, null where there is none, over one session and one look for the space. */
   const getAll = (did: Did, keys: readonly (readonly [collection: string, rkey: string])[]) =>
     readAs(pdsCall, did, async (_agent, client) => {
       const space = await privateSpaceOf(client, did);
       if (space === undefined) return keys.map(() => null);
       return Promise.all(keys.map(([collection, rkey]) => recordIn(client, space, { collection, rkey })));
-    }).then((result) => done(result));
+    }).then(outcomeOf);
   /**
    * Ends the fence with `write` in the same batch. Without `write`, and for a delete of what is not there, on its own.
    * `version`: what is removed may only be that; another is left, and answered.
@@ -744,7 +734,7 @@ export function createPrivateRecords(pdsCall: PdsCall) {
       },
       { idempotent: true },
     );
-    return done(result);
+    return outcomeOf(result);
   };
   return {
     getAll,
@@ -767,7 +757,7 @@ export function createPrivateRecords(pdsCall: PdsCall) {
           return found;
         },
         { idempotent: true },
-      ).then((result) => done(result)),
+      ).then(outcomeOf),
     async put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) {
       const kept = await change(did, { op: "put", collection, rkey, record });
       return kept.ok ? { ok: true as const, value: await recordCid(record) } : kept;
