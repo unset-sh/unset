@@ -18,13 +18,9 @@ import { createGrantRevocation, endedGrantOf } from "../libs/atproto/group-host/
 import { createTabImages } from "../libs/atproto/group-host/tab-images.ts";
 import { createTabStore } from "../libs/atproto/group-host/tab-store.ts";
 import { createCommunityTabs } from "../libs/atproto/group-host/tabs.ts";
-import { serviceDid } from "../libs/atproto/service-identity.ts";
+import { type ServiceIdentity, serviceDid } from "../libs/atproto/service-identity.ts";
 import { atproto, guardedFetch, libraryFetch, PICTURE_READ_BYTES } from "../libs/egress/index.ts";
-import {
-  type CommunityNoticeDeps,
-  type CommunityNotices,
-  createCommunityNotices,
-} from "../modules/communities/notices.ts";
+import { type CommunityNoticeDeps, createCommunityNotices } from "../modules/communities/notices.ts";
 import { parseDid } from "../shared/identity/index.ts";
 import { checkedOnTab, checkedRead } from "../modules/image/served.ts";
 import { communitySource } from "../modules/preferences/notification-settings/settings.ts";
@@ -39,213 +35,114 @@ import type { Images } from "./images.ts";
 import { type MemberNoticeDeps, memberNotices } from "./member-notices.ts";
 import type { Stores } from "./stores.ts";
 
-export function wireCommunities(
-  stores: Stores,
-  { pictureCheck, verdicts, screenedAvatar }: Images,
-  { notificationSettings }: GraphWiring,
-) {
-  const { config, log, client, pdsCall, guard, serviceIdentity, groupGrants, groupGrantEnds } = stores;
-  const { memberUser, notificationStore, identity } = stores;
-  const groupHostDid = config.GROUP_HOST_URL === undefined ? undefined : serviceDid(config.GROUP_HOST_URL);
-  const hostFetch = fetchInTime(libraryFetch(guard));
+export function wireCommunities(stores: Stores, images: Images, { notificationSettings }: GraphWiring) {
+  const { config, serviceIdentity, groupGrants, identity } = stores;
   const tabLease = wireTabLease(stores);
-  const hosted =
-    config.GROUP_HOST_URL === undefined
+  const url = config.GROUP_HOST_URL;
+  const did = url === undefined ? undefined : serviceDid(url);
+  const host =
+    url === undefined || did === undefined || serviceIdentity === undefined
       ? undefined
-      : createHostedGroups({ url: new URL(config.GROUP_HOST_URL), identity });
-  const endUnsaved = createUnsavedGrantEnd({ log, ends: groupGrantEnds, revoke: createGrantRevocation(client) });
-  const foundCommunity =
-    config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
-      ? undefined
-      : createGroupFounding({
-          url: new URL(config.GROUP_HOST_URL),
-          did: groupHostDid,
-          identity: serviceIdentity,
-          client,
-          pdsCall,
-          scope: GROUP_SCOPE,
-          saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
-          endGrant: (session) => endUnsaved(endedGrantOf(savedSession(session))),
-          fetch: hostFetch,
-          log,
-        });
-  const communityDirectory =
-    config.GROUP_HOST_URL === undefined ||
-    groupHostDid === undefined ||
-    hosted === undefined ||
-    serviceIdentity === undefined
-      ? undefined
-      : createGroupDirectory({
-          url: new URL(config.GROUP_HOST_URL),
-          did: groupHostDid,
-          hosted,
-          identity: serviceIdentity,
-          fetch: hostFetch,
-        });
-  const actAsGroup =
-    config.GROUP_HOST_URL === undefined || groupHostDid === undefined
-      ? undefined
-      : createActAsGroup({
-          url: new URL(config.GROUP_HOST_URL),
-          did: groupHostDid,
-          client,
-          pdsCall,
-          fetch: hostFetch,
-        });
-  const communityMembership =
-    config.GROUP_HOST_URL === undefined ||
-    groupHostDid === undefined ||
-    hosted === undefined ||
-    actAsGroup === undefined
-      ? undefined
-      : endingGrants(
-          createGroupMembership({
-            url: new URL(config.GROUP_HOST_URL),
-            did: groupHostDid,
-            hosted,
-            pdsCall,
-            asGroup: actAsGroup,
-            fetch: hostFetch,
-            stillHeld: tabLease.stillHeld,
-          }),
-          { log, ends: groupGrantEnds },
+      : wireGroupHost(
+          stores,
+          images,
+          notificationSettings,
+          { url: new URL(url), did, identity: serviceIdentity },
+          tabLease.stillHeld,
         );
-  const communityTabs =
-    config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
-      ? undefined
-      : createCommunityTabs({
-          url: new URL(config.GROUP_HOST_URL),
-          did: groupHostDid,
-          identity: serviceIdentity,
-          pdsCall,
-          fetch: hostFetch,
-        });
-  const communityTabStore =
-    config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
-      ? undefined
-      : createTabStore({
-          url: new URL(config.GROUP_HOST_URL),
-          did: groupHostDid,
-          pdsCall,
-          fetch: hostFetch,
-          asGroup: actAsGroup,
-          stillHeld: tabLease.stillHeld,
-        });
-  const communityJoinForms =
-    config.GROUP_HOST_URL === undefined ||
-    groupHostDid === undefined ||
-    serviceIdentity === undefined ||
-    actAsGroup === undefined
-      ? undefined
-      : createJoinForms({
-          url: new URL(config.GROUP_HOST_URL),
-          did: groupHostDid,
-          identity: serviceIdentity,
-          fetch: hostFetch,
-          asGroup: actAsGroup,
-        });
-  const communityImages =
-    config.GROUP_HOST_URL === undefined ||
-    groupHostDid === undefined ||
-    hosted === undefined ||
-    serviceIdentity === undefined ||
-    actAsGroup === undefined
-      ? undefined
-      : createTabImages({
-          url: new URL(config.GROUP_HOST_URL),
-          did: groupHostDid,
-          hosted,
-          identity: serviceIdentity,
-          pdsCall,
-          asGroup: actAsGroup,
-          fetch: hostFetch,
-          fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: PICTURE_READ_BYTES }),
-        });
-  const communityAvatars =
-    config.GROUP_HOST_URL === undefined ||
-    groupHostDid === undefined ||
-    hosted === undefined ||
-    serviceIdentity === undefined
-      ? undefined
-      : createGroupAvatars({
-          url: new URL(config.GROUP_HOST_URL),
-          did: groupHostDid,
-          hosted,
-          identity: serviceIdentity,
-          fetch: hostFetch,
-          fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_GROUP_AVATAR_BYTES }),
-          avatar: screenedAvatar,
-        });
-  /** Community notices whose failures, which the routes pass over, are logged. */
-  const warnedNotices = (ports: Parameters<typeof createCommunityNotices>[0]): CommunityNotices => {
-    const notices = createCommunityNotices(ports);
-    return {
-      requested: warnOnFailure(log, "community.notice_failed", notices.requested),
-      admitted: warnOnFailure(log, "community.notice_failed", notices.admitted),
-      left: warnOnFailure(log, "community.notice_failed", notices.left),
-    };
-  };
-  const communityNotices =
-    communityMembership === undefined
-      ? undefined
-      : warnedNotices({
-          holders: async (group, limit, after) =>
-            (await groupGrants.holdersOf(group, limit, after)).flatMap((held) => parseDid(held) ?? []),
-          admits: async (member, group) => {
-            const standing = await communityMembership.standing(member, group);
-            return standing.ok && standing.value.admits;
-          },
-          tell: communityTell({ log, memberUser, settings: notificationSettings, store: notificationStore }),
-          forget: async (member, group) => {
-            const userId = await memberUser(member);
-            if (userId === null) return;
-            const forgot = await notificationSettings.forget({ did: member, userId }, communitySource(group));
-            if (!forgot.ok) throw new Error(`notification settings not changed: ${forgot.reason}`);
-          },
-        });
   return {
-    communityMembership,
-    groupFounders:
-      config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
-        ? undefined
-        : createGroupFounders({
-            url: new URL(config.GROUP_HOST_URL),
-            did: groupHostDid,
-            identity: serviceIdentity,
-            fetch: hostFetch,
-          }),
+    communityMembership: host?.routes.membership,
+    groupFounders: host?.founders,
     routes: {
-      ...(communityAvatars === undefined
-        ? {}
-        : {
-            communityAvatars: checkedRead(
-              communityAvatars,
-              pictureCheck,
-              verdicts,
-              (group) => `at://${group}/org.atgrp.about/self`,
-            ),
-          }),
-      ...(communityImages === undefined
-        ? {}
-        : {
-            communityImages: checkedOnTab(
-              communityImages,
-              pictureCheck,
-              verdicts,
-              (group, rkey) => `at://${group}/${IMAGE_COLLECTION}/${rkey}`,
-            ),
-          }),
-      found: foundCommunity,
-      communities: communityDirectory,
+      ...(host?.routes ?? NO_HOST),
       listedCommunities: (limit: number) => groupGrants.newest(limit),
-      membership: communityMembership,
       memberHandle: identity.handleOf,
       inactiveAmong: createInactiveAccounts(stores.pool).among,
-      tabs: communityTabs,
-      tabStore: communityTabStore,
       tabLease,
-      joinForms: communityJoinForms,
-      ...(communityNotices === undefined ? {} : { notices: communityNotices }),
+    },
+  };
+}
+
+/** Without a host the routes answer that communities are off, and a community's picture is not found. */
+const NO_HOST = {
+  communityAvatars: undefined,
+  communityImages: undefined,
+  found: undefined,
+  communities: undefined,
+  membership: undefined,
+  tabs: undefined,
+  tabStore: undefined,
+  joinForms: undefined,
+};
+
+/** What asks the community host, `at` its address, in unset's name or a member's. */
+function wireGroupHost(
+  stores: Stores,
+  { pictureCheck, verdicts, screenedAvatar }: Images,
+  notificationSettings: GraphWiring["notificationSettings"],
+  at: { readonly url: URL; readonly did: string; readonly identity: ServiceIdentity },
+  stillHeld: () => Promise<boolean>,
+) {
+  const { log, client, pdsCall, guard, groupGrants, groupGrantEnds, memberUser, notificationStore } = stores;
+  const host = { ...at, fetch: fetchInTime(libraryFetch(guard)) };
+  const files = (maxBytes: number) => guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes });
+  const hosted = createHostedGroups({ url: at.url, identity: stores.identity });
+  const asGroup = createActAsGroup({ ...host, client, pdsCall });
+  const endUnsaved = createUnsavedGrantEnd({ log, ends: groupGrantEnds, revoke: createGrantRevocation(client) });
+  const membership = endingGrants(createGroupMembership({ ...host, hosted, pdsCall, asGroup, stillHeld }), {
+    log,
+    ends: groupGrantEnds,
+  });
+  const notices = createCommunityNotices({
+    holders: async (group, limit, after) =>
+      (await groupGrants.holdersOf(group, limit, after)).flatMap((held) => parseDid(held) ?? []),
+    admits: async (member, group) => {
+      const standing = await membership.standing(member, group);
+      return standing.ok && standing.value.admits;
+    },
+    tell: communityTell({ log, memberUser, settings: notificationSettings, store: notificationStore }),
+    forget: async (member, group) => {
+      const userId = await memberUser(member);
+      if (userId === null) return;
+      const forgot = await notificationSettings.forget({ did: member, userId }, communitySource(group));
+      if (!forgot.ok) throw new Error(`notification settings not changed: ${forgot.reason}`);
+    },
+  });
+  return {
+    founders: createGroupFounders(host),
+    routes: {
+      communityAvatars: checkedRead(
+        createGroupAvatars({ ...host, hosted, fileFetch: files(MAX_GROUP_AVATAR_BYTES), avatar: screenedAvatar }),
+        pictureCheck,
+        verdicts,
+        (group) => `at://${group}/org.atgrp.about/self`,
+      ),
+      communityImages: checkedOnTab(
+        createTabImages({ ...host, hosted, pdsCall, asGroup, fileFetch: files(PICTURE_READ_BYTES) }),
+        pictureCheck,
+        verdicts,
+        (group, rkey) => `at://${group}/${IMAGE_COLLECTION}/${rkey}`,
+      ),
+      found: createGroupFounding({
+        ...host,
+        client,
+        pdsCall,
+        scope: GROUP_SCOPE,
+        saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
+        endGrant: (session) => endUnsaved(endedGrantOf(savedSession(session))),
+        log,
+      }),
+      communities: createGroupDirectory({ ...host, hosted }),
+      membership,
+      tabs: createCommunityTabs({ ...host, pdsCall }),
+      tabStore: createTabStore({ ...host, pdsCall, asGroup, stillHeld }),
+      joinForms: createJoinForms({ ...host, asGroup }),
+      // The routes pass over a notice's failure, so it is logged here.
+      notices: {
+        requested: warnOnFailure(log, "community.notice_failed", notices.requested),
+        admitted: warnOnFailure(log, "community.notice_failed", notices.admitted),
+        left: warnOnFailure(log, "community.notice_failed", notices.left),
+      },
     },
   };
 }
