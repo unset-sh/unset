@@ -10,8 +10,11 @@ const DATA_SUFFIX = "/__data.json";
 const KIT_PARAM = "x-sveltekit-";
 const NODES_PARAM = "x-sveltekit-invalidated";
 
-/** Set by a refused read, and taken back by the next page data given: every page that runs the client reads the session. */
+/** Set by a refused read, and taken back by page data asked for after it: every page that runs the client reads the session. */
 let refused = $state(false);
+/** How many reads were asked, and how many had been at the last refusal: an answer to one of those is from before it. */
+let asked = 0;
+let askedAtRefusal = 0;
 
 /** Whether this window's last read was refused because another account is signed in, for the root layout's notice. */
 export const readRefused = (): boolean => refused;
@@ -72,19 +75,24 @@ export function guardReads(): void {
     const pageData = url.pathname.endsWith(DATA_SUFFIX);
     const onScreen = pageData && pageOf(url) === pageOf(page.url);
     const unasked = onScreen && isShells(url);
+    asked += 1;
+    const mine = asked;
     let answer: Response;
+    let isAnothers: boolean;
     try {
       answer = await send(input, { ...init, headers });
+      isAnothers = answer.status === 409 && (await answer.clone().text()).trim() === "account.changed";
     } catch (cause) {
       if (unasked) return unchanged(url);
       throw cause;
     }
-    if (answer.status !== 409 || (await answer.clone().text()).trim() !== "account.changed") {
+    if (!isAnothers) {
       if (unasked && !(await hasPageData(answer))) return unchanged(url);
-      if (answer.ok && pageData) refused = false;
+      if (answer.ok && pageData && mine > askedAtRefusal) refused = false;
       return answer;
     }
     refused = true;
+    askedAtRefusal = asked;
     return onScreen ? unchanged(url) : answer;
   };
   window.fetch = Object.assign(guarded, send);

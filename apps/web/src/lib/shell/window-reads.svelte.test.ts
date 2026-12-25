@@ -96,3 +96,54 @@ test("the shell's own read that is answered is given to the page", async () => {
   const given = await fetch(at("/settings/blocked/__data.json?tab=muted+people&x-sveltekit-invalidated=010"));
   expect(await given.json()).toEqual({ type: "data", nodes });
 });
+
+const answerOf = (status: number, text: string) => new Response(text, { status });
+const OWN = '{"type":"data","nodes":[]}\n';
+const OTHERS = "account.changed\n";
+const shells = () => fetch(PAGE.replace("=101", "=010"));
+const notice = async () => {
+  await tick();
+  return screen.queryByRole("alert") !== null;
+};
+
+test("a refusal cut off before its text leaves the page as it is, and the notice as it was", async () => {
+  const cut = () =>
+    new Response(new ReadableStream({ start: (body) => body.error(new TypeError("network error")) }), { status: 409 });
+  const server = vi.fn(async () => answerOf(200, OWN));
+  vi.stubGlobal("fetch", server);
+  guardReads();
+  openFor(ADA);
+  await fetch(PAGE);
+  render(Notice);
+  server.mockImplementation(async () => cut());
+  expect(await (await shells()).json()).toEqual(SKIPS);
+  expect(await notice()).toBe(false);
+  // One the member asked for fails as before.
+  await expect(fetch(PAGE)).rejects.toThrow("network error");
+
+  server.mockImplementation(async () => answerOf(409, OTHERS));
+  await shells();
+  expect(await notice()).toBe(true);
+  server.mockImplementation(async () => cut());
+  expect(await (await shells()).json()).toEqual(SKIPS);
+  expect(await notice()).toBe(true);
+});
+
+test("only a read asked after the refusal takes the notice back, not a slow one from before", async () => {
+  const waiting: ((answer: Response) => void)[] = [];
+  vi.stubGlobal("fetch", () => new Promise<Response>((give) => waiting.push(give)));
+  guardReads();
+  openFor(ADA);
+  render(Notice);
+  const [slow, refusedRead] = [fetch(PAGE), shells()];
+  waiting[1]?.(answerOf(409, OTHERS));
+  await refusedRead;
+  expect(await notice()).toBe(true);
+  waiting[0]?.(answerOf(200, OWN));
+  await slow;
+  expect(await notice()).toBe(true);
+  const next = fetch(PAGE);
+  waiting[2]?.(answerOf(200, OWN));
+  await next;
+  expect(await notice()).toBe(false);
+});
