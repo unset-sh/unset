@@ -33,8 +33,6 @@ const RARE_DOUBLINGS = 5;
 /** Tries after which a page still queued needs someone to look at it. It is never let go. */
 export const STUCK_TRIES = 8;
 
-export type PageChanges = ReturnType<typeof createPageChanges>;
-
 export function createPageChanges(pool: Pool) {
   const db = createDb(pool);
   return {
