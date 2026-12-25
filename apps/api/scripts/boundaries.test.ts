@@ -41,7 +41,7 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/modules/other/index.ts")).toContain("modules-meet-through-contracts");
     expect(found.get("src/modules/demo/uses-other.ts")).toBeUndefined();
     expect(found.get("src/modules/demo/model.ts")).toBeUndefined();
-    expect(found.get("src/modules/demo/uses-fakes.ts")).toEqual(["fakes-in-tests"]);
+    expect(found.get("src/modules/demo/uses-fakes.ts")).toEqual(["test-support-in-tests"]);
     expect(found.get("src/modules/demo/uses-fakes.test.ts")).toBeUndefined();
     expect(found.get("src/modules/demo/uses-config.ts")).toEqual(["modules-through-ports"]);
     expect(found.get("src/modules/demo/uses-app-config.ts")).toEqual(["modules-through-ports"]);
@@ -54,7 +54,10 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/modules/demo/uses-part-value.ts")).toEqual(["contracts-are-types"]);
     expect(found.get("src/modules/demo/uses-part-both.ts")).toEqual(["contracts-are-types"]);
     expect(found.get("src/modules/demo/uses-app.ts")).toEqual(["features-below-app"]);
-    expect(found.get("src/modules/demo/uses-test-app.ts")).toEqual(["features-below-app"]);
+    expect(found.get("src/modules/demo/uses-test-app.ts")?.sort()).toEqual([
+      "features-below-app",
+      "test-support-in-tests",
+    ]);
     expect(found.get("src/modules/demo/uses-test-app.test.ts")).toBeUndefined();
     expect(found.get("src/modules/image/index.ts")).toEqual(["domain-no-io"]);
     expect(found.get("src/modules/demo/uses-part.ts")).toBeUndefined();

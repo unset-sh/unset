@@ -65,7 +65,6 @@ export const CODE_LIMITS = {
 type Limit = (typeof CODE_LIMITS)[keyof typeof CODE_LIMITS];
 /** Better Auth's `findMany` stops at a hundred rows unless told otherwise. */
 const MOST_ROWS = 100_000;
-const MAIL_DEADLINE_MS = 10_000;
 
 type Context = Awaited<Auth["$context"]>;
 type TwoFactorRow = { readonly id: string; readonly verified: boolean | null };
@@ -470,16 +469,13 @@ export function createConfirmations(
 
   async function mail(to: string, code: string): Promise<"sent" | "failed" | "unanswered" | "mail_unavailable"> {
     if (sendMail === undefined) return "mail_unavailable";
-    return sendMail(
-      {
-        to,
-        subject: `Your unset security code: ${code}`,
-        text:
-          `Your unset security code is ${code}.\n\nIt works for ten minutes. If you didn't ask for it, you can ` +
-          "ignore this email: nobody can use it without also being signed in to your account.\n",
-      },
-      AbortSignal.timeout(MAIL_DEADLINE_MS),
-    );
+    return sendMail({
+      to,
+      subject: `Your unset security code: ${code}`,
+      text:
+        `Your unset security code is ${code}.\n\nIt works for ten minutes. If you didn't ask for it, you can ` +
+        "ignore this email: nobody can use it without also being signed in to your account.\n",
+    });
   }
 
   /**

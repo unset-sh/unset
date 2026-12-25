@@ -7,7 +7,6 @@ import type { SendMail } from "../../modules/security/confirmation/contracts.ts"
 import type { Logger } from "../../shared/log/index.ts";
 import { type Notification, notify } from "../../shared/notifications.ts";
 
-const MAIL_DEADLINE_MS = 10_000;
 /** How long to wait before each further try of an inbox write that failed; the member waits for these. */
 const INBOX_RETRIES_MS = [100, 400];
 
@@ -74,16 +73,13 @@ export function createFactorNotices({ insert, sendMail, webOrigin, log }: Factor
   async function mail({ change, email }: ChangedFactor) {
     if (sendMail === undefined || email === null) return;
     const says = SAYS[change];
-    const result = await sendMail(
-      {
-        to: email,
-        subject: says.slice(0, says.indexOf(".")),
-        text:
-          `${says}\n\nIf this was you, there's nothing to do.\n\nIf it wasn't, sign in to unset and open Settings, then ` +
-          `Security: ${webOrigin}/settings/security\nSign out your other browsers and check your ways to confirm.\n`,
-      },
-      AbortSignal.timeout(MAIL_DEADLINE_MS),
-    );
+    const result = await sendMail({
+      to: email,
+      subject: says.slice(0, says.indexOf(".")),
+      text:
+        `${says}\n\nIf this was you, there's nothing to do.\n\nIf it wasn't, sign in to unset and open Settings, then ` +
+        `Security: ${webOrigin}/settings/security\nSign out your other browsers and check your ways to confirm.\n`,
+    });
     if (result !== "sent") log.warn("account.security_mail_failed", { kind: change, reason: result });
   }
   return async (changed) => void (await Promise.all([inbox(changed), mail(changed)]));

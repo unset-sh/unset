@@ -128,7 +128,7 @@ describe("the build context", () => {
       /\.(test|check|fake)\.ts$|\/(test|fake)-[^/]*\.ts$|\/(test-deps|testing|fixtures)\//.test(file),
     );
     expect(helpers).toContain("packages/server-kit/src/test-net.ts");
-    expect(helpers).toContain("apps/api/src/libs/testing/index.ts");
+    expect(helpers).toContain("apps/api/src/app-tests/test-deps/index.ts");
     expect(helpers.filter(included)).toEqual([]);
   });
 

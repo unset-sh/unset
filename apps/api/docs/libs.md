@@ -23,8 +23,7 @@ mail lib, for one, implements `SendMail` from `modules/security/confirmation/con
 `main.ts` is the composition root. It builds each shared client once from the configuration, through the factory in
 `libs/<system>/create.ts` (`createDatabase`, `createValkeys`) or the lib's own file
 (`createAuthDatabase`), and hands each feature the clients it uses as plain parameters: a feature's plugin is a
-function of its clients that returns a named `new Elysia({ name })`. `libs/index.ts` names the record of shared
-clients (`Clients`).
+function of its clients that returns a named `new Elysia({ name })`.
 
 Nothing decorates a service client onto the request context. Elysia merges a plugin's decorators into every app that
 uses it, so a decorated client would reach every sibling route, and a decorator can't be swapped for a fake in a test.
@@ -32,13 +31,13 @@ Elysia's own advice is to decorate only request-dependent properties
 ([best practice](https://elysiajs.com/essential/best-practice)); here that is the session, through the route guards.
 A feature module never imports a lib, its config or the wiring (`modules-through-ports`).
 
-`shared/http/health` shows the shape: `index.ts` takes `probes` (the shared clients' `ready` answers) as a parameter, and
-`service.ts` decides readiness from them. `main.ts` passes the real clients.
+`shared/http/health` shows the shape: `index.ts` takes `ready` as a parameter. `main.ts` makes it once from the shared
+clients (`service.ts`, `createReadiness`) and gives the same one to the probe's own listener.
 
-Tests build the app the same way. `testApp(fakes, deps)` in `app-tests/test-deps/app.ts` passes fakes from
-`libs/testing` (`testClients`) and the test calls `app.handle(new Request(...))`, as Elysia's
-[unit test guide](https://elysiajs.com/patterns/unit-test) shows. A client the test does not give is a stand-in that
-throws when called, naming the member, so a test lists only what it reaches.
+Tests build the app the same way. `testDeps(overrides)` in `app-tests/test-deps/index.ts` gives `createServer` its
+dependencies and the test calls `app.handle(new Request(...))`, as Elysia's
+[unit test guide](https://elysiajs.com/patterns/unit-test) shows. An operation the test does not give throws when
+called, naming itself, so a test lists only what it reaches.
 
 ## Egress guard (`libs/egress`)
 

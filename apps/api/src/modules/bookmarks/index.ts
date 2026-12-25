@@ -3,7 +3,7 @@
 // looks a protected page or card up: opening it asks the page, which decides with today's access.
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
-import type { SavedBookmark, SaveFailure } from "./service.ts";
+import type { Bookmarks, SavedBookmark, SaveFailure } from "./service.ts";
 import { parseTarget } from "./targets.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { authz } from "../../shared/http/route-guards.ts";
@@ -12,12 +12,11 @@ import { unreachable } from "../../utils/unreachable.ts";
 import type { CommunityDirectoryPort } from "../communities/contracts.ts";
 import type { PublicProfilesPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
-import type { BookmarksPort } from "./contracts.ts";
 import { BookmarksRefused, ListBody, ListQuery, SaveBody, SavedBody, UnsaveBody } from "./model.ts";
 
 export type BookmarkDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
-  readonly bookmarks: BookmarksPort;
+  readonly bookmarks: Pick<Bookmarks, "list" | "matching" | "save" | "unsave">;
   readonly publicProfiles: PublicProfilesPort;
   readonly communities: CommunityDirectoryPort;
   readonly authorizer: Authorizer;

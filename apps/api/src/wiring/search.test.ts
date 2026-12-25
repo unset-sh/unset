@@ -32,3 +32,10 @@ test("the web and what it can do are asked for as JSON of 1 MiB at most, a pictu
     },
   ]);
 });
+
+test("without SearXNG nothing is asked, and a search says it is unavailable", async () => {
+  const { routes } = wireSearch({ config: {} } as never);
+  expect(await routes.searchWeb("heron")).toEqual({ ok: false, reason: "unavailable" });
+  expect(await routes.searchCapabilities()).toMatchObject({ categories: [], media: false });
+  expect(await routes.searchMedia("/image")).toEqual({ ok: false, reason: "unavailable" });
+});

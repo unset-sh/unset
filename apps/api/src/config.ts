@@ -350,8 +350,8 @@ export const backendConfig = defineEntrypointConfig("backend", {
   ...textSafetyFields,
   ...screenFields,
   /**
-   * Where confirmation codes are mailed from: an SMTP URL in a file (it holds the provider's key; libs/mail
-   * `parseSmtpUrl`) and the From address. Both or neither; unset, email codes answer `mail_unavailable`. In dev and
+   * Where confirmation codes are mailed from: an SMTP URL in a file (it holds the provider's key;
+   * libs/mail) and the From address. Both or neither; unset, email codes answer `mail_unavailable`. In dev and
    * test the URL may be a catcher with no login or TLS, such as Mailpit (`smtp://mailpit:1025`).
    */
   MAIL_SMTP_URL: withRule(optionalSecretFile({ minBytes: 8 }), mailHolds),

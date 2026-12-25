@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { lexiconCheckedCall, xrpcOutput } from "./xrpc-output.ts";
+import { lexiconCheckedCall, xrpcOutput } from "./test-deps/xrpc-output.ts";
 
 const READ = "sh.unset.plugin.profile.read";
 const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", displayName: "Ada" };

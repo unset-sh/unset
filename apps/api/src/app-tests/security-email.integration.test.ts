@@ -11,7 +11,7 @@ import { createConfirmations } from "../libs/auth/confirmations.ts";
 import { createAuth, createAuthDatabase } from "../libs/auth/index.ts";
 import type { Grant } from "../libs/atproto/oauth/grant.ts";
 import { startFakeSmtp } from "../libs/mail/fake-smtp.ts";
-import { createSmtpMailer } from "../libs/mail/index.ts";
+import { createMail } from "../libs/mail/index.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createLogger } from "../shared/log/index.ts";
@@ -54,11 +54,8 @@ async function startApi(): Promise<Api> {
     clientMetadataFetch: async () => new Response(null, { status: 404 }),
     log,
   });
-  const mailer = createSmtpMailer({
-    server: { host: "127.0.0.1", port: smtp.port, tls: "none" },
-    from: "Unset <noreply@unset.example>",
-    timeoutMs: 5_000,
-  });
+  const mailServer = new Secret(`smtp://127.0.0.1:${smtp.port}`);
+  const mailer = createMail({ MAIL_SMTP_URL: mailServer, MAIL_FROM: "Unset <noreply@unset.example>" }, true);
   return internalApi(
     testDeps({
       sessions: { current: async () => ({ did: DID, expiresAt: new Date() }) },

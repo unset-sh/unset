@@ -8,7 +8,6 @@ import { MAX_UPLOAD_BYTES } from "./modules/image/model.ts";
 import { MAX_REQUEST_BODY_BYTES } from "@unset-sh/server-kit";
 import { API_IDLE_TIMEOUT_S, apiListen, createServer, LARGE_BODIES_HELD } from "./serve.ts";
 import { PLUGIN_RUN_TIMEOUT_MS, RUN_GRACE_MS } from "./modules/plugins/broker.ts";
-import { readiness, testClients } from "./libs/testing/index.ts";
 import { testDeps, WEB_ORIGIN } from "./app-tests/test-deps/index.ts";
 
 function capture() {
@@ -24,7 +23,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 describe("request log", () => {
   test("one line per response, with the route template", async () => {
     const { log, records } = capture();
-    const app = createServer(testDeps({ probes: testClients(readiness(async () => false)) }), log);
+    const app = createServer(testDeps({ ready: async () => false }), log);
     const response = await app.handle(new Request("http://backend/health"));
     await settle();
     expect(response.status).toBe(503);
@@ -39,7 +38,7 @@ describe("request log", () => {
   test("the line adds up the request's outside calls", async () => {
     const { log, records } = capture();
     const ready = () => timedStep("pds", async () => true);
-    const app = createServer(testDeps({ probes: testClients(readiness(ready)) }), log);
+    const app = createServer(testDeps({ ready }), log);
     await app.handle(new Request("http://backend/health"));
     await app.handle(new Request("http://backend/health"));
     await settle();
@@ -51,7 +50,7 @@ describe("request log", () => {
 
   test("an unmatched path is logged without the path", async () => {
     const { log, records } = capture();
-    const app = createServer(testDeps({ probes: testClients(readiness(async () => true)) }), log);
+    const app = createServer(testDeps({ ready: async () => true }), log);
     await app.handle(new Request("http://backend/did:plc:abcdefghijklmnopqrstuvwx/alice.example.com"));
     await settle();
     const text = JSON.stringify(records());
@@ -62,7 +61,7 @@ describe("request log", () => {
 
   test("carries web's request id when it sends a well-formed one", async () => {
     const { log, records } = capture();
-    const app = createServer(testDeps({ probes: testClients(readiness(async () => true)) }), log);
+    const app = createServer(testDeps({ ready: async () => true }), log);
     const reqId = "0f8e2b9c-4d1a-4e6f-9a3b-7c5d1e2f3a4b";
     await app.handle(new Request("http://backend/health", { headers: { "x-request-id": reqId } }));
     await settle();
@@ -71,7 +70,7 @@ describe("request log", () => {
 
   test("gives a request without a usable id one of its own", async () => {
     const { log, records } = capture();
-    const app = createServer(testDeps({ probes: testClients(readiness(async () => true)) }), log);
+    const app = createServer(testDeps({ ready: async () => true }), log);
     await app.handle(new Request("http://backend/health", { headers: { "x-request-id": "did:plc:abc" } }));
     await settle();
     const [line] = records();
@@ -225,8 +224,9 @@ test("termination drains housekeeping and exits 0", async () => {
     import { testDeps, WEB_ORIGIN } from ${JSON.stringify(new URL("./app-tests/test-deps/index.ts", import.meta.url).href)};
     import { createLogger } from ${JSON.stringify(new URL("./shared/log/index.ts", import.meta.url).href)};
     const log = createLogger({service:"test",commit:"a".repeat(40),env:"test",write:()=>{}});
+    const readiness = { ready: async () => true, stop: () => {}, stopping: () => false };
     const deps = testDeps();
-    serve(createServer(deps, log), async () => true, log, {api:0,probe:0}, undefined, async () => {
+    serve(createServer(deps, log), readiness, log, {api:0,probe:0}, undefined, async () => {
       console.log("cleanup-start");
       await Bun.sleep(20);
       console.log("cleanup-done");
@@ -251,13 +251,14 @@ test("what runs once drained waits for the requests in flight", async () => {
     import { serve } from ${JSON.stringify(new URL("./serve.ts", import.meta.url).href)};
     import { createLogger } from ${JSON.stringify(new URL("./shared/log/index.ts", import.meta.url).href)};
     const log = createLogger({service:"test",commit:"a".repeat(40),env:"test",write:()=>{}});
+    const readiness = { ready: async () => true, stop: () => {}, stopping: () => false };
     const app = new Elysia().get("/", async () => {
       process.emit("SIGTERM");
       await Bun.sleep(50);
       console.log("answered");
       return "ok";
     });
-    serve(app, async () => true, log, {api:0,probe:0}, undefined, undefined, async () => console.log("drained"));
+    serve(app, readiness, log, {api:0,probe:0}, undefined, undefined, async () => console.log("drained"));
     fetch("http://127.0.0.1:" + app.server.port).catch(() => {});
   `;
   const child = Bun.spawn([process.execPath, "-e", code], { cwd: import.meta.dir, stdout: "pipe", stderr: "pipe" });

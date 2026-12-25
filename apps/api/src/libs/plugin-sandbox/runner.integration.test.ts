@@ -16,7 +16,7 @@ import {
   type RunCall,
 } from "../../modules/plugins/broker.ts";
 import { createLogger } from "../../shared/log/index.ts";
-import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
+import { lexiconCheckedCall } from "../../app-tests/test-deps/xrpc-output.ts";
 import { startTestMembers } from "../auth/test-members.ts";
 import { createPostgresAuthorizer, createProfileLevels } from "../postgres/authorizer.ts";
 import { createPluginInstallations } from "../postgres/plugin-installations.ts";

@@ -13,7 +13,7 @@ semantics, `data-engineer` for persistence or migrations, `atproto-engineer` for
 ## Contracts and layout
 
 - Module layout and the `src/wiring/` composition root: [README](README.md#responsibility); `bun run boundaries` enforces it.
-  main.ts builds the [shared clients](docs/libs.md#shared-clients-handed-to-features) and passes them; tests use `testApp()`.
+  main.ts builds the [shared clients](docs/libs.md#shared-clients-handed-to-features) and passes them; tests use `testDeps()`.
 - Route schemas are the contract ([API conventions](docs/api-conventions.md)). Commit no OpenAPI snapshot or compiled
   `dist/`. Web imports only `@unset-sh/api/app`, type-only. Internal member UUIDs never become external
   identities.

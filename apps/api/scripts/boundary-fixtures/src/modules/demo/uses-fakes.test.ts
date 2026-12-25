@@ -1,3 +1,3 @@
-import { fakes } from "../../libs/testing/index.ts";
+import { fakes } from "../../shared/fake-clients.ts";
 
 export const used = fakes;

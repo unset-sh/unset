@@ -30,8 +30,8 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
    body names its schema, or `NoBody` (`apps/api/src/shared/http/schema.ts`) when it takes none. A new permission also
    gets its rows in `apps/api/src/shared/authz/test-permission-cases.ts`.
 
-   `modules/bookmarks` is a small example. Test through the test app, `testApp(fakes, deps)` in
-   `apps/api/src/app-tests/test-deps/app.ts`, which calls `app.handle()`.
+   `modules/bookmarks` is a small example. Test through the real app: `createServer(testDeps(overrides), log)`
+   with `apps/api/src/app-tests/test-deps/index.ts`, and call `app.handle()`.
 
 5. **Wire it.** The area's file in `apps/api/src/wiring/` builds the rule from the
    [shared clients](../apps/api/docs/libs.md#shared-clients-handed-to-features) and `src/libs/`, and `main.ts` calls it. Add

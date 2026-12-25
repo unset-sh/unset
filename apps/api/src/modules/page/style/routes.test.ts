@@ -4,7 +4,7 @@ import type { Did } from "../../../shared/identity/index.ts";
 import { createStyles, DEFAULT_STYLE } from "../../../shared/documents/style.ts";
 import { internalApi } from "../../../app.ts";
 import { testDeps, WEB_ORIGIN } from "../../../app-tests/test-deps/index.ts";
-import type { StylesPort } from "./contracts.ts";
+import type { StyleDeps } from "./index.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 
@@ -15,7 +15,7 @@ const patch = (body: unknown) =>
     body: JSON.stringify(body),
   });
 
-function api(styles: StylesPort, signedIn = true, decision: "allow" | "deny" = "allow") {
+function api(styles: StyleDeps["styles"], signedIn = true, decision: "allow" | "deny" = "allow") {
   return internalApi(
     testDeps({
       sessions: { current: async () => (signedIn ? { did: DID, expiresAt: new Date() } : null) },
@@ -91,7 +91,7 @@ describe("/me/style", () => {
 
   test("anonymous and denied callers never reach the style operations", async () => {
     let calls = 0;
-    const styles: StylesPort = {
+    const styles: StyleDeps["styles"] = {
       get: async () => {
         calls++;
         return { ok: true, style: { ...DEFAULT_STYLE, cid: "" } };

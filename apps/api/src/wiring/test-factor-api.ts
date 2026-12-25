@@ -10,7 +10,7 @@ import { createDeletionRequests } from "../libs/auth/deletion-requests.ts";
 import { createFactorNotices } from "../libs/auth/factor-notices.ts";
 import { createAuth, createAuthDatabase, createSessions } from "../libs/auth/index.ts";
 import { createPasskeys } from "../libs/auth/passkeys.ts";
-import { createSmtpMailer } from "../libs/mail/index.ts";
+import { createMail } from "../libs/mail/index.ts";
 import type { Connection } from "../libs/postgres/config.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
@@ -88,11 +88,8 @@ export function createFactorApi(
     clientMetadataFetch: () => Promise.resolve(new Response(null, { status: 404 })),
     log,
   });
-  const sendMail = createSmtpMailer({
-    server: { host: "127.0.0.1", port: smtpPort, tls: "none" },
-    from: "Unset <noreply@unset.example>",
-    timeoutMs: 5_000,
-  });
+  const mailServer = new Secret(`smtp://127.0.0.1:${smtpPort}`);
+  const sendMail = createMail({ MAIL_SMTP_URL: mailServer, MAIL_FROM: "Unset <noreply@unset.example>" }, true);
   const store = createNotificationStore(pool);
   const changes = {
     alone: <T>(member: string, work: (stillHeld: () => Promise<boolean>) => Promise<T>) =>

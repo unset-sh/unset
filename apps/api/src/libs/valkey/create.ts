@@ -61,11 +61,13 @@ const STATE_WITHIN_MS = 500;
 
 /**
  * PING each time; whether the server can count only once per connection, as only another server answers differently. One
- * found too old stays so, whatever fails after, until a server that can count answers.
+ * found too old stays so, whatever fails after, until a server that can count answers. Those who ask meanwhile share
+ * the question under way, which the client ends; no answer is kept.
  */
 function stateOf(queue: ValkeyClient): () => Promise<QueueState> {
   let countsOn: number | undefined;
   let tooOld = false;
+  let asking: Promise<QueueState> | undefined;
   const ask = async (): Promise<QueueState> => {
     await queue.ping();
     const connection = queue.connections();
@@ -75,10 +77,9 @@ function stateOf(queue: ValkeyClient): () => Promise<QueueState> {
     countsOn = connection;
     return "up";
   };
+  const shared = () => (asking ??= ask().finally(() => (asking = undefined)));
   return async () => {
-    const state = await answerWithin<QueueState>(ask, STATE_WITHIN_MS, "away");
+    const state = await answerWithin<QueueState>(shared, STATE_WITHIN_MS, "away");
     return state === "away" && tooOld ? "too_old" : state;
   };
 }
-
-export type Valkeys = ReturnType<typeof createValkeys>;
