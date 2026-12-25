@@ -87,17 +87,17 @@ export function createGroupFounders(options: GroupFoundersOptions) {
       return response.status;
     },
     /**
-     * Those unset's own admissions made founders before `before`, by the host's clock, and whether that is all of them.
+     * Those unset's own admissions made founders before `before`, each once, by the host's clock, and whether that is all of them.
      * Throws when the host does not say.
      */
     admittedBefore: async (before: Date): Promise<{ readonly left: readonly Did[]; readonly all: boolean }> => {
-      const left: Did[] = [];
+      const left = new Set<Did>();
       try {
-        for await (const { member, at } of admitted()) if (at < before.getTime()) left.push(member);
-        return { left, all: true };
+        for await (const { member, at } of admitted()) if (at < before.getTime()) left.add(member);
+        return { left: [...left], all: true };
       } catch (error) {
         if (!(error instanceof FounderListCut)) throw error;
-        return { left, all: false };
+        return { left: [...left], all: false };
       }
     },
   };

@@ -94,8 +94,11 @@ describe("founders a founding left on the group host", () => {
   test("a list that leads back to itself is not taken as read to its end", async () => {
     const { founders, run, ended, logged } = host([founder("a", 60), founder("c", 60)], [], true);
     await run();
-    expect(new Set(ended)).toEqual(new Set([person("a"), person("c")]));
-    expect(logged[0]).toEqual(["community.founder_kept", { kind: "FounderListCut" }]);
+    expect(ended).toEqual([person("a"), person("c")]);
+    expect(logged).toEqual([
+      ["community.founder_kept", { kind: "FounderListCut" }],
+      ["community.founder_ended", { count: 2 }],
+    ]);
     await expect(founders.admits(person("b") as Did)).rejects.toThrow("too long");
   });
 });
