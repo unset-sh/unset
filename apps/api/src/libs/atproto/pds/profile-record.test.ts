@@ -1,5 +1,5 @@
 // The profile operations over the PDS adapter, end to end below the HTTP layer: the domain's createProfiles over
-// createProfileStore and createWebpUpload over the real pdsCall and @atproto/api Agent, against an in-memory repo
+// createRecordStore and createWebpUpload over the real pdsCall and @atproto/api Agent, against an in-memory repo
 // that keeps one record and enforces swapRecord the way a PDS does (com.atproto.repo.putRecord; InvalidSwap when the
 // CID moved), and answers com.atproto.repo.uploadBlob with a blob reference to the bytes it was sent.
 import { describe, expect, test } from "bun:test";
@@ -9,7 +9,8 @@ import { createProfiles } from "../../../modules/profile/operations.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { createWebpUpload } from "./blob-upload.ts";
 import { createPdsCall } from "./pds-call.ts";
-import { createProfileStore } from "./profile-store.ts";
+import { PROFILE } from "./profile-record.ts";
+import { createRecordStore } from "./record-store.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const NOW = "2026-11-24T02:00:00.000Z";
@@ -104,7 +105,7 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
   });
   const savedDrafts: string[] = [];
   const profiles = createProfiles({
-    store: createProfileStore(pdsCall),
+    store: createRecordStore(pdsCall, PROFILE),
     handleOf: async () => options.handle,
     now: () => NOW,
     // The gate in front of a first profile is wiring/profile-setup.integration.test.ts's.

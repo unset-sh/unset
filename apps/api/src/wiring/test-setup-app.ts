@@ -7,7 +7,8 @@ import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
 import { didDocument, online, plcAnswering, TEST_PLC } from "../libs/atproto/identity.fake.ts";
 import type { Grant } from "../libs/atproto/oauth/grant.ts";
-import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
+import { PROFILE } from "../libs/atproto/pds/profile-record.ts";
+import { createRecordStore } from "../libs/atproto/pds/record-store.ts";
 import { createPrivatePages, createPrivateSpace } from "../libs/atproto/pds/space-repo.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import { callsTo, type PdsMember, type TestPds } from "../libs/atproto/test-pds.ts";
@@ -190,7 +191,7 @@ export async function startSetupApp(
       discoverability: { get: () => Promise.resolve({ searchEngines: false, aiSearch: false } as never) },
       privatePages: createPrivatePages(pdsCall),
       profiles: createProfiles({
-        store: createProfileStore(pdsCall),
+        store: createRecordStore(pdsCall, PROFILE),
         handleOf: () => Promise.resolve(undefined),
         now: () => new Date().toISOString(),
         privateSpace: createPrivateSpace(pdsCall),
