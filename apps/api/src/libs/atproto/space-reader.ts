@@ -264,8 +264,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
         if (!record.ok) return { ok: false, reason: record.reason === "failed" ? "unsupported" : record.reason };
         const declaration = sh.unset.declaration.$safeParse(fromJson(record.value));
         const space = `at:space/${did}/sh.unset.space.inbox/self`;
-        if (!declaration.success || declaration.value.version !== 1 || declaration.value.inbox !== space)
-          return { ok: false, reason: "unsupported" };
+        if (!declaration.success || declaration.value.inbox !== space) return { ok: false, reason: "unsupported" };
         return { ok: true, space };
       } catch {
         return { ok: false, reason: "unavailable" };

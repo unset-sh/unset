@@ -505,7 +505,7 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
             const inbox = `at:space/${did}/${INBOX}/self` as const;
             if (space !== inbox) throw new Error("Unsupported inbox address");
             try {
-              await client.putRecord(sh.unset.declaration.$build({ version: 1, inbox }), "self", UNCHECKED);
+              await client.putRecord(sh.unset.declaration.$build({ inbox }), "self", UNCHECKED);
             } catch (error) {
               // Existing grants can still synchronize their inbox before consenting to public discovery.
               if (opFailure(error).kind !== "scope_missing") throw error;

@@ -133,7 +133,7 @@ describe("a Tap message", () => {
 
   test("a declaration is held under its own name, and one under another name is not", () => {
     const declared = (collection: string) => {
-      const value = { $type: collection, version: 1, inbox: `at:space/${DID}/sh.unset.space.inbox/self` };
+      const value = { $type: collection, inbox: `at:space/${DID}/sh.unset.space.inbox/self` };
       const parsed = parseEvent(record({ action: "create", collection, rkey: "self", cid: CID, record: value }));
       return parsed.ok && parsed.event.type === "record" ? parsed.event.write.action : parsed;
     };

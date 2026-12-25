@@ -1101,7 +1101,7 @@ describe("friendship protocol provisioning", () => {
       inbox,
     };
   }
-  test("publishes an author-owned versioned declaration when ensuring an inbox", async () => {
+  test("publishes an author-owned declaration that holds only the address when ensuring an inbox", async () => {
     const { members, publications, inbox } = adapter();
     expect(await members.ensure(DID, "sh.unset.space.inbox")).toEqual({ ok: true, value: inbox });
     expect(publications).toEqual([
@@ -1109,7 +1109,7 @@ describe("friendship protocol provisioning", () => {
         repo: DID,
         collection: "sh.unset.declaration",
         rkey: "self",
-        record: { $type: "sh.unset.declaration", version: 1, inbox },
+        record: { $type: "sh.unset.declaration", inbox },
       },
     ]);
   });

@@ -33,23 +33,22 @@ A private accepted record is local state, not publicly verifiable proof of mutua
 
 ## Discovery
 
-Read `sh.unset.declaration/self` from the recipient's public repository, resolving its DID and PDS. Version 1 declares:
+Read `sh.unset.declaration/self` from the recipient's public repository, resolving its DID and PDS. It holds the address of the inbox and nothing else:
 
 ```json
 {
   "$type": "sh.unset.declaration",
-  "version": 1,
   "inbox": "at:space/did:plc:example/sh.unset.space.inbox/self"
 }
 ```
 
-Replace the illustrative DID with the owner's real DID. Version 1 accepts only the deterministic inbox belonging to that owner. Missing declarations, unsupported versions, and unreachable hosts are separate discovery results. A compatible recipient need not have an Unset account. Creating/ensuring the inbox publishes this declaration when the OAuth grant permits it.
+Replace the illustrative DID with the owner's real DID. A reader accepts only the deterministic inbox belonging to that owner. Missing declarations, unsupported ones, and unreachable hosts are separate discovery results. There is no version field: a protocol that today's readers could not follow takes a new record type. A compatible recipient need not have an Unset account. Creating/ensuring the inbox publishes this declaration when the OAuth grant permits it.
 
 ## Records and authority
 
 | Record                           | Location and author                  | Purpose                                              |
 | -------------------------------- | ------------------------------------ | ---------------------------------------------------- |
-| `declaration/self`               | Owner's public repo                  | Version and inbox discovery                          |
+| `declaration/self`               | Owner's public repo                  | Inbox discovery                                      |
 | `graph.friend/<peer DID>`        | Owner's private space                | `pending`, `accepted`, or `ended` state              |
 | `friendship.request/<TID>`       | Asker's repo inside recipient inbox  | Not in use yet: one request; its key is its identity |
 | `friendship.response/<TID>`      | Writer's repo inside the other inbox | Not in use yet: accepted or declined; the same key   |
