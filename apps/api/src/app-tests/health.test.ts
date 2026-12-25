@@ -33,4 +33,14 @@ describe("isReady", () => {
     expect(await isReady({ ...all, authDatabase: { ready: down } })).toBe(false);
     expect(await isReady({ ...all, valkey: { ready: down } })).toBe(false);
   });
+
+  test("a client that throws, or is not heard in time, is not ready", async () => {
+    const thrown = () => {
+      throw new Error("down");
+    };
+    const stalled = () => new Promise<boolean>(() => undefined);
+    for (const client of ["db", "authDatabase", "valkey"] as const)
+      for (const ready of [thrown, () => Promise.reject(new Error("down")), stalled])
+        expect(await isReady({ ...all, [client]: { ready } }, 20)).toBe(false);
+  });
 });

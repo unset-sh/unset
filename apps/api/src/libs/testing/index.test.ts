@@ -7,5 +7,5 @@ test("the test app builds with no fakes given", () => {
 
 test("a client the test did not give fails the request that calls it", async () => {
   const response = await testApp().handle(new Request("http://backend/health"));
-  expect(response.status).toBe(500);
+  expect(response.status).toBe(503);
 });
