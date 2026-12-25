@@ -92,8 +92,8 @@ export function createGroupFounders(options: GroupFoundersOptions) {
       );
     },
     /**
-     * Those unset's own admissions made founders before `before`, each once, by the host's clock, and whether that is all of them.
-     * Throws when the host does not say.
+     * Those unset's own admissions made founders before `before`, each once, by the host's clock, and whether
+     * that is all of them. Throws when the host does not say.
      */
     admittedBefore: async (before: Date): Promise<{ readonly left: readonly Did[]; readonly all: boolean }> => {
       const left = new Set<Did>();
