@@ -13,6 +13,8 @@ type ConfirmationDeps = {
   readonly log: Logger;
   readonly due: ComparisonDue;
   readonly publicRepos: PublicRepos;
+  /** Whether Tap listens to the server the account is on now. Of one elsewhere nothing is confirmed. */
+  readonly covered: (did: Did) => Promise<boolean>;
   /** The hosts of our own PDS (`serverTurns`). */
   readonly ownHosts: readonly string[];
   /** Has a member's page looked at. */
@@ -21,11 +23,11 @@ type ConfirmationDeps = {
 };
 
 export function startIndexConfirmation(deps: ConfirmationDeps, jobs: Jobs | undefined): void {
-  const { due, publicRepos, ownHosts } = deps;
+  const { due, publicRepos, covered, ownHosts } = deps;
   async function confirm(did: Did, signal: AbortSignal): Promise<void> {
     const limit = { signal, until: performance.now() + RUN_MS };
     const version = await due.version(did, limit);
-    if (version === undefined) return;
+    if (version === undefined || !(await covered(did))) return;
     const asked = await confirmWaiting(deps, did, version, limit);
     if (asked !== "none") await due.settle(did, version, limit, asked === "some");
   }

@@ -190,6 +190,17 @@ async function askComparison(db: Db | Tx, did: string, afterMs: number): Promise
       due_at = CASE WHEN d.attempts = 0 THEN LEAST(d.due_at, EXCLUDED.due_at) ELSE d.due_at END`);
 }
 
+/**
+ * Takes back that the records of `did` are confirmed: their account is not where Tap hears of it, or may not have been.
+ * Its page is read from its PDS, and search leaves it out, until each is confirmed there. Run it with the account held.
+ */
+const distrusted = (did: string) => sql`
+  UPDATE appview.record SET unconfirmed = true, since_rev = NULL, seen_live = false
+  WHERE did = ${did} AND NOT unconfirmed`;
+
+const hasUnconfirmed = async (tx: Tx, did: string): Promise<boolean> =>
+  (await tx.execute(sql`SELECT 1 FROM appview.record WHERE did = ${did} AND unconfirmed LIMIT 1`)).length > 0;
+
 /** The collections and keys of `keys`, as two columns. */
 function unnested(keys: readonly RecordKey[]) {
   const list = (values: readonly string[]) => sql`${sql.param([...values])}::text[]`;
@@ -292,7 +303,12 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
             active = a.active AND EXCLUDED.active,
             status = CASE WHEN EXCLUDED.active AND NOT a.active THEN a.status ELSE EXCLUDED.status END,
             check_due_at = CASE WHEN EXCLUDED.active AND NOT a.active THEN now() END`);
-      if (event.status !== "deleted") return;
+      if (event.status !== "deleted") {
+        // Who moves to another server is deactivated on the one they leave, and what they do there is not heard.
+        if (!event.active) await tx.execute(distrusted(event.did));
+        else if (await hasUnconfirmed(tx, event.did)) await askComparison(tx, event.did, MARKED_QUIET_MS);
+        return;
+      }
       const [gone] = await tx.execute<{ last: string | null }>(sql`
         WITH gone AS (DELETE FROM appview.record WHERE did = ${event.did} RETURNING rev)
         SELECT max(rev) AS last FROM gone`);
@@ -334,6 +350,15 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
           .returning({ turn: appviewReaderTurn.turn });
         if (taken.length > 0) return { apply: (event) => applyIn(turn, event) };
       }
+    },
+
+    /** The account of `did` is on a server Tap does not listen to: nothing here counts until it is confirmed. */
+    async distrust(did: string, limit: Limit): Promise<void> {
+      await transactionWithin(db, limit, async (tx) => {
+        await tx.execute(holdingRecords(did));
+        await tx.execute(distrusted(did));
+        if (await hasUnconfirmed(tx, did)) await askComparison(tx, did, 0);
+      });
     },
 
     /** Has `did` compared with its PDS at the next look: something of it could not be stored. */

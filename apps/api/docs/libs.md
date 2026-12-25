@@ -1110,6 +1110,12 @@ signatures and structure, backfills a repo when it is added and resends each eve
   not answer; what the index knows of the repo's revision still tells a PDS that is behind. An account the index has as
   inactive stays hidden until the hourly look has asked its PDS. A move counts within `IDENTITY_CACHE_TTL_S`. People search leaves such an account out, and anyone
   whose PDS cannot be told now; it asks about the 24 people of a page at most, from the same cached document as their handle.
+- When Tap reports an account inactive, and when the daily comparison finds one on another server, its rows are marked
+  `unconfirmed`: it may be changed where nobody here hears of it. They are confirmed as any other, by the PDS the account is
+  on, asked 5 seconds after Tap reports it active, and never by a server that is not in `INDEXED_SERVERS`. An account the
+  comparison marked is asked about again after a minute, then ever less often, up to six hours apart, so search can find it that much later.
+  A row so marked loses the proof that Tap saw it written: a page its member had closed here and opened in another app is
+  closed again, and they are asked (`shared/documents/put-back.ts`).
 - A read the index cannot answer is `unavailable`, never a read from the PDS instead.
 - A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
   same transaction as its write, for the page job. Only `sh.unset.*` collections are indexed; space records never

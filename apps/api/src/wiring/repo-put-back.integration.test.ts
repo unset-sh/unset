@@ -230,6 +230,7 @@ async function member() {
       passes: createComparisonPass(indexerPool),
       left: createLeftRepos(indexerPool),
       isOurs: async () => true,
+      covered: async () => true,
       publicRepos: { fetch: (input, init) => fetch(input, init), pdsOf: async () => new URL(pds.url) },
       doubt: changes.doubt,
     })(did, new AbortController().signal);

@@ -161,7 +161,7 @@ async function start(reader: (typeof READERS)[number]["reader"], looks = SOON): 
   const config = { INTERNAL_HOSTS: ["127.0.0.1"], ...(reader === "the API" ? reads : {}) };
   const publicRepos = { fetch: boundAtprotoFetch(libraryFetch(guard)), pdsOf: () => Promise.resolve(pds.url) };
   const passes = withPasses(jobs);
-  const index = createPublicIndex({ config, log: silent, guard, pool: backend, publicRepos } as never, passes.jobs, {
+  const index = createPublicIndex({ config, log: silent, guard, pool: backend, publicRepos, covers: () => true } as never, passes.jobs, {
     looks,
   });
   ends.push(async () => index?.stop());

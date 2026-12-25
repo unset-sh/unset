@@ -34,6 +34,6 @@ now. Name the PDSes that write to the relay Tap reads (`TAP_RELAY_URL`), and no 
 (`INTERNAL_HOSTS`) may be one Tap never hears of, and what the index has of its accounts can be old for good. The API cannot
 work them out, as Tap's own settings hold an address inside the stack. When a server is added to the relay or taken off
 it, change this too. Left empty, no server is covered: every public page is read from its member's PDS at each visit, which is
-right where no Tap runs, and slower. The API logs `index.no_servers` once at each start then.
+right where no Tap runs, and slower. **People search then finds nobody**, as it has nothing but the index. The API logs `index.no_servers` once at each start then.
 
 There is no `.env.example`. `deploy/environments/staging/staging.env.example` lists only the image digests.

@@ -56,6 +56,8 @@ let doubted: Did[] = [];
 beforeEach(() => void (doubted = []));
 const doubt = async (did: Did) => void doubted.push(did);
 const isOurs = async () => false;
+/** Whether their PDS is one Tap listens to. */
+const covered = () => Promise.resolve(true);
 
 /** `dids` in the index, each with a card its PDS still has and one it deleted. */
 async function indexed(...dids: Did[]) {
@@ -109,7 +111,7 @@ test("a repo written to while it is read is read again, and its deleted card goe
     passes,
     left: repos,
     doubt,
-    isOurs,
+    isOurs, covered,
     log,
     writer: await indexed(ADA),
     publicRepos,
@@ -117,6 +119,19 @@ test("a repo written to while it is read is read again, and its deleted card goe
   expect(await left(ADA)).toBe(KEPT);
   expect(lines).toEqual([["index.corrected", { count: 1 }]]);
   expect(doubted).toEqual([]);
+});
+
+test("an account on a server Tap does not listen to is not compared; its records count again once confirmed back home", async () => {
+  const unseen = () =>
+    postgres.sql(database, `SELECT string_agg(unconfirmed::text, ',') FROM appview.record WHERE did = '${ADA}'`);
+  const writer = await indexed(ADA);
+  const { asked, publicRepos } = pds();
+  const deps = { due, passes, left: repos, doubt, isOurs, log: logged().log, writer, publicRepos };
+  const { signal } = new AbortController();
+  await createIndexComparison({ ...deps, covered: () => Promise.resolve(false) })(ADA, signal);
+  expect([await unseen(), asked]).toEqual(["true,true", []]);
+  await createIndexComparison({ ...deps, covered })(ADA, signal);
+  expect([await left(ADA), await unseen()]).toEqual([KEPT, "false"]);
 });
 
 test.each([
@@ -138,7 +153,7 @@ test.each([
       write: { action: "create", cid: CID, value: PAGE },
     });
     const deps = { due, passes, left: repos, doubt, log: logged().log, writer, publicRepos: pds().publicRepos };
-    await createIndexComparison({ ...deps, isOurs: async () => ours })(ADA, new AbortController().signal);
+    await createIndexComparison({ ...deps, isOurs: async () => ours, covered })(ADA, new AbortController().signal);
     expect(await postgres.sql(database, "SELECT count(*) FROM appview.left_repo")).toBe(reads);
   },
 );
@@ -160,7 +175,7 @@ test("an account whose last row goes as the process dies is still read again for
     passes,
     left: repos,
     doubt,
-    isOurs,
+    isOurs, covered,
     log: logged().log,
     writer: dies,
     publicRepos,
@@ -207,7 +222,7 @@ test.each([
         passes,
         left: repos,
         doubt,
-        isOurs,
+        isOurs, covered,
         log: logged().log,
         writer,
         publicRepos: pds().publicRepos,
@@ -287,7 +302,7 @@ test("a run over everyone with the time for it asks for each once, and the next 
       passes,
       left: repos,
       doubt,
-      isOurs,
+      isOurs, covered,
       log: logged().log,
       writer,
       publicRepos: pds().publicRepos,
@@ -327,7 +342,7 @@ test("a run asked for that is cut off is gone on with, and the pass then ends", 
   const { lines, log } = logged();
   const writer = createIndexWriter(pool);
   const { everyone } = startIndexComparison(
-    { due, passes, left: repos, doubt, isOurs, log, writer, publicRepos: pds().publicRepos, ownHosts: [] },
+    { due, passes, left: repos, doubt, isOurs, covered, log, writer, publicRepos: pds().publicRepos, ownHosts: [] },
     jobs as never,
   );
   await everyone();
@@ -346,14 +361,14 @@ test("a PDS that does not answer changes nothing, and nor does one nobody can fi
   const writer = await indexed(ADA);
   const { publicRepos } = pds({ away: [ADA] });
   const signal = new AbortController().signal;
-  await createIndexComparison({ due, passes, left: repos, doubt, isOurs, log, writer, publicRepos })(ADA, signal);
+  await createIndexComparison({ due, passes, left: repos, doubt, isOurs, covered, log, writer, publicRepos })(ADA, signal);
   const pdsOf = () => Promise.reject(new Error("no such account"));
   await createIndexComparison({
     due,
     passes,
     left: repos,
     doubt,
-    isOurs,
+    isOurs, covered,
     log,
     writer,
     publicRepos: { ...publicRepos, pdsOf },
@@ -376,7 +391,7 @@ test("an account that moves while it is read, or whose PDS cannot be found again
   const compare = createIndexComparison({
     due,
     passes,
-    isOurs,
+    isOurs, covered,
     left: repos,
     doubt,
     log,
@@ -412,7 +427,7 @@ test.each([
     await createIndexComparison({
       due,
       passes,
-      isOurs,
+      isOurs, covered,
       left: repos,
       log: logged().log,
       writer,
@@ -439,7 +454,7 @@ test("a search for the PDS that does not end is over with the time, before the r
     const compare = createIndexComparison({
       due,
       passes,
-      isOurs,
+      isOurs, covered,
       left: repos,
       doubt,
       log: logged().log,
@@ -466,7 +481,7 @@ test("everyone is compared at start and whenever asked, but for accounts their h
   const jobs = createJobs({ valkey: { url, password, timeoutMs: 1_000 }, log, prefix: `test-${crypto.randomUUID()}` });
   try {
     const comparison = startIndexComparison(
-      { due, passes, left: repos, doubt, isOurs, log, writer, publicRepos, ownHosts: [] },
+      { due, passes, left: repos, doubt, isOurs, covered, log, writer, publicRepos, ownHosts: [] },
       jobs,
     );
     const gone = async (did: Did) => {
@@ -526,7 +541,7 @@ describe("passes over everyone that are asked for", () => {
     try {
       const { everyone } = startIndexComparison(
         {
-          ...{ due, passes, left: repos, doubt, isOurs, writer, log: notes.log, publicRepos: answers.publicRepos },
+          ...{ due, passes, left: repos, doubt, isOurs, covered, writer, log: notes.log, publicRepos: answers.publicRepos },
           ...{ passes: createComparisonPass(pool, apartMs), ownHosts: ["pds.example"] },
           looks: { cron: "* * * * * *", apartMs: 500 },
         },
@@ -627,7 +642,7 @@ test("a job left for a member who deleted their account asks nobody, and the que
     restoreEveryMs: 500,
   });
   try {
-    startIndexComparison({ due, passes, left: repos, doubt, isOurs, log, writer, publicRepos, ownHosts: [] }, jobs);
+    startIndexComparison({ due, passes, left: repos, doubt, isOurs, covered, log, writer, publicRepos, ownHosts: [] }, jobs);
     // The queue answers: the comparison of everyone at the start is over.
     await until(async () => (await left(BEA)) === KEPT);
     await postgres.sql(database, `INSERT INTO appview.comparison_due (did, due_at) VALUES ('${ADA}', now())`);
@@ -665,7 +680,7 @@ describe("an account with cards Tap sent after a newer delete", () => {
       passes,
       left: repos,
       doubt,
-      isOurs,
+      isOurs, covered,
       log: logged().log,
       writer: createIndexWriter(pool),
       publicRepos,

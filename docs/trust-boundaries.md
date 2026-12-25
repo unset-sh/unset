@@ -66,10 +66,15 @@ not have, is read from its PDS instead. Until then unset goes by what it last re
 
 **A member on a server Tap does not listen to.** Tap hears the servers named in `INDEXED_SERVERS`. A member who moves
 their account elsewhere is no longer heard of, so the copy in the index is not believed: each visit reads the page record, the
-cards and whether the account is served from the server they are on now, and gets an error while that server is away. People search leaves
-them out. Their
+cards and whether the account is served from the server they are on now, and gets an error while that server is away. People search leaves them out. Their
 changes to fewer people there count at the next visit. A move itself is noticed within five minutes (`IDENTITY_CACHE_TTL_S`), and until then unset goes by the index. The recorded level is still
 needed: a page they open to more people there stays closed until it is read again, at their next sign-in or the daily look.
+
+**A member who comes back** from such a server brings changes nobody here heard of. The server they left had them
+deactivated, and Tap told of it: from then on none of their rows in the index counts until it is confirmed, whether or not
+anyone looked meanwhile. Until then their page is read from their server, and search leaves them out. Someone whose old server never
+deactivated them is noticed by the daily comparison instead. What that has not seen before they are back is shown as it was
+until Tap has read their repo again.
 
 Someone another app took off a space's list, or out of a community, is still given the answer under way, for
 30 seconds at most, and is refused with their next request. The API holds to that with one time for the whole read of a page, a picture

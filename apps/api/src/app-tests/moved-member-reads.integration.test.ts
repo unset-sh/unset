@@ -8,6 +8,7 @@ import { createPublicImages } from "../libs/atproto/public-image.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import type { Fetch } from "../libs/egress/library-fetch.ts";
+import { createAccountChecks } from "../libs/postgres/account-checks.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
@@ -363,6 +364,78 @@ test.each(VIEWERS)("people search, asked by %s, leaves out a member who moved, a
   directory = "away";
   now += TTL_MS;
   expect((await searched(viewer)).names).toEqual([]);
+});
+
+/** Tap tells of the owner's account at the server it listens to. */
+async function accountHeard(active: boolean): Promise<void> {
+  const { apply } = await createIndexWriter(indexer).takeTurn(async () => true);
+  const status = active ? "active" : "deactivated";
+  await apply({ id: 3, type: "identity", did: OWNER, handle, active, status } as never);
+}
+/** The page job asks the server the account is on now whether it serves it, as within the hour, or as someone signs in. */
+async function hourlyLook(): Promise<void> {
+  const checks = createAccountChecks(pool);
+  await checks.request(OWNER);
+  for (const check of await checks.take(10)) await checks.settle(check, { active: true });
+}
+
+describe("a member who moved away, closed their page there, and came back with it", () => {
+  /** What was changed on the other server came home with them; Tap has sent nothing of it. */
+  const comeBack = () => {
+    home = OURS;
+    servers[OURS] = structuredClone(elsewhere());
+    now += TTL_MS;
+  };
+  const closed = (records: Records) => {
+    put(records, `${PAGE}/self`, pageOf([WORDS], "owner-only"));
+    records.delete(`${CARD}/${PICTURE}`);
+    put(records, `${PROFILE}/self`, profileOf("After"));
+  };
+  const AFTER = { page: "restricted", name: "After", picture: 404, avatar: 404 };
+
+  test.each(VIEWERS)("is shown to %s as they are now, though nobody looked while they were away", async (_who, viewer) => {
+    move();
+    await accountHeard(false);
+    write(closed);
+    comeBack();
+    await hourlyLook();
+    expect(await seen(viewer)).toEqual(AFTER);
+    expect([await listed(), (await searched(viewer)).names]).toEqual([0, []]);
+  });
+
+  test("is shown as they are now also when they were looked at while away", async () => {
+    move();
+    await accountHeard(false);
+    await hourlyLook();
+    expect(await seen(null)).toEqual(BEFORE);
+    write(closed);
+    comeBack();
+    expect(await seen(null)).toEqual(AFTER);
+    expect([await listed(), (await searched(null)).names]).toEqual([0, []]);
+  });
+
+  test("has a page they left open shown as it is now, and is asked to be confirmed once Tap hears of them", async () => {
+    move();
+    await accountHeard(false);
+    write((records) => {
+      put(records, `${PAGE}/self`, pageOf([WORDS]));
+      records.delete(`${CARD}/${PICTURE}`);
+    });
+    comeBack();
+    await accountHeard(true);
+    await hourlyLook();
+    expect(await seen(null)).toEqual({ ...BEFORE, page: "1 cards", picture: 404 });
+    expect(await postgres.sql(database, "SELECT string_agg(did, ',') FROM appview.comparison_due")).toBe(OWNER);
+  });
+
+  test("is refused while their server is away", async () => {
+    move();
+    await accountHeard(false);
+    comeBack();
+    await hourlyLook();
+    (servers[OURS] as Server).status = "away";
+    expect((await seen(null)).page).toBe(503);
+  });
 });
 
 describe.each([

@@ -126,7 +126,7 @@ beforeEach(async () => {
 afterEach(() => jobs?.stop());
 
 /** An API without PG_INDEXER_PASSWORD. It looks at once, and then every ten seconds. */
-const startApi = (ownHosts: string[] = []) => {
+const startApi = (ownHosts: string[] = [], covers = () => true) => {
   jobs = createJobs({
     valkey: { url, password, timeoutMs: 1_000 },
     log,
@@ -137,7 +137,7 @@ const startApi = (ownHosts: string[] = []) => {
     fetch: boundAtprotoFetch(libraryFetch(guard)),
     pdsOf: (did: string) => Promise.resolve(new URL(`http://${host(did)}:${pds.port}`)),
   };
-  createPublicIndex({ config: { INTERNAL_HOSTS: ownHosts }, log, guard, pool: backend, publicRepos } as never, jobs);
+  createPublicIndex({ config: { INTERNAL_HOSTS: ownHosts }, log, guard, pool: backend, publicRepos, covers } as never, jobs);
 };
 type Sent = { did?: string; rev?: string; again?: boolean; collection?: string; deleted?: boolean };
 /** Tap sends the card at `rkey`, by default `again`: after something of theirs was deleted that is newer. */
@@ -179,6 +179,33 @@ test("only the card the PDS has as Tap sent it is shown; a deleted one goes; a c
   // The page that went is looked at again, and the account stays due for the ones that wait.
   await until(async () => (await postgres.sql(database, "SELECT count(*) FROM appview.page_change")) === "1");
   expect(await dueCount()).toBe(1);
+}, 30_000);
+
+/** Tap tells of ADA's account. */
+const accountHeard = async (active: boolean) => {
+  const { apply } = await createIndexWriter(indexer, { quietMs: 0 }).takeTurn(async () => true);
+  const status = active ? "active" : "deactivated";
+  await apply({ id: 2, type: "identity", did: ADA, handle: "ada.test", active, status } as never);
+};
+
+test("what an account had before it was deactivated is asked about once it is back, and shown again if it is there", async () => {
+  await send(KEPT, { again: false });
+  await send(GONE, { again: false });
+  await accountHeard(false);
+  expect([await rows(), await dueCount()]).toEqual([`${KEPT} unseen,${GONE} unseen`, 0]);
+  await accountHeard(true);
+  startApi();
+  await until(async () => (await rows()) === KEPT);
+  await until(async () => (await dueCount()) === 0);
+}, 30_000);
+
+test("nothing is confirmed by a server Tap does not listen to", async () => {
+  await send(KEPT);
+  startApi([], () => false);
+  // It was looked at: it is due again later.
+  await until(async () => (await postgres.sql(database, "SELECT max(attempts) FROM appview.comparison_due")) === "1");
+  await Bun.sleep(300);
+  expect([await rows(), await dueCount(), asked]).toEqual([`${KEPT} unseen`, 1, []]);
 }, 30_000);
 
 test("a card its PDS has no more stays unseen when a version from before that comes late", async () => {
@@ -290,8 +317,8 @@ test.each([
     await send(GONE);
     let found = 0;
     if (each.shows === "") {
-      // Found there for the turn, and before and after its revision was read; from then on elsewhere.
-      host = () => (++found > 3 ? "localhost" : "127.0.0.1");
+      // Found there for the turn, for whether Tap listens to it, and before and after its revision was read; from then on elsewhere.
+      host = () => (++found > 4 ? "localhost" : "127.0.0.1");
       elsewhere = { [GONE]: CID };
     } else beforeRecord = () => void ([has, revision] = [{ [GONE]: CID }, NOW]);
     startApi();

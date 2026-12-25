@@ -4,6 +4,7 @@
 // src/indexer.ts does. It has the login of role `indexer` for this alone, so what answers requests cannot write the index.
 import type { PostgresConfig } from "@unset-sh/server-kit";
 import type { BackendConfig } from "../../config.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { PublicRepos } from "../atproto/pds/page-store.ts";
 import type { NetGuard } from "../egress/index.ts";
@@ -39,10 +40,12 @@ type PublicIndexDeps = {
   readonly pool: Pool;
   readonly guard: NetGuard;
   readonly publicRepos: PublicRepos;
+  /** Whether Tap listens to that server (INDEXED_SERVERS). */
+  readonly covers: (pds: URL) => boolean;
 };
 
 export function createPublicIndex(
-  { config, log, pool: requests, guard, publicRepos }: PublicIndexDeps,
+  { config, log, pool: requests, guard, publicRepos, covers }: PublicIndexDeps,
   jobs: Jobs | undefined,
   /**
    * As in production unless given, as by a test that cannot wait that long: when it looks for what is due, and how long
@@ -52,10 +55,18 @@ export function createPublicIndex(
 ) {
   const { TAP_URL, TAP_ADMIN_PASSWORD, PG_INDEXER_PASSWORD, INTERNAL_HOSTS: ownHosts } = config;
   const { doubt } = createPageChanges(requests);
+  const covered = async (did: Did): Promise<boolean> => {
+    try {
+      return covers(await publicRepos.pdsOf(did));
+    } catch {
+      // Nobody can tell now, which the reading that follows finds out and reports.
+      return true;
+    }
+  };
   // Who is a member is not the indexer's to read.
   const standings = createStandings(requests);
   if (PG_INDEXER_PASSWORD === undefined) {
-    startIndexConfirmation({ log, due: createComparisonDue(requests), publicRepos, ownHosts, doubt, looks }, jobs);
+    startIndexConfirmation({ log, due: createComparisonDue(requests), publicRepos, covered, ownHosts, doubt, looks }, jobs);
     return undefined;
   }
   const connection = {
@@ -76,6 +87,7 @@ export function createPublicIndex(
       left: createLeftRepos(pool),
       isOurs: async (did) => (await standings([did])).get(did) !== "outsider",
       publicRepos,
+      covered,
       ownHosts,
       // Whether a member is signed in is not the indexer's to read.
       doubt,
