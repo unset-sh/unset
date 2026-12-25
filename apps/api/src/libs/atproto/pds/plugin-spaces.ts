@@ -11,6 +11,7 @@ import type { Client } from "@atproto/lex-client";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { PluginSpaces, SpaceContents } from "../../../modules/plugins/contracts.ts";
 import { PLUGIN_SPACE } from "../oauth/scopes.ts";
+import { UnclearEndError } from "../listing.ts";
 import type { PdsCall } from "./repo-record.ts";
 import { isRefusal } from "./pds-errors.ts";
 import {
@@ -47,20 +48,40 @@ async function behindFence<Found extends { readonly size: number }>(
 }
 
 /**
- * The pages of a plugin's values. A deletion ends, and an export is whole, by what is not listed, so the list has to say
- * that it ended: @atproto/pds 0.6.0 gives no cursor with its last page (dist/api/com/atproto/space/listRecords.js).
+ * The pages of a plugin's values. A deletion ends, a write is made and an export is whole by what is not listed, so the
+ * list has to say that it ended: @atproto/pds 0.6.0 gives no cursor with its last page
+ * (dist/api/com/atproto/space/listRecords.js).
  */
 const valuePages = (client: Client, space: string, excludeValues: boolean) =>
   spaceRecords(client, space, VALUE, undefined, excludeValues, true);
 
-async function contentsOf(client: Client, space: string): Promise<SpaceContents<Fence | null> | null> {
+/** Without `onCut` it throws where the list does not say that it ended; with it, what was named is given and it is told. */
+async function contentsOf(
+  client: Client,
+  space: string,
+  onCut?: () => void,
+): Promise<SpaceContents<Fence | null> | null> {
   const held = await behindFence(client, space, async () => {
     const values = new Map<string, unknown>();
-    for await (const page of valuePages(client, space, false))
-      for (const { rkey, value } of page) values.set(rkey as string, (value as { value?: unknown } | null)?.value);
+    try {
+      for await (const page of valuePages(client, space, false))
+        for (const { rkey, value } of page) values.set(rkey as string, (value as { value?: unknown } | null)?.value);
+    } catch (error) {
+      if (onCut === undefined || !(error instanceof UnclearEndError)) throw error;
+      onCut();
+    }
     return values;
   });
   return held && { fence: held.fence, values: held.found };
+}
+
+/** What can be read, for an export: one that is cut short is still the member's, and says that it is not whole. */
+async function readableOf(client: Client, space: string): ReturnType<PluginSpaces<Fence>["read"]> {
+  let whole = true;
+  const held = await contentsOf(client, space, () => {
+    whole = false;
+  });
+  return whole ? held : { ...(held ?? { fence: null, values: new Map() }), whole: false };
 }
 
 /**
@@ -122,7 +143,7 @@ export function createPluginSpaces(pdsCall: PdsCall): PluginSpaces<Fence> {
         (await allSpaces(client, did, PLUGIN_SPACE)).map((space) => space.slice(prefixOf(did).length)),
       ),
 
-    read: (did, skey) => call(did, true, (client) => contentsOf(client, prefixOf(did) + skey)),
+    read: (did, skey) => call(did, true, (client) => readableOf(client, prefixOf(did) + skey)),
 
     readKeys: (did, skey, most) =>
       call(did, true, async (client) => {

@@ -70,7 +70,7 @@ function pluginData({
         });
         const isUnclear = collection === FENCE ? fence.cut !== undefined : spaces === undefined;
         const next = isUnclear ? ending(cursor) : undefined;
-        return Promise.resolve(Response.json({ records: cursor === null ? listed : [], cursor: next }));
+        return Promise.resolve(Response.json({ records: cursor === null || isUnclear ? listed : [], cursor: next }));
       }
       case "getRecord": {
         const at = `${searchParams.get("collection")}/${searchParams.get("rkey")}`;
@@ -206,9 +206,23 @@ describe("a plugin's stored values", () => {
       expect(held.left()).toEqual(["k.unnamed"]);
     });
 
-    test("their export says that something is missing", async () => {
-      expect(await pluginData({ named: ["k.a"], unnamed: ["k.unnamed"], ending }).exported()).toEqual(NOT_ALL);
-      expect(await pluginData({ named: [], unnamed: ["k.unnamed"], ending }).exported()).toEqual(NOT_ALL);
+    test("their export has each that was named once, and says that some of that plugin's may be missing", async () => {
+      const space = `sh.unset.space.plugin/${KEY}`;
+      const some = { space, available: false } as const;
+      const held = pluginData({ named: ["k.a", "k.b"], unnamed: ["k.unnamed"], ending });
+      const records = ["k.a", "k.b"].map((rkey) => ({ collection: VALUE, rkey, value: { key: rkey } }));
+      expect(await held.exported()).toEqual([{ space, available: true, records }, some]);
+      expect(await pluginData({ named: [], unnamed: ["k.unnamed"], ending }).exported()).toEqual([some]);
+      // Also where the space has no fence, and so may be one with nothing in it.
+      const unfenced = pluginData({ named: [], unnamed: ["k.unnamed"], ending, unfenced: true });
+      expect(await unfenced.exported()).toEqual([some]);
+    });
+
+    test("none is written, as what is not named would count as not there", async () => {
+      const held = pluginData({ named: ["k.a"], unnamed: ["k.unnamed"], ending });
+      const writing = held.values.store.write(DID, NOTES, "a", { n: 2 }, () => Promise.resolve(true));
+      await expect(writing).rejects.toThrow("plugin space: transient");
+      expect(held.left()).toEqual(["k.a", "k.unnamed"]);
     });
 
     test.each([0, 1])(

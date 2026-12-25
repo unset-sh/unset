@@ -24,9 +24,13 @@ export type PluginSpaces<Fence = unknown> = {
   readonly keys: (member: Did) => Promise<readonly string[]>;
   /**
    * Null when there is no such space. The fence is null when an erasure of the account took it and stopped before the
-   * values: they are the member's to export and delete, and no plugin's.
+   * values: they are the member's to export and delete, and no plugin's. Where the data server does not say that its list
+   * ended, this is what it named, not `whole`; the other methods throw then.
    */
-  readonly read: (member: Did, key: string) => Promise<SpaceContents<Fence | null> | null>;
+  readonly read: (
+    member: Did,
+    key: string,
+  ) => Promise<(SpaceContents<Fence | null> & { readonly whole?: false }) | null>;
   /** As `read`, of the keys alone and at most `most` of them: no value is asked for, so it answers however much is there. */
   readonly readKeys: (
     member: Did,
@@ -149,7 +153,7 @@ export type ListedValues = {
 export type KeptValues = ListedValues & {
   /** Each value by its record key, as the data server holds it. */
   readonly values: Readonly<Record<string, unknown>>;
-  /** Something is there that is not among them: a record without its value. */
+  /** The data server did not say that these are all, or a record there has no value. */
   readonly whole?: false;
 };
 
@@ -280,8 +284,8 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
           const there = named.filter(([, value]) => value !== undefined);
           const values = Object.fromEntries(there);
           bytes += Buffer.byteLength(JSON.stringify(values));
-          const whole = there.length === named.length;
-          return { values, ...(whole ? {} : { whole }), fence: read?.fence, empty: named.length === 0 };
+          const whole = read?.whole !== false && there.length === named.length;
+          return { values, ...(whole ? {} : { whole }), fence: read?.fence, empty: whole && named.length === 0 };
         },
         { most: MAX_EXPORTED_SPACES, full: () => bytes > MAX_KEPT_BYTES || performance.now() >= until },
       );
