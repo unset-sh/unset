@@ -4,7 +4,7 @@
 // the transaction that stores the notice, so one removed while its notice was on the way delivers nothing. With Valkey the notices sent are counted, so clearing the
 // inbox does not reset the count; without it the inbox's own entries are.
 import type { Did } from "../shared/identity/index.ts";
-import { notify } from "../shared/notifications.ts";
+import { isKept, notify } from "../shared/notifications.ts";
 import type { NotificationSettings } from "../modules/preferences/notification-settings/settings.ts";
 import type { NotificationStore } from "../modules/notifications/contracts.ts";
 import { type CoreOperations, NOTICES_PER_HOUR } from "../modules/plugins/broker.ts";
@@ -34,8 +34,7 @@ export function pluginNotices({ memberUser, store, limit, wants }: PluginNoticeP
             return;
           }
           // shortcut: without Valkey the inbox's own rows are the count, and a muted notice adds none.
-          // One for an event still goes to the store, which hides it and notes the event as told.
-          if (!wanted && notification.sourceKey === undefined) {
+          if (!isKept(notification, wanted)) {
             outcome = "sent";
             return;
           }
