@@ -171,7 +171,8 @@ async function copyOfApi(approvedPlugins = APPROVED_PLUGINS) {
     publicProfiles: createPublicProfiles({
       fetch: loopbackFetch,
       identity,
-      index: createAppviewIndex(pool), covers: () => true,
+      index: createAppviewIndex(pool),
+      covers: () => true,
       narrowings: createPageNarrowings(pool),
     }),
     identity,

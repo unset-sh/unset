@@ -5,7 +5,16 @@
 import type { ComparisonDue } from "../postgres/comparison-due.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { AT_ONCE, confirmWaiting, DUE, type IndexedRepos, LOOK, type Looks, RUN_MS, serverTurns } from "./index-reads.ts";
+import {
+  AT_ONCE,
+  confirmWaiting,
+  DUE,
+  type IndexedRepos,
+  LOOK,
+  type Looks,
+  RUN_MS,
+  serverTurns,
+} from "./index-reads.ts";
 import type { Jobs } from "../valkey/jobs.ts";
 
 type ConfirmationDeps = {

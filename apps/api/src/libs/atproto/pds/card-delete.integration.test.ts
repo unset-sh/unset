@@ -187,7 +187,13 @@ function member(credentials: Credentials = "gone") {
     const found = await plc(input, init);
     return found.ok ? found : refusal("RecordNotFound", 400)();
   };
-  const profiles = createPublicProfiles({ fetch, identity: identityOver({ fetch }), index: staleIndex, covers: () => true, narrowings });
+  const profiles = createPublicProfiles({
+    fetch,
+    identity: identityOver({ fetch }),
+    index: staleIndex,
+    covers: () => true,
+    narrowings,
+  });
   return {
     pds: theirs,
     /** `recorded` runs once the deletion is recorded, before anything of it is sent. */

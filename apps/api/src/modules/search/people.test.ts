@@ -91,7 +91,12 @@ describe("a search for people", () => {
   test("waits two seconds for a server, then leaves the person out", async () => {
     jest.useFakeTimers();
     try {
-      const search = searching(1, async () => verified("heron.net"), false, () => new Promise<URL>(() => {}));
+      const search = searching(
+        1,
+        async () => verified("heron.net"),
+        false,
+        () => new Promise<URL>(() => {}),
+      );
       const answer = search(null, [], 1, "updated");
       for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
       jest.advanceTimersByTime(2_000);

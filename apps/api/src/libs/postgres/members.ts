@@ -13,10 +13,10 @@ import type { Pool } from "./pool.ts";
 export function createMemberCheck(pool: Pool): MembersPort["has"] {
   const db = createDb(pool);
   return async (did) => {
-  const [row] = await db.execute<{ member: boolean }>(sql`
+    const [row] = await db.execute<{ member: boolean }>(sql`
     SELECT EXISTS (SELECT 1 FROM app.oauth_session WHERE did = ${did})
         OR EXISTS (SELECT 1 FROM app.chat_account WHERE did = ${did}) AS member`);
-  return row?.member === true;
+    return row?.member === true;
   };
 }
 

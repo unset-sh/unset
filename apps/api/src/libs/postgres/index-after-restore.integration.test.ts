@@ -62,7 +62,12 @@ function network(inactive: Did) {
       ? Response.json({ error: "RecordNotFound" }, { status: 400 })
       : Response.json({ uri: `at://${who}/${collection}/self`, value });
   };
-  const profiles = createPublicProfiles({ fetch, identity: identityOver({ fetch }), index: createAppviewIndex(pool), covers: () => true });
+  const profiles = createPublicProfiles({
+    fetch,
+    identity: identityOver({ fetch }),
+    index: createAppviewIndex(pool),
+    covers: () => true,
+  });
   return { asked, profiles };
 }
 

@@ -113,7 +113,8 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
       resolve: (did: string) => Promise.resolve({ did, handle: { status: "unknown" }, pds: gateOf(did) }),
       pdsOf: (did: string) => Promise.resolve(gateOf(did)),
     },
-    index: createAppviewIndex(pool), covers: () => true,
+    index: createAppviewIndex(pool),
+    covers: () => true,
     narrowings: cards.narrowings,
   } as never);
   const app = internalApi(

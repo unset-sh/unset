@@ -218,7 +218,11 @@ beforeEach(async () => {
       privateImages: { read: async () => none },
       privatePages: { read: async () => ({ ok: false, listed: [] }) },
       discoverability: createDiscoverability({
-        store: { get: async () => ({ searchEngines: true, aiSearch: false, title: "", description: "" }), optedIn: async () => [OWNER], save: async () => undefined },
+        store: {
+          get: async () => ({ searchEngines: true, aiSearch: false, title: "", description: "" }),
+          optedIn: async () => [OWNER],
+          save: async () => undefined,
+        },
         pageVisibility: (owner) => publicProfiles.pageVisibility(owner),
         openToVisitors: (owners) => publicPages.openToVisitors(owners),
         handleOf: async () => ({ status: "invalid" }),
@@ -378,20 +382,23 @@ test("where Tap listens to no server, every page is read from its member's own",
   expect(await seen(null)).toEqual({ ...BEFORE, page: "1 cards", picture: 404 });
 });
 
-test.each(VIEWERS)("people search, asked by %s, leaves out a member who moved, at one look-up of each identity", async (_who, viewer) => {
-  expect(await searched(viewer)).toEqual({ names: ["Before"], lookups: 1 });
-  expect(await searched(viewer, "Before")).toEqual({ names: ["Before"], lookups: 0 });
-  move();
-  expect(await searched(viewer)).toEqual({ names: [], lookups: 1 });
-  expect(await searched(viewer, "Before")).toEqual({ names: [], lookups: 0 });
-  // Back on the server Tap listens to, they are found again.
-  home = OURS;
-  now += TTL_MS;
-  expect((await searched(viewer)).names).toEqual(["Before"]);
-  directory = "away";
-  now += TTL_MS;
-  expect((await searched(viewer)).names).toEqual([]);
-});
+test.each(VIEWERS)(
+  "people search, asked by %s, leaves out a member who moved, at one look-up of each identity",
+  async (_who, viewer) => {
+    expect(await searched(viewer)).toEqual({ names: ["Before"], lookups: 1 });
+    expect(await searched(viewer, "Before")).toEqual({ names: ["Before"], lookups: 0 });
+    move();
+    expect(await searched(viewer)).toEqual({ names: [], lookups: 1 });
+    expect(await searched(viewer, "Before")).toEqual({ names: [], lookups: 0 });
+    // Back on the server Tap listens to, they are found again.
+    home = OURS;
+    now += TTL_MS;
+    expect((await searched(viewer)).names).toEqual(["Before"]);
+    directory = "away";
+    now += TTL_MS;
+    expect((await searched(viewer)).names).toEqual([]);
+  },
+);
 
 /** Tap tells of the owner's account at the server it listens to. */
 async function accountHeard(active: boolean): Promise<void> {
@@ -420,15 +427,18 @@ describe("a member who moved away, closed their page there, and came back with i
   };
   const AFTER = { page: "restricted", name: "After", picture: 404, avatar: 404 };
 
-  test.each(VIEWERS)("is shown to %s as they are now, though nobody looked while they were away", async (_who, viewer) => {
-    move();
-    await accountHeard(false);
-    write(closed);
-    comeBack();
-    await hourlyLook();
-    expect(await seen(viewer)).toEqual(AFTER);
-    expect([await listed(), (await searched(viewer)).names]).toEqual([0, []]);
-  });
+  test.each(VIEWERS)(
+    "is shown to %s as they are now, though nobody looked while they were away",
+    async (_who, viewer) => {
+      move();
+      await accountHeard(false);
+      write(closed);
+      comeBack();
+      await hourlyLook();
+      expect(await seen(viewer)).toEqual(AFTER);
+      expect([await listed(), (await searched(viewer)).names]).toEqual([0, []]);
+    },
+  );
 
   test("is shown as they are now also when they were looked at while away", async () => {
     move();

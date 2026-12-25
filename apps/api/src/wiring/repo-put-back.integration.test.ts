@@ -93,7 +93,8 @@ async function member() {
       pdsOf: async () => new URL(pds.url),
       resolve: async () => ({ did, pds: new URL(pds.url), handle: { status: "invalid" } }),
     } as never,
-    index: createAppviewIndex(pool), covers: () => true,
+    index: createAppviewIndex(pool),
+    covers: () => true,
     narrowings: { of: (who) => cards.narrowings.of(who) },
   });
   const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
@@ -230,7 +231,11 @@ async function member() {
       passes: createComparisonPass(indexerPool),
       left: createLeftRepos(indexerPool),
       isOurs: async () => true,
-      publicRepos: { fetch: (input, init) => fetch(input, init), pdsOf: async () => new URL(pds.url), covers: () => true },
+      publicRepos: {
+        fetch: (input, init) => fetch(input, init),
+        pdsOf: async () => new URL(pds.url),
+        covers: () => true,
+      },
       doubt: changes.doubt,
     })(did, new AbortController().signal);
   /** The PDS says, for the index, that the card is there as the index has it. */

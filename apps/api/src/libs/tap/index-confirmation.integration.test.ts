@@ -137,7 +137,10 @@ const startApi = (ownHosts: string[] = [], covers: (pds: URL) => boolean = () =>
     fetch: boundAtprotoFetch(libraryFetch(guard)),
     pdsOf: async (did: string) => new URL(`http://${host(did)}:${pds.port}`),
   };
-  createPublicIndex({ config: { INTERNAL_HOSTS: ownHosts }, log, guard, pool: backend, publicRepos, covers } as never, jobs);
+  createPublicIndex(
+    { config: { INTERNAL_HOSTS: ownHosts }, log, guard, pool: backend, publicRepos, covers } as never,
+    jobs,
+  );
 };
 type Sent = { did?: string; rev?: string; again?: boolean; collection?: string; deleted?: boolean };
 /** Tap sends the card at `rkey`, by default `again`: after something of theirs was deleted that is newer. */
@@ -225,7 +228,9 @@ describe.each([
     startApi([], ({ hostname }) => hostname === "127.0.0.1");
     await until(async () => (await postgres.sql(database, "SELECT max(attempts) FROM appview.comparison_due")) === "1");
     await Bun.sleep(500);
-    expect(await postgres.sql(database, "SELECT count(*) FROM appview.record WHERE unconfirmed")).toBe(`${rkeys.length}`);
+    expect(await postgres.sql(database, "SELECT count(*) FROM appview.record WHERE unconfirmed")).toBe(
+      `${rkeys.length}`,
+    );
   });
 });
 
@@ -285,7 +290,8 @@ const visitorSees = async (narrowings: readonly Narrowing[] = []) => {
       pdsOf: async () => pdsOf(),
       resolve: async (did: string) => ({ did, pds: pdsOf(), handle: { status: "invalid" } }),
     } as never,
-    index: createAppviewIndex(backend), covers: () => true,
+    index: createAppviewIndex(backend),
+    covers: () => true,
     narrowings: { of: async () => narrowings },
   });
   const read = await profiles.read(ADA);

@@ -64,7 +64,10 @@ describe("the AppView index", () => {
       { state: "missing", known: { newest: "3n3pfgfshrz2d", reached: "3n3pfgfshrz2d" } },
       { state: "found", since: null, live: false, cid: "cid-b", rev: "3n3pfgfshrz2d", value: { text: "b" } },
     ]);
-    expect(await index.readAll(DID, profile, ["a", "self"], true)).toMatchObject([{ state: "missing" }, { state: "found" }]);
+    expect(await index.readAll(DID, profile, ["a", "self"], true)).toMatchObject([
+      { state: "missing" },
+      { state: "found" },
+    ]);
     await postgres.sql(
       database,
       `INSERT INTO appview.account (did, active, status) VALUES ('${DID}', false, 'takendown')`,
@@ -122,7 +125,10 @@ describe("the AppView index", () => {
          VALUES ('${DID}', '${page}', 'self', 'bafy', '3n3pfgfshrz2d', '{"visibility":"public"}', true)`,
     );
     // Its PDS answers for it only from the later of its own revision and the last delete on.
-    const since = async () => [await index.read(DID, page, "self", true), (await index.open(DID, "self", [page], true)).records[0]];
+    const since = async () => [
+      await index.read(DID, page, "self", true),
+      (await index.open(DID, "self", [page], true)).records[0],
+    ];
     expect(await since()).toEqual(
       Array.from({ length: 2 }, () => ({
         state: "missing",
@@ -325,12 +331,20 @@ describe("the AppView index", () => {
     async (into) => {
       await indexAda();
       expect(await index.people("ada", 10, [])).toHaveLength(1);
-      expect(await createMembers(await postgres.connectAs(database, "backend", 1), () => Promise.resolve(true)).standing(DID)).toBe("unrecorded");
+      expect(
+        await createMembers(await postgres.connectAs(database, "backend", 1), () => Promise.resolve(true)).standing(
+          DID,
+        ),
+      ).toBe("unrecorded");
       await postgres.sql(database, `INSERT INTO ${into}${into.endsWith("VALUES") ? "(" : ""}'${DID}')`);
       expect(await index.people("ada", 10, [])).toEqual([]);
       expect(await index.standing(DID, true)).toBe("erased");
       expect(await index.read(DID, "sh.unset.actor.profile", "self", true)).toEqual({ state: "hidden" });
-      expect(await createMembers(await postgres.connectAs(database, "backend", 1), () => Promise.resolve(true)).standing(DID)).toBe("unknown");
+      expect(
+        await createMembers(await postgres.connectAs(database, "backend", 1), () => Promise.resolve(true)).standing(
+          DID,
+        ),
+      ).toBe("unknown");
     },
   );
 
