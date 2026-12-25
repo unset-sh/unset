@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
-import { beforeEach, expect, test, vi } from "vitest";
+import { settled } from "svelte";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import Page from "./+page.svelte";
 
 vi.mock("$app/state", () => ({ page: { url: new URL("https://unset.test/settings/account") } }));
@@ -12,6 +13,7 @@ const server = vi.hoisted(() => ({
 }));
 vi.mock("$app/navigation", () => ({ refreshAll: server.refreshAll }));
 vi.mock("$app/forms", () => ({
+  deserialize: JSON.parse,
   enhance: (form: HTMLFormElement, submit: import("$app/forms").SubmitFunction = () => undefined) => {
     const send = async (event: SubmitEvent) => {
       event.preventDefault();
@@ -41,6 +43,7 @@ const data = {
   now: "2026-12-14T23:00:00.000Z",
   exportError: null,
   exportStepUp: false,
+  exportSignInAgain: false,
 };
 
 test("account details that failed to load say so with Try again", () => {
@@ -65,6 +68,84 @@ test("a download that asks for a confirmation says so, and the page leaves the c
   unmount();
   render(Page, { props: { data, form: null } as unknown as Props });
   expect(document.querySelector('form[action^="?/confirmCodeSend"]')).toBeNull();
+});
+
+/** What the page asks of the server by script, and each form it sends by itself or for a click. */
+function watched() {
+  const posted: string[] = [];
+  vi.stubGlobal("fetch", (address: string) => {
+    posted.push(address);
+    return Promise.resolve(new Response('{"type":"success","status":200,"data":{}}'));
+  });
+  const submitted: (string | null)[] = [];
+  const listener = (event: SubmitEvent) => {
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    submitted.push((event.target as HTMLFormElement).getAttribute("action"));
+  };
+  window.addEventListener("submit", listener);
+  onTestFinished(() => {
+    window.removeEventListener("submit", listener);
+    vi.unstubAllGlobals();
+  });
+  return { posted, submitted };
+}
+const EXPORT = "/settings/account/export";
+const showAsked = (methods: object) =>
+  render(Page, {
+    props: {
+      data: { ...askedToConfirm, confirm: methods },
+      form: null,
+    } as unknown as Props,
+  });
+
+test("opened to be confirmed, again and again, the page starts nothing by itself", async () => {
+  const { posted, submitted } = watched();
+  for (const methods of [confirm, { ...confirm, passkeys: 1, email: null }]) {
+    const { unmount } = showAsked(methods);
+    await settled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm it's you" })).toBeEnabled();
+    unmount();
+  }
+  expect([posted, submitted]).toEqual([[], []]);
+});
+
+test("once confirmed, the page says so and waits for the member to press Download", async () => {
+  const { posted, submitted } = watched();
+  showAsked(confirm);
+  await fireEvent.click(screen.getByRole("button", { name: "Confirm it's you" }));
+  const dialog = await screen.findByRole("dialog");
+  await fireEvent.click(within(dialog).getByRole("button", { name: "Email me a code" }));
+  await fireEvent.input(await within(dialog).findByLabelText("Security code"), {
+    target: { value: "123456" },
+  });
+  await fireEvent.click(within(dialog).getByRole("button", { name: "Verify code" }));
+  expect(await screen.findByText(/^Confirmed for the next five minutes\./)).toHaveAttribute("role", "status");
+  expect(screen.queryByText("Confirm it's you, then download your data again.")).not.toBeInTheDocument();
+  expect([posted, submitted]).toEqual([["?/confirmCodeSend", "?/codeCheck"], []]);
+  await fireEvent.click(screen.getByRole("button", { name: /Download your unset data/ }));
+  expect(submitted).toEqual([EXPORT]);
+});
+
+test("closing the question confirms nothing, says so and does not ask again", async () => {
+  const { posted, submitted } = watched();
+  showAsked(confirm);
+  await fireEvent.click(screen.getByRole("button", { name: "Confirm it's you" }));
+  await fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
+  expect(await screen.findByText("Nothing was confirmed. Try again when you're ready.")).toBeInTheDocument();
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.queryByText(/Confirmed for the next five minutes/)).not.toBeInTheDocument();
+  expect([posted, submitted]).toEqual([[], []]);
+});
+
+test("where no question can be shown, the page says why and confirms nothing", async () => {
+  const { posted, submitted } = watched();
+  showAsked({ ...confirm, passkeys: 1, email: null });
+  await fireEvent.click(screen.getByRole("button", { name: "Confirm it's you" }));
+  expect(await screen.findByText(/needs JavaScript and a browser that supports passkeys/)).toBeInTheDocument();
+  expect(screen.queryByText(/Confirmed for the next five minutes/)).not.toBeInTheDocument();
+  expect([posted, submitted]).toEqual([[], []]);
 });
 
 test("the download's confirmation is not asked again once the page is told it was checked", () => {

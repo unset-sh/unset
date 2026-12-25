@@ -15,6 +15,7 @@ import type { Logger } from "../../shared/log/index.ts";
 import type { StartResult } from "../atproto/oauth/grant.ts";
 import type { CompleteResult } from "./atproto-plugin.ts";
 import { asCaller, type Auth, lookAtSession, readSession, signInUnfinished } from "./better-auth.ts";
+import { ADDRESS_KEPT_DAYS } from "./session-sweep.ts";
 
 export { createAuth, TELEMETRY_VARIABLES, telemetryVariablesSet } from "./better-auth.ts";
 export { createAuthDatabase } from "./database.ts";
@@ -267,6 +268,8 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
       if (me === null) return { ok: false, reason: "no_session" };
       try {
         const rows = await asCaller(auth, headers, () => auth.api.listSessions({ headers }));
+        // An older sign-in's address is not told, also while the sweep that clears it is late.
+        const addressesFrom = Date.now() - ADDRESS_KEPT_DAYS * 86_400_000;
         const sessions = rows
           .map((row): SessionSummary => ({
             id: row.id,
@@ -274,8 +277,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
             label: storedDevice(row.userAgent),
             createdAt: new Date(row.createdAt),
             lastActiveAt: new Date(row.updatedAt),
-            address:
-              row.ipAddress === null || row.ipAddress === undefined || row.ipAddress === "" ? null : row.ipAddress,
+            address: (new Date(row.createdAt).getTime() > addressesFrom && row.ipAddress) || null,
           }))
           .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
         return { ok: true, sessions };

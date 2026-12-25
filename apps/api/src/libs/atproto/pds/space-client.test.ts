@@ -256,15 +256,22 @@ describe("a member's first write to a space", () => {
   });
 });
 
-describe("the space an export reads", () => {
-  test("is the one of its type, or none", async () => {
-    expect(await pds([spaceAt(PRIVATE, "self")]).find(DID, PRIVATE)).toBe(spaceAt(PRIVATE, "self"));
-    expect(await pds([]).find(DID, PRIVATE)).toBeUndefined();
+describe("the spaces an export reads", () => {
+  const two = [spaceAt(PRIVATE, "3n3nuu23k2l2d"), spaceAt(PRIVATE, "self")];
+
+  test("are all of a type, whoever made them, and none where there is none", async () => {
+    expect(await pds([...two, spaceAt(FRIENDS, "self")]).find(DID, PRIVATE)).toEqual({ spaces: two, whole: true });
+    expect(await pds([]).find(DID, PRIVATE)).toEqual({ spaces: [], whole: true });
   });
 
-  test("cannot be told when there are two, so neither is taken for all", async () => {
-    const two = [spaceAt(PRIVATE, "3n3nuu23k2l2d"), spaceAt(PRIVATE, "self")];
-    expect(await pds(two).find(DID, PRIVATE)).toBeNull();
+  test("are those named before the list broke off, which says it is not whole", async () => {
+    const [first, second] = two;
+    const { find } = pds([], (_usual, cursor) => {
+      if (cursor === undefined) return Response.json({ spaces: [{ space: first }], cursor: "2" });
+      if (cursor === "2") return Response.json({ spaces: [{ space: second }], cursor: "3" });
+      return Response.json({ spaces: [{}] });
+    });
+    expect(await find(DID, PRIVATE)).toEqual({ spaces: two, whole: false });
   });
 });
 

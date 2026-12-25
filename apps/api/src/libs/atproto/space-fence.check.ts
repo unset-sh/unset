@@ -516,7 +516,10 @@ rounds(
   async () => {
     const m = await member("private");
     const exported = await spacesOf(
-      async (_did, type) => (type === "sh.unset.space.private" ? m.space() : undefined),
+      async (_did, type) => ({
+        spaces: type === "sh.unset.space.private" ? [(await m.space()) ?? ""] : [],
+        whole: true,
+      }),
       async (_viewer, _space, _repo, collection) => {
         const listed = await m.stores.private.listRecords(m.did, collection);
         return listed.ok ? { ok: true, records: listed.records } : { ok: false, reason: "unavailable" };

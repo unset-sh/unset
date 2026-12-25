@@ -32,7 +32,7 @@ type DeletionRequestCodes = CodesOf<
   | Api["me"]["account"]["deletion-request"]["post"]
   | Api["me"]["account"]["deletion-request"]["delete"]
 >;
-type ExportCodes = CodesOf<Api["me"]["export"]["get"]>;
+type ExportCodes = CodesOf<Api["me"]["export"]["post"]>;
 
 const PASSKEY = {
   no_session: "login.session_ended",
@@ -113,6 +113,7 @@ const EXPORT = {
   sign_in_again: "export.sign_in_again",
   passkey_required: "export.passkey_required",
   authorization_unavailable: "export.unavailable",
+  busy: "export.unavailable",
   invalid_request: "export.unavailable",
   failed: "export.unavailable",
 } as const satisfies Record<ExportCodes, ErrorCode>;
@@ -144,11 +145,12 @@ export function createSecurity(client: BackendClient) {
 
     /**
      * Everything unset.sh keeps about the member, as one JSON object to download as it is. Refused with
-     * `export.sign_in_again` when the sign-in is more than a day old.
+     * `export.sign_in_again` when the sign-in is more than a day old. Any other try uses up the confirmation, unless the
+     * API gathers as many exports as it can.
      */
     exportData: (token: string, deadline: AbortSignal) =>
       answer(
-        () => api.me.export.get(as(token, deadline)),
+        () => api.me.export.post(undefined, as(token, deadline)),
         EXPORT,
         (data) => ({ data }),
       ),

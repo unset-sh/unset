@@ -2,7 +2,7 @@
 // the readers are the real ones over a fake network.
 import { spaceAnswer } from "./test-space-rules.ts";
 import { describe, expect, test } from "bun:test";
-import { spacesOf } from "../../modules/account/export.ts";
+import { SPACE_COLLECTIONS, spacesOf } from "../../modules/account/export.ts";
 import { endedInMemory } from "../../modules/graph/test-world.ts";
 import { createGraph, type GraphPorts } from "../../modules/graph/graph.ts";
 import type { Did } from "../../shared/identity/index.ts";
@@ -35,16 +35,21 @@ const silent: Logger = { info() {}, warn() {}, error() {}, logError() {} };
 type Pages = (query: URLSearchParams) => Response | Promise<Response>;
 const LISTINGS = ["repo.listRecords", "space.listRecords", "memberspace.listMembers"];
 
-/** The member's own PDS, whose listings `pages` answers, and how many pages were asked for. */
-function memberPds(pages: Pages, { callTimeoutMs, most = 300 }: { callTimeoutMs?: number; most?: number } = {}) {
+/** One space of the type asked for, as an ordinary PDS lists it. */
+const oneSpace: Pages = (query) =>
+  Response.json({ spaces: [{ space: `at:space/${ME}/${query.get("spaceType")}/self` }] });
+
+/** The member's own PDS, whose listings `pages` answers and whose spaces `spaces`, and how many pages were asked for. */
+function memberPds(
+  pages: Pages,
+  { callTimeoutMs, most = 300, spaces = oneSpace }: { callTimeoutMs?: number; most?: number; spaces?: Pages } = {},
+) {
   const asked = { pages: 0 };
   let tokens = 0;
   const answer = async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const method = url.pathname.slice("/xrpc/com.atproto.".length);
-    if (method === "space.listSpaces") {
-      return Response.json({ spaces: [{ space: `at:space/${ME}/${url.searchParams.get("spaceType")}/self` }] });
-    }
+    if (method === "space.listSpaces") return spaces(url.searchParams);
     if (method === "space.getSpace") return spaceAnswer(url.searchParams.get("space"));
     if (method === "space.getDelegationToken") return Response.json({ token: `delegation-${(tokens += 1)}` });
     if (LISTINGS.includes(method)) {
@@ -342,7 +347,7 @@ describe("records others wrote in a space", () => {
     expect(await reader.writers(ME, space, 100)).toEqual({ ok: true, repos: [odd as Did, FRIEND] });
   });
 
-  test("that cannot be listed whole leave their space out of an export, which says so", async () => {
+  test("that cannot be listed whole are missing from an export, which says so beside the rest of their space", async () => {
     const { pdsCall } = memberPds(full(0));
     const { reader } = await network(
       pdsCall,
@@ -350,7 +355,7 @@ describe("records others wrote in a space", () => {
         (query.get("collection") === "community.lexicon.bookmarks.bookmark" ? large(TOO_LARGE) : large(10))(query),
     );
     const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME);
-    expect(held.map((each) => each.available)).toEqual([false, true, true, true]);
+    expect(held.map((each) => each.available)).toEqual([true, false, true, true, true]);
   });
 
   test("cost a member's inbox one page of a stranger who left too much, and nothing of anyone else", async () => {
@@ -405,6 +410,87 @@ describe("records others wrote in a space", () => {
     expect(await reader.writers(ME, space, 1, "full")).toEqual({ ok: false, reason: "unavailable" });
     expect(await reader.writers(ME, space, 1, "long")).toEqual({ ok: false, reason: "unavailable" });
   });
+
+  /** What a list that never says it ended answers with after `first`, its first page. */
+  const unclear: [string, (first: object, second: object, empty: object) => readonly object[], number][] = [
+    ["ends in an empty cursor", (first, second) => [first, { ...second, cursor: "" }], 2],
+    ["repeats its cursor on an empty page", (first, _second, empty) => [first, { ...empty, cursor: "1" }], 1],
+    ["repeats its page and cursor", (first) => [first, first], 1],
+  ];
+
+  test.each(unclear)(
+    "whose list %s are in an export once each, which says some may be missing",
+    async (_how, answers, count) => {
+      const { pdsCall } = memberPds(full(0));
+      const page = (rkey: string) => ({ records: [entry(rkey)], cursor: "1" });
+      const { reader } = await network(pdsCall, () => (query) => {
+        if (query.get("collection") !== "sh.unset.card")
+          return full(query.get("collection") === "sh.unset.fence" ? 1 : 0)(query);
+        const [first, second] = answers(page("a"), page("b"), { records: [] });
+        return Response.json(query.has("cursor") ? second : first);
+      });
+      const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME);
+      // The collections after it are read too: the last one holds the record "0".
+      const keys = [...["a", "b"].slice(0, count), "0"];
+      expect(held.map((each) => (each.available ? each.records.map(({ rkey }) => rkey) : each.space))).toEqual(
+        Object.keys(SPACE_COLLECTIONS).flatMap((type) => [keys, `${type}/self`]),
+      );
+    },
+  );
+
+  test.each(unclear)(
+    "in spaces whose own list %s are in an export, which says some spaces may be missing",
+    async (_how, answers, count) => {
+      const spaces: Pages = (query) => {
+        const page = (key: string) => ({
+          spaces: [{ space: `at:space/${ME}/${query.get("spaceType")}/${key}` }],
+          cursor: "1",
+        });
+        const [first, second] = answers(page("a"), page("b"), { spaces: [] });
+        return Response.json(query.has("cursor") ? second : first);
+      };
+      const { pdsCall } = memberPds(full(0), { spaces });
+      const { reader } = await network(pdsCall, () => full(1));
+      const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME);
+      expect(held.map(({ space, available }) => [space, available])).toEqual(
+        Object.keys(SPACE_COLLECTIONS).flatMap((type) => [
+          ...["a", "b"].slice(0, count).map((key) => [`${type}/${key}`, true]),
+          [type, false],
+        ]),
+      );
+    },
+  );
+
+  test("whose list ends in an empty cursor are whole to a reader who does not ask for a clear end", async () => {
+    const { reader } = await network(
+      memberPds(full(0)).pdsCall,
+      () => () => Response.json({ records: [entry("a")], cursor: "" }),
+    );
+    expect(await reader.list(ME, space, FRIEND, "sh.unset.card")).toMatchObject({ ok: true, records: [{ rkey: "a" }] });
+  });
+
+  test.each([
+    ["the time an export gives them is over", undefined, 200],
+    ["the member has left", 200, 60_000],
+  ])(
+    "are asked for until %s: those read by then are in it, and it says that some are missing",
+    async (_when, leaves, ms) => {
+      const { pdsCall } = memberPds(full(0));
+      const { asked, reader } = await network(pdsCall, () => async (query) => {
+        if (query.get("collection") === "sh.unset.actor.page") return full(1)(query);
+        await Bun.sleep(10);
+        return Response.json({ records: [entry(`k${next(query)}`)], cursor: String(next(query)) });
+      });
+      const stop = leaves === undefined ? undefined : AbortSignal.timeout(leaves);
+      const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME, stop, ms);
+      const pages = asked.length;
+      expect(held.map((each) => (each.available ? each.records.map(({ collection }) => collection) : null))).toEqual(
+        Object.keys(SPACE_COLLECTIONS).flatMap(() => [["sh.unset.actor.page"], null]),
+      );
+      await Bun.sleep(100);
+      expect(asked.length).toBe(pages);
+    },
+  );
 
   test("take from one bound for a whole export", async () => {
     const { pdsCall } = memberPds(full(0));

@@ -3,9 +3,11 @@
 // keys, the chat key copy), and so do sealed picture-safety evidence, the public records in the member's own repo, which
 // its own copy holds, and the encrypted chat messages, which are listed as held. Their own records in their spaces are
 // read from their PDS with their own grant; a space that can't be read is marked unavailable.
+import type { NotificationViewer } from "../notifications/contracts.ts";
 import type { HeldPlugin } from "../plugins/contracts.ts";
+import { untilStopped } from "../../shared/change-time.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import { HELD } from "./held.ts";
+import { HELD, MISSING, OUTSIDE } from "./held.ts";
 
 export type ExportedSignIn = {
   readonly browser: string;
@@ -69,12 +71,15 @@ export type AppHeld = {
     readonly historyDeletedAt: Date | null;
     readonly keyResetAt: Date | null;
   } | null;
-  readonly communities: readonly { readonly group: Did; readonly since: Date }[];
+  readonly communities: readonly { readonly group: Did; readonly updatedAt: Date }[];
   /** People the member removed or blocked whose removal their data server has not taken yet (modules/graph/ended.ts). */
   readonly removals: readonly { readonly ended: string; readonly with: Did; readonly askedAt: Date }[];
 };
 
-/** The member's own records in one of their spaces, or `available: false` when the space could not be read. */
+/**
+ * The member's own records in one of their spaces, named by its type and key, or `available: false` when some of it could
+ * not be read. The type alone names its spaces together: there are none, or not all of them could be found.
+ */
 export type HeldSpace =
   | {
       readonly space: string;
@@ -98,6 +103,16 @@ export type MemberExport = {
   readonly spaces: readonly HeldSpace[];
   /** Null without a chat account; `available: false` when the chat server could not be asked. */
   readonly chatServer: ({ readonly available: true } & ChatServerHeld) | { readonly available: false } | null;
+  /** What the file leaves out: the parts it should hold that could not be read whole now, and what is never in it. */
+  readonly coverage: {
+    /** `space` as `spaces` names it; null for a part that is no space. An empty part that was read is not named. */
+    readonly incomplete: readonly {
+      readonly section: "spaces" | "chatServer";
+      readonly space: string | null;
+      readonly missing: string;
+    }[];
+    readonly outside: readonly string[];
+  };
   readonly sections: typeof HELD;
 } & AppHeld;
 
@@ -130,39 +145,74 @@ export type SpaceList = (
   collection: string,
   /** What the listing may still take, in memory and in records. */
   left: { memory: number; records: number },
+  /** A list that does not say that it ended is not `whole`. */
+  clearEnd: true,
 ) => Promise<
-  | { readonly ok: true; readonly records: readonly { readonly rkey: string; readonly value: unknown }[] }
+  | {
+      readonly ok: true;
+      readonly records: readonly { readonly rkey: string; readonly value: unknown }[];
+      readonly whole?: false;
+    }
   | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
 >;
 
-/**
- * The member's space of a type as their PDS names it (the private one has a key the PDS assigned), undefined when there
- * is none, or null when the PDS cannot answer.
- */
-export type SpaceFind = (did: Did, type: keyof typeof SPACE_COLLECTIONS) => Promise<string | undefined | null>;
+/** The addresses of the member's own spaces of a type, as their PDS names them; not `whole` when it did not name them all. */
+export type SpaceFind = (
+  did: Did,
+  type: keyof typeof SPACE_COLLECTIONS,
+) => Promise<{ readonly spaces: readonly string[]; readonly whole: boolean }>;
 
 /** What every listing of one export may take together: a member with full pages in each space stays below a third. */
 const exportAllowance = () => ({ memory: 48 * 1024 * 1024, records: 30_000 });
 
-/** Every collection of every space, read as the member; a space they never made, or a collection with no records, is empty. */
-export async function spacesOf(find: SpaceFind, list: SpaceList, did: Did): Promise<HeldSpace[]> {
+/**
+ * How long the member's own spaces are read for one export. What plugins stored is read at the same time and may take as
+ * long, so this adds nothing to the whole. The rest of web's 55 seconds is for what comes before and after.
+ */
+const SPACES_MS = 29_000;
+
+/**
+ * Every collection of each of the member's own spaces, two of one type included, read as the member; a space they never made, or a collection with no records, is
+ * empty. Every call ends once `stop` aborts or `ms` have passed. A space not read whole by then, or that failed on the
+ * way, has what was read of it and beside that an entry that says some is missing.
+ */
+export async function spacesOf(
+  find: SpaceFind,
+  list: SpaceList,
+  did: Did,
+  stop: AbortSignal = new AbortController().signal,
+  ms = SPACES_MS,
+): Promise<HeldSpace[]> {
   const left = exportAllowance();
-  return Promise.all(
-    (Object.keys(SPACE_COLLECTIONS) as (keyof typeof SPACE_COLLECTIONS)[]).map(async (type): Promise<HeldSpace> => {
-      const space = await find(did, type).catch(() => null);
-      if (space === null) return { space: type, available: false };
-      const records: { collection: string; rkey: string; value: unknown }[] = [];
-      if (space === undefined) return { space: type, available: true, records };
-      for (const collection of SPACE_COLLECTIONS[type] as readonly string[]) {
-        const listed = await list(did, space, did, collection, left).catch(
-          () => ({ ok: false, reason: "unavailable" }) as const,
-        );
-        if (!listed.ok && listed.reason !== "not_found") return { space: type, available: false };
-        if (listed.ok) records.push(...listed.records.map((record) => ({ collection, ...record })));
+  const types = Object.keys(SPACE_COLLECTIONS) as (keyof typeof SPACE_COLLECTIONS)[];
+  const read = async (type: keyof typeof SPACE_COLLECTIONS, address: string): Promise<HeldSpace[]> => {
+    const space = address.slice(`at:space/${did}/`.length);
+    const records: { collection: string; rkey: string; value: unknown }[] = [];
+    let whole = true;
+    for (const collection of SPACE_COLLECTIONS[type] as readonly string[]) {
+      const listed = await list(did, address, did, collection, left, true).catch(
+        () => ({ ok: false, reason: "unavailable" }) as const,
+      );
+      if (listed.ok) {
+        records.push(...listed.records.map((record) => ({ collection, ...record })));
+        whole &&= listed.whole !== false;
+      } else if (listed.reason !== "not_found") {
+        whole = false;
+        break;
       }
-      return { space: type, available: true, records };
-    }),
-  );
+    }
+    const held = { space, available: true, records } as const;
+    if (whole) return [held];
+    return [...(records.length === 0 ? [] : [held]), { space, available: false }];
+  };
+  const readAll = async (type: keyof typeof SPACE_COLLECTIONS): Promise<HeldSpace[]> => {
+    const { spaces, whole } = await find(did, type).catch(() => ({ spaces: [], whole: false }));
+    if (whole && spaces.length === 0) return [{ space: type, available: true, records: [] }];
+    const held: HeldSpace[] = [];
+    for (const address of spaces) held.push(...(await read(type, address)));
+    return whole ? held : [...held, { space: type, available: false }];
+  };
+  return (await untilStopped(stop, ms, () => Promise.all(types.map(readAll)))).flat();
 }
 
 /** What plugins stored in the member's data server, a space for each; one entry that says so when not all can be read. */
@@ -188,6 +238,7 @@ export async function pluginSpacesOf(
 
 /** A signed-in browser as the sessions list gives it (modules/session SessionSummary). */
 type ListedSession = {
+  readonly id: string;
   readonly label: string;
   readonly current: boolean;
   readonly createdAt: Date;
@@ -204,26 +255,30 @@ export type ExportPorts = {
   >;
   readonly userOf: (did: Did) => Promise<string | null>;
   readonly auth: (userId: string) => Promise<AuthHeld | null>;
-  readonly app: (userId: string, did: Did) => Promise<AppHeld>;
+  /** `viewer`: the browser that asks, which is told no more notifications than its inbox tells it. */
+  readonly app: (viewer: NotificationViewer, did: Did) => Promise<AppHeld>;
   readonly plugins: (did: Did) => Promise<readonly HeldPlugin[]>;
   readonly spaces: (did: Did) => Promise<readonly HeldSpace[]>;
   /** Null without a chat account, or chat not configured; undefined when the chat server did not answer. */
   readonly chatServer: (did: Did) => Promise<ChatServerHeld | null | undefined>;
 };
 
-/** The member's export, or why there is none. Throws when a store cannot answer, so no partial copy is handed out. */
+/**
+ * The member's export, or why there is none. Throws when one of our own stores cannot answer. The member's data server and
+ * the chat server may fail it: `coverage` names what is missing then.
+ */
 export async function exportMember(
   ports: ExportPorts,
   did: Did,
   headers: Headers,
+  signedIn: readonly ListedSession[],
 ): Promise<MemberExport | "no_session" | "sign_in_again"> {
-  const listed = await ports.sessions(headers);
-  if (!listed.ok) return listed.reason;
   const userId = await ports.userOf(did);
-  if (userId === null) return "no_session";
+  const browser = signedIn.find(({ current }) => current);
+  if (userId === null || browser === undefined) return "no_session";
   const [auth, app, plugins, spaces, chatServer] = await Promise.all([
     ports.auth(userId),
-    ports.app(userId, did),
+    ports.app({ userId, sessionId: browser.id, sessionCreatedAt: browser.createdAt }, did),
     ports.plugins(did),
     ports.spaces(did),
     // An export without the chat server's part still goes out; wiring/auth.ts logs the failure.
@@ -237,9 +292,16 @@ export async function exportMember(
   const still = await ports.sessions(headers);
   if (!still.ok) return still.reason;
   const { passkeys, agentConsents, ...account } = auth;
+  const unread = spaces.flatMap(({ space, available }) =>
+    // A type without a key: its spaces could not all be found.
+    available
+      ? []
+      : [{ section: "spaces" as const, space, missing: MISSING[space.includes("/") ? "records" : "spaces"] }],
+  );
+  const chatUnread = { section: "chatServer", space: null, missing: MISSING.chatServer } as const;
   return {
     account: { did, ...account },
-    signIns: listed.sessions.map((s) => ({
+    signIns: signedIn.map((s) => ({
       browser: s.label,
       thisBrowser: s.current,
       signedInAt: s.createdAt,
@@ -252,6 +314,7 @@ export async function exportMember(
     spaces,
     chatServer:
       chatServer === null ? null : chatServer === undefined ? { available: false } : { available: true, ...chatServer },
+    coverage: { incomplete: chatServer === undefined ? [...unread, chatUnread] : unread, outside: OUTSIDE },
     sections: HELD,
     ...app,
   };

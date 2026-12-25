@@ -60,6 +60,13 @@ beforeEach(async () => {
   servers = startServers();
 });
 
+/** A browser of a member with no notifications. */
+const someBrowser = () => ({
+  userId: crypto.randomUUID(),
+  sessionId: crypto.randomUUID(),
+  sessionCreatedAt: new Date(),
+});
+
 /** What the owner's space for `audience` holds: one card, which shows a picture. */
 function shared(audience: Audience, path: string): PublicRecordRead {
   if (path === `${PAGE_COLLECTION}/${MAIN_PAGE}`) {
@@ -456,10 +463,10 @@ describe("the people chosen", () => {
     servers.away.add(OWNER);
     await copy().send(OWNER, "DELETE", `/me/chosen/${READER}`);
     const held = createMemberExport(pool);
-    expect((await held(crypto.randomUUID(), OWNER)).removals.map(({ ended, with: who }) => [ended, who])).toEqual([
+    expect((await held(someBrowser(), OWNER)).removals.map(({ ended, with: who }) => [ended, who])).toEqual([
       ["remove_chosen", READER],
     ]);
-    expect((await held(crypto.randomUUID(), READER)).removals).toEqual([]);
+    expect((await held(someBrowser(), READER)).removals).toEqual([]);
   });
 });
 
@@ -724,7 +731,7 @@ describe("blocks", () => {
     const { body } = await api.send(OWNER, "GET", "/me/hidden");
     expect((body.blocked as { did: string }[]).map(({ did }) => did)).toEqual([READER]);
     const held = createMemberExport(pool);
-    const ended = async (did: Did) => (await held(crypto.randomUUID(), did)).removals.map((each) => each.ended).sort();
+    const ended = async (did: Did) => (await held(someBrowser(), did)).removals.map((each) => each.ended).sort();
     expect([await ended(OWNER), await ended(READER)]).toEqual([["block", "end_friendship", "unfollow"], []]);
   });
 });
@@ -1068,7 +1075,7 @@ describe("someone let in by a process that stopped before it checked", () => {
   test("the owner's own data and hidden people say nothing of it", async () => {
     await dieAfterAdding(follow);
     const held = createMemberExport(pool);
-    for (const did of [OWNER, READER]) expect((await held(crypto.randomUUID(), did)).removals).toEqual([]);
+    for (const did of [OWNER, READER]) expect((await held(someBrowser(), did)).removals).toEqual([]);
   });
 });
 

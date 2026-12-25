@@ -109,7 +109,7 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "GET /me/account/deletion-request",
     "POST /me/account/deletion-request",
   ],
-  "account export": ["GET /me/export"],
+  "account export": ["POST /me/export"],
   caller: [
     "DELETE /me/chat/history",
     "DELETE /me/chat/passkeys/:id",

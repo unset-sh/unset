@@ -646,16 +646,15 @@ export function createPublicRecords(pdsCall: PdsCall) {
   };
 }
 
-/**
- * The member's one space of `type` as their PDS names it, undefined when they have none, or null when that cannot be
- * told: the PDS gives no answer, or names several, of which one would be taken for all they keep.
- */
+/** The member's own spaces of `type` as their PDS names them; not `whole` when it did not name them all. */
 export function createSpaceFinder(pdsCall: PdsCall) {
-  return async (did: Did, type: SpaceType): Promise<string | undefined | null> => {
-    const result = await pdsCall(context(), did, (_agent, client) => allSpaces(client, did, type), {
+  return async (did: Did, type: SpaceType) => {
+    const found: string[] = [];
+    const result = await pdsCall(context(), did, (_agent, client) => allSpaces(client, did, type, found), {
       idempotent: true,
     });
-    return result.kind === "ok" && result.value.length < 2 ? result.value[0] : null;
+    // A call tried again names the first ones again.
+    return { spaces: [...new Set(found)], whole: result.kind === "ok" };
   };
 }
 

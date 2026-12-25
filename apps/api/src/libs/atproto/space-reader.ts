@@ -25,7 +25,7 @@ import type { Fetch } from "../egress/library-fetch.ts";
 import { asSent, type Json, LISTED } from "./as-sent.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import type { Identity } from "./identity.ts";
-import { type Allowance, charge, cursorOf, isTooLarge, listingAllowance, pagesOf } from "./listing.ts";
+import { type Allowance, charge, cursorOf, isTooLarge, listingAllowance, pagesOf, UnclearEndError } from "./listing.ts";
 import { isRefusal } from "./pds/pds-errors.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
@@ -302,7 +302,8 @@ export function createSpaceReader(options: SpaceReaderOptions) {
 
     /**
      * Records of `collection` that `repo` wrote in `space`; `unavailable` when they do not fit in `left`, never a part of
-     * them. The protocol gives a listing no MAC, so what it says rests on the writer's host alone.
+     * them. With `clearEnd`, a list that does not say that it ended (listing.ts `pagesOf`) is not `whole`, and has each
+     * record it named once. The protocol gives a listing no MAC, so what it says rests on the writer's host alone.
      */
     list: async (
       viewer: Did,
@@ -310,8 +311,13 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       repo: Did,
       collection: string,
       left: Allowance = listingAllowance(),
+      clearEnd = false,
     ): Promise<
-      | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown; cid: string }[] }
+      | {
+          readonly ok: true;
+          readonly records: readonly { rkey: string; value: unknown; cid: string }[];
+          readonly whole?: false;
+        }
       | { readonly ok: false; readonly reason: Failure }
     > => {
       const sent = asSent(LISTED);
@@ -329,11 +335,14 @@ export function createSpaceReader(options: SpaceReaderOptions) {
           },
           (entry) => isRecordVersion(collection, entry),
           left,
+          clearEnd,
         );
         for await (const page of pages)
           for (const { rkey, value, cid } of page) found.push({ rkey: rkey as string, value, cid: cid as string });
         return { ok: true, records: found };
       } catch (error) {
+        if (clearEnd && error instanceof UnclearEndError)
+          return { ok: true, records: [...new Map(found.map((each) => [each.rkey, each])).values()], whole: false };
         return failed(error);
       }
     },

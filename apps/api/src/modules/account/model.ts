@@ -71,7 +71,7 @@ export const ExportBody = closed({
   ),
   newMemberLimits: maybe(closed({ state: t.String(), liftsAt: date })),
   chat: maybe(closed({ state: t.String(), setup: t.String(), historyDeletedAt: maybe(date), keyResetAt: maybe(date) })),
-  communities: t.Array(closed({ group: t.String(), since: date })),
+  communities: t.Array(closed({ group: t.String(), updatedAt: date })),
   removals: t.Array(closed({ ended: t.String(), with: t.String(), askedAt: date })),
   plugins: t.Array(
     closed({
@@ -102,6 +102,16 @@ export const ExportBody = closed({
       closed({ available: t.Literal(false) }),
     ]),
   ),
+  coverage: closed({
+    incomplete: t.Array(
+      closed({
+        section: t.Union([t.Literal("spaces"), t.Literal("chatServer")]),
+        space: maybe(t.String()),
+        missing: t.String(),
+      }),
+    ),
+    outside: t.Array(t.String()),
+  }),
   sections: t.Record(
     t.String(),
     closed({
@@ -118,7 +128,7 @@ export const ExportBody = closed({
 export const ExportRefused = {
   401: Problem(401, ["no_session"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required"]),
-  503: Problem(503, ["authorization_unavailable"]),
+  503: Problem(503, ["authorization_unavailable", "busy"]),
 } as const;
 
 const DeletionTimes = {

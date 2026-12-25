@@ -1,5 +1,6 @@
 // Where each section of the data export comes from and how long it is kept: one table, whose unset rows quote the
-// privacy notice's "How long we keep it" (apps/web/src/lib/legal/privacy.md; held.test.ts holds them to it).
+// privacy notice's "How long we keep it" (apps/web/src/lib/legal/privacy.md; held.test.ts holds them to it). And what
+// the file says of what is not in it.
 import type { MemberExport } from "./export.ts";
 
 type HeldSource = "unset" | "your PDS" | "chat server";
@@ -23,4 +24,25 @@ export const HELD = {
   removals: { source: "unset", kept: "Until your sign-in server has them, or you delete your unset.sh account" },
   plugins: { source: "unset", kept: "Until you remove the plugin or delete your unset.sh account" },
   spaces: { source: "your PDS", kept: "On your sign-in server until you delete them there" },
-} as const satisfies Record<Exclude<keyof MemberExport, "sections">, HeldLabel>;
+} as const satisfies Record<Exclude<keyof MemberExport, "sections" | "coverage">, HeldLabel>;
+
+/** What a part that could not be read whole lacks. */
+export const MISSING = {
+  spaces: "Your account provider did not name all of these spaces, so some may be missing.",
+  records: "This space could not be read in full, so some or all of its records are missing.",
+  chatServer: "The chat server did not answer, so your devices and rooms there are missing.",
+} as const;
+
+/** What is never in the file. */
+export const OUTSIDE = [
+  "Your public records. Settings › Account has them as a separate file.",
+  "Pictures and other files. The records in this file only name them.",
+  "Your messages, which are encrypted. You can download them from the chat page.",
+  "What you left in other people's spaces, such as follow and friend requests.",
+  "Records other apps saved in your account where unset keeps nothing of that kind.",
+  "Sign-in tokens, keys, your authenticator secret and backup codes.",
+  "Counts we keep for two days at most, such as how much you uploaded today.",
+  "Notifications and sign-in addresses more than 30 days old, which we delete.",
+  "Security alerts meant for your other browsers.",
+  "Reports, and what other people asked us to do about you.",
+] as const;
