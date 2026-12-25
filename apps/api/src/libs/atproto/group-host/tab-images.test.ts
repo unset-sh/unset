@@ -50,6 +50,8 @@ type Host = {
   unread?: readonly Tab[];
   /** Those who write the tabs as the group. */
   editors?: readonly Did[] | "unavailable";
+  /** What the viewer's server says when asked to sign for a method, else it signs. */
+  unsigned?: (lxm: string) => "scope_missing" | "auth_dead" | "transient" | undefined;
   /** What the host lets an editor write on a tab, else its cards. */
   editorsWrite?: string;
 };
@@ -76,18 +78,22 @@ function images(host: Host = {}, hosted: HostedGroups = async () => ({ ok: true,
   const asked: { lxm: string; tab: Tab; auth: string | null; query: URLSearchParams }[] = [];
   const pdsCall = (async (_ctx, did, op) => {
     expect(did).toBe(ME);
+    let refused: ReturnType<NonNullable<Host["unsigned"]>>;
     const agent = {
       com: {
         atproto: {
           server: {
-            getServiceAuth: async (params: { aud: string; lxm: string }) => ({
-              data: { token: `member-${params.aud}-${params.lxm}` },
-            }),
+            getServiceAuth: async (params: { aud: string; lxm: string }) => {
+              host.before?.(`sign ${params.lxm}`, "members");
+              refused = host.unsigned?.(params.lxm);
+              return { data: { token: `member-${params.aud}-${params.lxm}` } };
+            },
           },
         },
       },
     };
-    return { kind: "ok", value: await op(agent as never, undefined as never) };
+    const value = await op(agent as never, undefined as never);
+    return refused === undefined ? { kind: "ok", value } : { kind: refused };
   }) as PdsCall;
   const identity = {
     signServiceJwt: async ({ aud, lxm }: { aud: string; lxm: string }) => `unset-${aud}-${lxm}`,
@@ -418,6 +424,56 @@ describe("a community picture opened by its address", () => {
     ])("%s: it is not found, whatever the answer", async (_what, change) => {
       expect(await during(change)).toBe(404);
       expect(await during(change, "unavailable")).toBe(404);
+    });
+  });
+
+  describe("for a member whose sign-in lets unset list the tab and not ask for its files", () => {
+    const unsigned: Host["unsigned"] = (lxm) => (lxm === GET_SPACE_BLOB ? "scope_missing" : undefined);
+    const onMembers: Host = {
+      unsigned,
+      records: (tab) => (tab === "members" ? Response.json({ records: [record(tab)] }) : notHere()),
+    };
+    const answer = async (host: Host, viewer?: Did) => {
+      const { read, asked } = images(host);
+      const said = await read(GROUP, RKEY, VERSION, viewer);
+      return { said: said.ok ? "shown" : said.reason, files: asked.filter(({ lxm }) => lxm === GET_SPACE_BLOB).length };
+    };
+
+    test("a picture they are shown says to sign in again, and its file is not asked for as anyone else", async () => {
+      expect(await open(onMembers, ME)).toBe(403);
+      expect(await answer(onMembers, ME)).toEqual({ said: "scope_missing", files: 0 });
+    });
+
+    test("a Public one is drawn: unset reads it as itself", async () => {
+      expect(await answer({ unsigned }, ME)).toEqual({ said: "shown", files: 1 });
+    });
+
+    test.each<[string, Host, Did | undefined]>([
+      ["a visitor", onMembers, undefined],
+      ["someone the host does not let read the tab", { ...onMembers, unadmitted: ["members", "admins"] }, ME],
+      ["a reader of a picture no card shows", { ...onMembers, page: () => ({ cards: [] }) }, ME],
+      ["a reader of a picture that is gone", { ...onMembers, records: notHere }, ME],
+      ["one whose sign-in does not list the tab either", { ...onMembers, unsigned: () => "scope_missing" }, ME],
+    ])("%s is told nothing is there", async (_who, host, viewer) => {
+      expect(await open(host, viewer)).toBe(404);
+    });
+
+    test("someone taken off the community meanwhile is told nothing is there", async () => {
+      const host = { ...onMembers };
+      host.before = (lxm) => {
+        if (lxm === `sign ${GET_SPACE_BLOB}`) host.unadmitted = ["members", "admins"];
+      };
+      expect(await open(host, ME)).toBe(404);
+    });
+
+    test("an ended sign-in, a server that does not answer and a host that is away do not ask for it", async () => {
+      const but = (failure: "auth_dead" | "transient"): Host => ({
+        ...onMembers,
+        unsigned: (lxm) => (lxm === GET_SPACE_BLOB ? failure : undefined),
+      });
+      expect(await open(but("auth_dead"), ME)).toBe(404);
+      expect(await open(but("transient"), ME)).toBe(503);
+      expect(await open({ ...onMembers, unread: ["members"] }, ME)).toBe(503);
     });
   });
 

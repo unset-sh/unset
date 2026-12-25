@@ -69,7 +69,8 @@ export type ReadPicture = (
 /**
  * A picture on a community tab unset's group host keeps (libs/atproto/group-host/tab-images.ts): from the Public
  * tab for anyone, from another tab for a `viewer` the host lets read it. The host is asked whether they may once more
- * after `screen` answered, and until then nothing of its answer is told.
+ * after `screen` answered, and until then nothing of its answer is told. `scope_missing`: they may have the picture, but
+ * their sign-in does not let unset ask for its file.
  */
 export type CommunityImagesPort = (
   group: Did,
@@ -77,7 +78,7 @@ export type CommunityImagesPort = (
   cid: string,
   viewer: Did | undefined,
   screen: ReadPicture,
-) => ReturnType<LibraryImagesPort["read"]>;
+) => Promise<Awaited<ReturnType<LibraryImagesPort["read"]>> | { readonly ok: false; readonly reason: "scope_missing" }>;
 
 /**
  * A picture's file from its own server, as it may be shown: WebP without its metadata, and only once the known-abuse

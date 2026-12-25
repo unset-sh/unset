@@ -133,6 +133,8 @@ export const ERROR_CODES = {
   "community.renew_sign_in": { status: 403, public: true },
   /** The member signed in before unset.sh asked to read a tab's pictures (Members tab or editor `scope_missing`). */
   "community.tab_sign_in_again": { status: 403, public: true },
+  /** The member's sign-in does not let unset.sh ask for a tab's picture they may see (image route `scope_missing`). */
+  "community.pictures_sign_in_again": { status: 403, public: true },
   "community.join_closed": { status: 409, public: true },
   "community.last_admin": { status: 409, public: true },
   "community.members_hidden": { status: 403, public: true },

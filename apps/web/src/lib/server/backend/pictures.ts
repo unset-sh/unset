@@ -18,6 +18,7 @@ type ImageCodes = CodesOf<Api["me"]["images"]["post"]>;
 type ImageAnswer = Api["me"]["images"]["post"]["response"][201];
 
 const LIBRARY_IMAGE = {
+  scope_missing: "community.pictures_sign_in_again",
   not_found: "http.not_found",
   pds_unreachable: "service.unavailable",
   failed: "service.unavailable",
