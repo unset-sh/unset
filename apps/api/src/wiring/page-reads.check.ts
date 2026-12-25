@@ -280,7 +280,7 @@ async function world() {
       pdsOf,
       resolve: async (did: string) => ({ did: did as Did, handle: { status: "unknown" }, pds: await pdsOf(did) }),
     } as never,
-    index: createAppviewIndex(pool),
+    index: createAppviewIndex(pool), covers: () => true,
     narrowings: createPageNarrowings(pool),
   });
   const authorizer = createPostgresAuthorizer({ pool, log });

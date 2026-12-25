@@ -240,7 +240,7 @@ async function world() {
   const recorded = processOf({}).narrowings;
   const publicProfiles = createPublicProfiles({
     ...(reads as object),
-    index: createAppviewIndex(pool),
+    index: createAppviewIndex(pool), covers: () => true,
     narrowings: recorded,
   } as never);
   const api = processOf({ publicProfiles });

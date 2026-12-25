@@ -219,7 +219,7 @@ const visitorSees = async (narrowings: readonly Narrowing[] = []) => {
       pdsOf: async () => pdsOf(),
       resolve: async (did: string) => ({ did, pds: pdsOf(), handle: { status: "invalid" } }),
     } as never,
-    index: createAppviewIndex(backend),
+    index: createAppviewIndex(backend), covers: () => true,
     narrowings: { of: async () => narrowings },
   });
   const read = await profiles.read(ADA);

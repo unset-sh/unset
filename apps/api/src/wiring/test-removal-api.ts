@@ -60,7 +60,7 @@ export function removalApi(options: RemovalApiOptions) {
       publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000) }),
       publicProfiles: createPublicProfiles(
         online({
-          index: createAppviewIndex(pool),
+          index: createAppviewIndex(pool), covers: () => true,
           narrowings: createPageNarrowings(pool),
           fetch: publicServers,
         }),

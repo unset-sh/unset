@@ -6,9 +6,11 @@
 import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import type { MembersPort } from "../../modules/profile/contracts.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Pool } from "./pool.ts";
 
-export function createMembers(pool: Pool): MembersPort {
+/** `covered`: whether Tap listens to the server the account is on now; of an active one elsewhere its host is asked. */
+export function createMembers(pool: Pool, covered: (did: Did) => Promise<boolean> = () => Promise.resolve(true)): MembersPort {
   const db = createDb(pool);
   return {
     async has(did) {
@@ -33,7 +35,7 @@ export function createMembers(pool: Pool): MembersPort {
       if (row === undefined || row.erased) return "unknown";
       if (row.inactive) return "hidden";
       if (!row.known) return "unknown";
-      return row.recorded ? "known" : "unrecorded";
+      return row.recorded && (await covered(did)) ? "known" : "unrecorded";
     },
   };
 }

@@ -856,7 +856,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   let standing: () => Promise<"known" | "hidden"> = async () => "known";
   const profiles: ReturnType<typeof createPublicProfiles> = createPublicProfiles(
     online({
-      index: createAppviewIndex(pool),
+      index: createAppviewIndex(pool), covers: () => true,
       narrowings: stored,
       fetch: async (input) => {
         const url = new URL(input instanceof Request ? input.url : String(input));

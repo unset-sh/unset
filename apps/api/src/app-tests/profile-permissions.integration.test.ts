@@ -350,7 +350,7 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
       publicPages,
       publicProfiles: createPublicProfiles(
         online({
-          index,
+          index, covers: () => true,
           narrowings: createPageNarrowings(pool),
           // The directory knows every DID; the PDS holds only what `served` says.
           fetch: async (input) => {

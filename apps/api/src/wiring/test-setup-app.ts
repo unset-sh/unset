@@ -101,7 +101,7 @@ export async function startSetupApp(
   const index = createAppviewIndex(pool);
   const publicProfiles = createPublicProfiles(
     online({
-      index,
+      index, covers: () => true,
       narrowings,
       fetch: (input, init) => {
         const url = new URL(input instanceof Request ? input.url : input);

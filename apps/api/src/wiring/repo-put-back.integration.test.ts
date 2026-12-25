@@ -93,7 +93,7 @@ async function member() {
       pdsOf: async () => new URL(pds.url),
       resolve: async () => ({ did, pds: new URL(pds.url), handle: { status: "invalid" } }),
     } as never,
-    index: createAppviewIndex(pool),
+    index: createAppviewIndex(pool), covers: () => true,
     narrowings: { of: (who) => cards.narrowings.of(who) },
   });
   const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);

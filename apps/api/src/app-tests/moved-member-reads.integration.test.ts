@@ -1,0 +1,388 @@
+// What others see of a member who moved from the server Tap listens to, over HTTP: the index has their records as they
+// were at the move and hears of nothing since. No job runs in between. Real sessions, index and decisions in Postgres; the network is a
+// PLC directory and two PDSes that answer from memory. Fails, never skips, without Postgres.
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { internalApi } from "../app.ts";
+import { didDocument, identityOver, TEST_PLC } from "../libs/atproto/identity.fake.ts";
+import { createPublicImages } from "../libs/atproto/public-image.ts";
+import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
+import { startTestMembers } from "../libs/auth/test-members.ts";
+import type { Fetch } from "../libs/egress/library-fetch.ts";
+import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
+import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
+import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
+import { createMembers } from "../libs/postgres/members.ts";
+import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
+import type { Pool } from "../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { silent } from "../libs/postgres/test-log.ts";
+import { createDiscoverability } from "../modules/profile/discoverability/discoverability.ts";
+import { createPublicPages } from "../shared/authz/public-page.ts";
+import { WHOLE_PAGE } from "../shared/documents/narrowing.ts";
+import { type Did, parseDid } from "../shared/identity/index.ts";
+import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
+
+const did = (name: string) => parseDid(`did:plc:${name.padEnd(24, "a")}`) as Did;
+const [OWNER, STRANGER, FOLLOWER] = [did("moved"), did("stranger"), did("follower")];
+const [OURS, ELSEWHERE] = ["https://pds.test", "https://owner.test"];
+const [PROFILE, PAGE, STYLE, CARD, IMAGE] = [
+  "sh.unset.actor.profile",
+  "sh.unset.actor.page",
+  "sh.unset.actor.style",
+  "sh.unset.card",
+  "sh.unset.embed.image",
+];
+const [WORDS, PICTURE, PIC] = ["3jzfcijpj2z2a", "3jzfcijpj2z2b", "3jzfcijpj2z2i"];
+const createdAt = "2026-12-01T12:00:00.000Z";
+const CID = "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm";
+const LATER_CID = "bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy";
+const [REV, LATER_REV] = ["3n3nteahpxc2d", "3n3pfgfshrz2d"];
+// A WebP, and the raw sha256 CID of it.
+const WEBP = new TextEncoder().encode(
+  "RIFF8\x00\x00\x00WEBPVP8X\n\x00\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00VP8L\x06\x00\x00\x00pixelsXMP \x0b\x00\x00\x00<x>Jane</x>\x00",
+);
+const FILE = "bafkreih4j5i765zcp45qgcgt4eprrhjytufkk6xtshmulofcf7tju7dlum";
+const blob = { $type: "blob", ref: { $link: FILE }, mimeType: "image/webp", size: WEBP.length };
+
+type Records = Map<string, { readonly cid: string; readonly value: { readonly $type: string } }>;
+type Server = { records: Records; rev: string; status: "active" | "deactivated" | "away" };
+const pageOf = (cards: readonly string[], visibility = "public") => ({
+  $type: PAGE,
+  createdAt,
+  visibility,
+  cards: cards.map((card) => ({ uri: `at://${OWNER}/${CARD}/${card}`, visibility: "public" })),
+});
+const profileOf = (displayName: string, more: object = {}) => ({ $type: PROFILE, displayName, ...more });
+const wordsCard = (text: string) => ({ $type: CARD, content: { $type: "sh.unset.md.defs#document", text } });
+const image = { uri: `at://${OWNER}/${IMAGE}/${PIC}`, cid: CID };
+const atTheMove = (): Server => ({
+  rev: REV,
+  status: "active",
+  records: new Map(
+    Object.entries({
+      [`${PROFILE}/self`]: profileOf("Before", { avatar: blob }),
+      [`${PAGE}/self`]: pageOf([WORDS, PICTURE]),
+      [`${STYLE}/self`]: { $type: STYLE },
+      [`${CARD}/${WORDS}`]: wordsCard("words"),
+      [`${CARD}/${PICTURE}`]: {
+        $type: CARD,
+        content: { $type: "sh.unset.card.pictures", images: [{ image, alt: "" }] },
+      },
+      [`${IMAGE}/${PIC}`]: { $type: IMAGE, image: blob, aspectRatio: { width: 1, height: 1 }, createdAt },
+    }).map(([key, value]) => [key, { cid: CID, value }]),
+  ),
+});
+
+let postgres: TestPostgres;
+let database: string;
+let members: Awaited<ReturnType<typeof startTestMembers>>;
+let pool: Pool;
+let indexer: Pool;
+let api: ReturnType<typeof internalApi>;
+const tokens = new Map<Did, string>();
+/** Where the PLC directory says the owner is, and what each server answers. */
+let home: string;
+let servers: Record<string, Server>;
+/** Each question a PDS was asked, its method alone. */
+let asked: string[];
+let now = 0;
+/** The handle the owner's document names, whose DNS record names them back. */
+let handle: string;
+/** The servers Tap listens to. */
+let listenedTo: readonly string[];
+let directory: "up" | "away";
+/** What identityOver keeps an answer for, as IDENTITY_CACHE_TTL_S does by default. */
+const TTL_MS = 300_000;
+
+const answerOf = (server: Server, url: URL): Response => {
+  const query = url.searchParams;
+  const active = server.status === "active";
+  switch (url.pathname.slice("/xrpc/".length)) {
+    case "com.atproto.sync.getRepoStatus":
+      return Response.json({ did: OWNER, active, ...(active ? { rev: server.rev } : { status: server.status }) });
+    case "com.atproto.sync.getLatestCommit":
+      return Response.json({ cid: CID, rev: server.rev });
+    case "com.atproto.repo.getRecord": {
+      const key = `${query.get("collection")}/${query.get("rkey")}`;
+      const found = server.records.get(key);
+      return found === undefined || (query.has("cid") && query.get("cid") !== found.cid)
+        ? Response.json({ error: "RecordNotFound", message: "none" }, { status: 400 })
+        : Response.json({ uri: `at://${OWNER}/${key}`, ...found });
+    }
+    case "com.atproto.sync.getBlob":
+      return new Response(WEBP, { headers: { "content-type": "image/webp" } });
+    default:
+      return new Response(null, { status: 404 });
+  }
+};
+const fetch: Fetch = async (input) => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  if (url.origin === TEST_PLC.origin)
+    return directory === "away"
+      ? new Response(null, { status: 503 })
+      : Response.json(didDocument(decodeURIComponent(url.pathname.slice(1)), home, [handle]));
+  const server = servers[url.origin];
+  if (server === undefined) return new Response(null, { status: 404 });
+  asked.push(`${url.origin === OURS ? "ours" : "elsewhere"} ${url.pathname.split(".").at(-1)}`);
+  return server.status === "away" ? new Response(null, { status: 503 }) : answerOf(server, url);
+};
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  pool = await postgres.connectAs(database, "backend", 4);
+  indexer = await postgres.connectAs(database, "indexer", 2);
+  members = await startTestMembers(postgres, database, WEB_ORIGIN);
+}, 60_000);
+afterAll(async () => {
+  await members?.close();
+  await postgres?.stop();
+});
+
+beforeEach(async () => {
+  await postgres.empty(database);
+  // A day apart, so that nothing an earlier test looked up is still known.
+  now += 24 * 60 * 60_000;
+  home = OURS;
+  handle = "moved.pds.example.com";
+  directory = "up";
+  listenedTo = [OURS];
+  servers = { [OURS]: atTheMove(), [ELSEWHERE]: atTheMove() };
+  for (const member of [OWNER, STRANGER, FOLLOWER]) tokens.set(member, await members.signIn(member));
+  const { apply } = await createIndexWriter(indexer).takeTurn(async () => true);
+  await apply({ id: 1, type: "identity", did: OWNER, handle: "moved.test", active: true, status: "active" } as never);
+  for (const [key, { cid, value }] of servers[OURS]?.records ?? []) {
+    const [collection, rkey] = key.split("/");
+    const write = { action: "create", cid, value };
+    await apply({ id: 2, type: "record", did: OWNER, collection, rkey, rev: REV, write } as never);
+  }
+  await levelRead("public");
+  const identity = identityOver(
+    { fetch, txt: async (name) => (name === `_atproto.${handle}` ? [`did=${OWNER}`] : null) },
+    { now: () => now, ttlMs: TTL_MS },
+  );
+  const covers = (pds: URL) => listenedTo.includes(pds.origin);
+  const narrowings = createPageNarrowings(pool);
+  const authorizer = createPostgresAuthorizer({ pool, log: silent, timeoutMs: 2_000 });
+  const publicPages = createPublicPages({ authorizer, standings: createStandings(pool, 2_000) });
+  const publicProfiles = createPublicProfiles({
+    fetch,
+    identity,
+    narrowings,
+    index: createAppviewIndex(pool),
+    covers,
+  });
+  const none = { ok: false, reason: "not_found" } as const;
+  api = internalApi(
+    testDeps({
+      sessions: { current: (headers) => members.sessions.current(headers) },
+      authorizer,
+      publicPages,
+      publicProfiles,
+      narrowings,
+      members: createMembers(pool, (owner) => identity.pdsOf(owner).then(covers)),
+      libraryImages: createPublicImages({
+        fetch,
+        fileFetch: fetch,
+        identity,
+        avatar: async (bytes) => ({ ok: true, bytes }),
+      }),
+      privateImages: { read: async () => none },
+      privatePages: { read: async () => ({ ok: false, listed: [] }) },
+      discoverability: createDiscoverability({
+        store: { get: async () => ({ searchEngines: true, aiSearch: false, title: "", description: "" }), optedIn: async () => [OWNER], save: async () => undefined },
+        pageVisibility: (owner) => publicProfiles.pageVisibility(owner),
+        openToVisitors: (owners) => publicPages.openToVisitors(owners),
+        handleOf: async () => ({ status: "invalid" }),
+      }),
+      graph: {
+        ...testDeps().graph,
+        safety: async () => ({ ok: true, value: { blocked: false, muted: false } }),
+        side: async (viewer) => ({ ok: true, value: viewer === FOLLOWER ? "accepted" : "none" }),
+      },
+    }),
+  );
+  asked = [];
+});
+
+/** The level as the page job or a sign-in reads and records it. */
+async function levelRead(level: "public" | "owner-only"): Promise<void> {
+  const levels = createProfileLevels(pool);
+  await levels.record(OWNER, level, await levels.readingNow());
+}
+
+const get = (path: string, viewer: Did | null) => {
+  const token = viewer === null ? undefined : tokens.get(viewer);
+  return api.handle(
+    new Request(`http://backend${path}`, token === undefined ? {} : { headers: { authorization: `Bearer ${token}` } }),
+  );
+};
+/** What `viewer` gets of the owner: the page's cards or why there are none, their name there, and both pictures. */
+async function seen(viewer: Did | null) {
+  const page = await get(`/users/${OWNER}/profile`, viewer);
+  const body = (await page.json()) as { cards?: unknown[]; restricted?: true; displayName?: string };
+  const shown = body.restricted === true ? "restricted" : `${body.cards?.length} cards`;
+  return {
+    page: page.status === 200 ? shown : page.status,
+    name: body.displayName,
+    picture: (await get(`/users/${OWNER}/images/${PIC}/${CID}`, viewer)).status,
+    avatar: (await get(`/users/${OWNER}/avatar`, viewer)).status,
+  };
+}
+const listed = async () => {
+  const response = await get("/discoverable-profiles?for=search-engines", null);
+  return ((await response.json()) as { data: unknown[] }).data.length;
+};
+
+/** The owner's account goes to the other server under the same handle, and what was looked up before is out of date. */
+const move = () => {
+  home = ELSEWHERE;
+  now += TTL_MS;
+};
+const elsewhere = () => servers[ELSEWHERE] as Server;
+/** Another app writes to the server the owner is on now. */
+function write(change: (records: Records) => void): void {
+  change(elsewhere().records);
+  elsewhere().rev = LATER_REV;
+}
+const put = (records: Records, key: string, value: { readonly $type: string }) =>
+  void records.set(key, { cid: LATER_CID, value });
+
+const BEFORE = { page: "2 cards", name: "Before", picture: 200, avatar: 200 };
+const VIEWERS = [
+  ["someone signed out", null],
+  ["a member", STRANGER],
+  ["a follower", FOLLOWER],
+] as const;
+
+describe.each(VIEWERS)("%s", (_who, viewer) => {
+  test("sees a member who moved and changed nothing as before", async () => {
+    move();
+    expect(await seen(viewer)).toEqual(BEFORE);
+  });
+
+  test("no longer sees a page made private in another app", async () => {
+    move();
+    write((records) => put(records, `${PAGE}/self`, pageOf([WORDS, PICTURE], "owner-only")));
+    expect(await seen(viewer)).toEqual({ ...BEFORE, page: "restricted", picture: 404 });
+  });
+
+  test("no longer sees a card taken off a page that stays public, nor its picture, though the file is still there", async () => {
+    move();
+    write((records) => {
+      put(records, `${PAGE}/self`, pageOf([WORDS]));
+      records.delete(`${CARD}/${PICTURE}`);
+    });
+    expect(await seen(viewer)).toEqual({ ...BEFORE, page: "1 cards", picture: 404 });
+  });
+
+  test("sees the name and no avatar the profile has now", async () => {
+    move();
+    write((records) => put(records, `${PROFILE}/self`, profileOf("After")));
+    expect(await seen(viewer)).toEqual({ ...BEFORE, name: "After", avatar: 404 });
+  });
+
+  test("sees nothing of an account its new server does not serve", async () => {
+    move();
+    elsewhere().status = "deactivated";
+    expect(await seen(viewer)).toEqual({ page: 404, name: undefined, picture: 404, avatar: 404 });
+  });
+
+  test("is refused while the new server is away, and never given what the index has", async () => {
+    move();
+    elsewhere().status = "away";
+    expect(await seen(viewer)).toEqual({ page: 503, name: undefined, picture: 503, avatar: 503 });
+  });
+
+  test("is still held to a change to fewer people that is under way", async () => {
+    move();
+    const ask = { level: "owner-only", ownLevel: null, withPage: false, sourceCid: null } as const;
+    await createPageNarrowings(pool).begin(OWNER, { ...ask, card: WHOLE_PAGE });
+    expect((await seen(viewer)).page).toBe("restricted");
+  });
+
+  test("is still not shown a card that is being deleted", async () => {
+    move();
+    const ask = { level: "owner-only", ownLevel: null, withPage: false, sourceCid: CID, deletes: true } as const;
+    await createPageNarrowings(pool).begin(OWNER, { ...ask, card: PICTURE });
+    expect(await seen(viewer)).toEqual({ ...BEFORE, page: "1 cards", picture: 404 });
+  });
+});
+
+test("a member who signs in again after the move has a page that stays as closed as their server says, and no stale card", async () => {
+  move();
+  write((records) => put(records, `${PAGE}/self`, pageOf([WORDS], "owner-only")));
+  await levelRead("owner-only");
+  expect((await seen(null)).page).toBe("restricted");
+  write((records) => put(records, `${PAGE}/self`, pageOf([WORDS])));
+  await levelRead("public");
+  expect(await seen(null)).toEqual({ ...BEFORE, page: "1 cards", picture: 404 });
+});
+
+test("a search engine is not given the page of a member who moved and closed it", async () => {
+  expect(await listed()).toBe(1);
+  move();
+  expect(await listed()).toBe(1);
+  write((records) => put(records, `${PAGE}/self`, pageOf([WORDS], "owner-only")));
+  expect(await listed()).toBe(0);
+  elsewhere().status = "away";
+  expect(await listed()).toBe(0);
+});
+
+test("where Tap listens to no server, every page is read from its member's own", async () => {
+  listenedTo = [];
+  (servers[OURS] as Server).records.delete(`${CARD}/${PICTURE}`);
+  expect(await seen(null)).toEqual({ ...BEFORE, page: "1 cards", picture: 404 });
+});
+
+describe.each([
+  ["our own domain", "moved.pds.example.com"],
+  ["a domain of their own", "jane.example.org"],
+])("a member whose handle is under %s", (_whose, name) => {
+  test("is believed to be where their account is, whatever the handle, before a move and after it", async () => {
+    handle = name;
+    (servers[OURS] as Server).records.delete(`${CARD}/${PICTURE}`);
+    write((records) => put(records, `${PAGE}/self`, pageOf([WORDS])));
+    const shown = async () => {
+      const body = (await (await get(`/users/${OWNER}/profile`, null)).json()) as { handle: string; cards: unknown[] };
+      return [body.handle, body.cards.length];
+    };
+    expect(await shown()).toEqual([name, 2]);
+    expect(asked).toEqual([]);
+    move();
+    expect(await shown()).toEqual([name, 1]);
+    expect(asked.some((each) => each.startsWith("ours"))).toBe(false);
+  });
+});
+
+test("a move is noticed once what was looked up of the identity is out of date, and not a moment later", async () => {
+  expect((await seen(null)).page).toBe("2 cards");
+  home = ELSEWHERE;
+  write((records) => put(records, `${PAGE}/self`, pageOf([WORDS], "owner-only")));
+  now += TTL_MS - 1;
+  expect((await seen(null)).page).toBe("2 cards");
+  now += 1;
+  expect((await seen(null)).page).toBe("restricted");
+});
+
+test("once nobody can tell where a member's account is, nothing the index has of them is shown", async () => {
+  expect([await seen(null), await listed()]).toEqual([BEFORE, 1]);
+  directory = "away";
+  now += TTL_MS - 1;
+  expect([await seen(null), await listed()]).toEqual([BEFORE, 1]);
+  now += 1;
+  expect(await seen(null)).toEqual({ page: 503, name: undefined, picture: 503, avatar: 503 });
+  expect(await listed()).toBe(0);
+});
+
+test("a member's page on the server Tap listens to is read from the index, and no server is asked for it", async () => {
+  // The index is the older one here: it is believed, as Tap will tell of the change.
+  (servers[OURS] as Server).records.delete(`${CARD}/${PICTURE}`);
+  const page = await get(`/users/${OWNER}/profile`, null);
+  expect(((await page.json()) as { cards: unknown[] }).cards).toHaveLength(2);
+  expect(await listed()).toBe(1);
+  expect(asked).toEqual([]);
+  await get(`/users/${OWNER}/images/${PIC}/${CID}`, null);
+  await get(`/users/${OWNER}/avatar`, null);
+  expect(asked).toEqual(["ours getRecord", "ours getBlob", "ours getRecord", "ours getBlob"]);
+});

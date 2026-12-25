@@ -145,6 +145,8 @@ services:
       SIGN_UP_SERVER: https://staging.unset.ac
       # Our own PDS, reached through Traefik inside the VM (`pds-api` below) rather than out to the Pangolin gate and back.
       INTERNAL_HOSTS: staging.unset.ac
+      # The public name of the PDS Tap reads (TAP_RELAY_URL in atproto.override.yaml).
+      INDEXED_SERVERS: staging.unset.ac
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/unset/plugin-store/publish.ts packages/plugins/hello --print` gives the same from a checkout).
       PLUGIN_PACKAGES: &plugin-packages 4a22fcc67caa7f351966ed7090bae0abe3c85951ddc6253cc92df5101a09d960

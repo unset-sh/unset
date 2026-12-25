@@ -12,6 +12,8 @@ const EVENTS = [
   "index.channel_silent",
   "index.channel_closed",
   // This process reads Tap's channel from now on, or no longer does (libs/tap/index-reader.ts).
+  // At start, where INDEXED_SERVERS names none: every public page is read from its member's PDS.
+  "index.no_servers",
   "index.reader_on",
   "index.reader_off",
   "index.reader_failed",

@@ -54,10 +54,13 @@ export async function wireStores({ config, log }: Base) {
   const appview = createAppviewIndex(pool);
   const narrowings = createPageNarrowings(pool);
   const standings = createTrustStore(pool);
+  const covers = (pds: URL) => config.INDEXED_SERVERS.includes(pds.hostname);
+  if (config.INDEXED_SERVERS.length === 0) log.warn("index.no_servers");
   const publicProfiles = createPublicProfiles({
     fetch: libraryFetch(runtime.guard),
     identity: runtime.identity,
     index: appview,
+    covers,
     narrowings,
   });
   return {
@@ -83,7 +86,7 @@ export async function wireStores({ config, log }: Base) {
     appview,
     accountChecks: createAccountChecks(pool),
     publicProfiles,
-    members: createMembers(pool),
+    members: createMembers(pool, async (did) => covers(await runtime.identity.pdsOf(did))),
     memberUser,
     memberEmail: createMemberEmail(authDatabase),
     settledMember: createSettled({

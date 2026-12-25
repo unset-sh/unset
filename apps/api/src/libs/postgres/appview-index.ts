@@ -34,13 +34,16 @@ export type IndexRead =
 /**
  * `erased`: it deleted its unset.sh account and has not agreed to the terms since (app.erased_member), or that is under way
  * (app.erasure_pending). `inactive`: its host does
- * not serve it. `unrecorded`: Tap never reported it.
+ * not serve it. `unrecorded`: Tap never reported it, or does not hear of it now (`covered`).
  */
 export type Standing = "erased" | "inactive" | "active" | "unrecorded" | "unavailable";
 
-const standingIn = ({ erased, active }: { readonly erased: boolean; readonly active: boolean | null }): Standing => {
+const standingIn = (
+  { erased, active }: { readonly erased: boolean; readonly active: boolean | null },
+  covered: boolean,
+): Standing => {
   if (erased) return "erased";
-  if (active === null) return "unrecorded";
+  if (active === null || (active && !covered)) return "unrecorded";
   return active ? "active" : "inactive";
 };
 
@@ -56,15 +59,16 @@ type Row = {
 };
 /**
  * What a read gives of `r`, the row of `did` at the asked place if there is one. Without `newest` for the `owner`, who sees
- * what their PDS has, however old, and also when nobody can tell what is unfinished.
+ * what their PDS has, however old, and also when nobody can tell what is unfinished. An account that is not `covered`
+ * is on a server Tap does not listen to: its rows can be old for good, so each is missing, with what is known of its repo.
  */
-const columnsOf = (
-  did: string,
-  owner: boolean,
-) => sql`r.did IS NOT NULL AND NOT r.unconfirmed AS found, r.value, r.cid, r.rev,
+const columnsOf = (did: string, owner: boolean, covered: boolean) => {
+  const missing = covered ? sql`(r.did IS NULL OR r.unconfirmed)` : sql`true`;
+  return sql`NOT ${missing} AS found, r.value, r.cid, r.rev,
   r.since_rev AS since, coalesce(r.seen_live, false) AS live,
-  CASE WHEN r.did IS NULL OR r.unconfirmed THEN ${owner ? sql`NULL` : newestOf(did)} END AS newest,
-  CASE WHEN r.did IS NULL OR r.unconfirmed THEN ${owner ? sql`NULL` : reachedOf(did)} END AS reached`;
+  CASE WHEN ${missing} THEN ${owner ? sql`NULL` : newestOf(did)} END AS newest,
+  CASE WHEN ${missing} THEN ${owner ? sql`NULL` : reachedOf(did)} END AS reached`;
+};
 const readOf = ({ found, value, cid, rev, since, live, newest, reached }: Row): IndexRead =>
   found
     ? { state: "found", value, cid, rev, since, live }
@@ -78,12 +82,13 @@ export function createAppviewIndex(pool: Pool) {
     collection: string,
     rkeys: readonly string[],
     owner = false,
+    covered = true,
   ): Promise<readonly IndexRead[]> {
     try {
       const rows = await db.execute<Row & { hidden: boolean }>(sql`
         SELECT EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${did})
             OR EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS hidden,
-          ${columnsOf(did, owner)}
+          ${columnsOf(did, owner, covered)}
         FROM unnest(${sql.param(rkeys)}::text[]) WITH ORDINALITY AS asked (rkey, place) LEFT JOIN appview.record r
           ON r.did = ${did} AND r.collection = ${collection} AND r.rkey = asked.rkey
         ORDER BY asked.place`);
@@ -110,20 +115,21 @@ export function createAppviewIndex(pool: Pool) {
       rkey: string,
       collections: readonly string[],
       owner = false,
+      covered = true,
     ): Promise<{ readonly standing: Standing; readonly records: readonly IndexRead[] }> {
       try {
         const rows = await db.execute<Row & { erased: boolean; active: boolean | null }>(sql`
           SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
               OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did}) AS erased,
             (SELECT active FROM appview.account WHERE did = ${did}) AS active,
-            ${columnsOf(did, owner)}
+            ${columnsOf(did, owner, covered)}
           FROM unnest(${sql.param(collections)}::text[]) WITH ORDINALITY AS asked (collection, place)
             LEFT JOIN appview.record r
               ON r.did = ${did} AND r.collection = asked.collection AND r.rkey = ${rkey}
           ORDER BY asked.place`);
         const [first] = rows;
         if (first === undefined || rows.length !== collections.length) throw new Error("the index answered too little");
-        const standing = standingIn(first);
+        const standing = standingIn(first, covered);
         const hidden = standing === "erased" || standing === "inactive";
         return {
           standing,
@@ -134,12 +140,12 @@ export function createAppviewIndex(pool: Pool) {
       }
     },
 
-    async read(did: string, collection: string, rkey: string, owner = false): Promise<IndexRead> {
-      const [found] = await readAll(did, collection, [rkey], owner);
+    async read(did: string, collection: string, rkey: string, owner = false, covered = true): Promise<IndexRead> {
+      const [found] = await readAll(did, collection, [rkey], owner, covered);
       return found ?? { state: "unavailable" };
     },
 
-    async standing(did: string): Promise<Standing> {
+    async standing(did: string, covered = true): Promise<Standing> {
       try {
         const [row] = await db.execute<{
           erased: boolean;
@@ -147,7 +153,7 @@ export function createAppviewIndex(pool: Pool) {
         }>(sql`
           SELECT EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${did}) AS erased,
             (SELECT active FROM appview.account WHERE did = ${did}) AS active`);
-        return row === undefined ? "unavailable" : standingIn(row);
+        return row === undefined ? "unavailable" : standingIn(row, covered);
       } catch {
         return "unavailable";
       }

@@ -133,7 +133,7 @@ async function world(bytes: Uint8Array<ArrayBuffer>, size = bytes.length) {
   const publicProfiles = createPublicProfiles({
     fetch: libraryFetch(guard),
     identity,
-    index: createAppviewIndex(pool),
+    index: createAppviewIndex(pool), covers: () => true,
     narrowings: cards.narrowings,
   } as never);
   const friends = createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends);

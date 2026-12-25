@@ -332,6 +332,12 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * through the public edge.
    */
   INTERNAL_HOSTS: withRule(list(str({ pattern: HOSTNAME }), { default: [] }), internalHostsHold),
+  /**
+   * The public host names of the PDSes whose changes Tap hears: those on the relay it reads (TAP_RELAY_URL). Only their
+   * accounts are shown from the index of public records; every other account is read from its own PDS at each visit, as
+   * all are when this is empty.
+   */
+  INDEXED_SERVERS: list(str({ pattern: HOSTNAME }), { default: [] }),
   IDENTITY_HTTP_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 5_000 }),
   IDENTITY_DNS_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 3_000 }),
   /**

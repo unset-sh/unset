@@ -22,6 +22,10 @@ Operating the hosted server (backups, upgrades) isn't product code and may use t
 
 Members on any PDS get the same app. Some features take longer to build because they must go through OAuth.
 
+The index is a copy of what our Tap hears. It is used for an account only while its PDS is one Tap listens to, which today
+may be our own alone; any other account's public records are read from its PDS at each visit. This is about what we hear and not
+about whom we trust: the same checks apply to every PDS, and another one is covered as soon as Tap listens to it.
+
 ## Alternatives considered
 
 Admin shortcuts for our own PDS: rejected, they break the data promise.
