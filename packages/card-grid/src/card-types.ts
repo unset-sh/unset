@@ -52,11 +52,11 @@ export const CARD_TYPES = {
 /** A kind of card the board holds. */
 export type CardKind = keyof typeof CARD_TYPES;
 
-/** The most rows any kind of card covers: a stored height past it is clamped, and a form refuses one. */
-export const MAX_SPAN = Math.max(...Object.values(CARD_TYPES).map((rules) => rules.max.h));
-
 const kinds = Object.values(CARD_TYPES);
 const least = cells(Math.min(...kinds.map((rules) => rules.min.w)), Math.min(...kinds.map((rules) => rules.min.h)));
+
+/** The most rows any kind of card covers: a stored height past it is clamped, and a form refuses one. */
+export const MAX_SPAN = Math.max(...kinds.map((rules) => rules.max.h));
 
 /**
  * The limits of a card whose kind this version does not know (another app's, or one that breaks Unset's rules): any
