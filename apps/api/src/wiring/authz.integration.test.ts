@@ -15,6 +15,7 @@ import { createPublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
 import { confirmPage, finishPage } from "../modules/page/finish-narrowings.ts";
+import { pageTry } from "../modules/page/jobs.ts";
 import { PAGE_COLLECTION, readVisibility, type Visibility } from "../shared/documents/visibility.ts";
 import { createProfileVisibility, type PageStore } from "../modules/profile/operations.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
@@ -30,7 +31,7 @@ import { testDeps } from "../app-tests/test-deps/index.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { levelFacts } from "./authz.ts";
 import { leasedFacts, wirePageLease } from "./page-cards.ts";
-import { wirePageTry } from "./page-job.ts";
+import { pageTryStores } from "./page-job.ts";
 import { silent } from "../libs/postgres/test-log.ts";
 
 type Levels = ReturnType<typeof createProfileLevels>;
@@ -213,9 +214,9 @@ async function workerPass(over: Pass = {}): Promise<number> {
   // The minutes until a change left behind by a lost process is due, which nothing but the database's clock can pass.
   await sql("UPDATE appview.page_change SET due_at = now()");
   const { lease, finish, confirm } = backend(over);
-  const page = wirePageTry({
+  const page = pageTry({
+    ...pageTryStores(pool),
     log,
-    pool,
     pageChanges: changes,
     unpublished: createPageUnpublished(pool),
     pageLease: lease,

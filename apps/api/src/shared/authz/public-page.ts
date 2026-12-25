@@ -15,6 +15,8 @@ import type { Did } from "../identity/index.ts";
  * belong to. `inactive`: a member whose account its host reports deactivated, suspended or taken down.
  */
 export type Standing = "member" | "newcomer" | "outsider" | "leaving" | "closed" | "inactive";
+/** Each owner's standing in Postgres, in one read. Throws when it cannot tell. */
+export type StandingsOf = (owners: readonly Did[]) => Promise<ReadonlyMap<Did, Standing>>;
 
 /** Whether an owner of this standing shows their page to anyone else at all; not known for one that was not read. */
 export function opens(standing: Standing | undefined): Decision {
@@ -59,8 +61,7 @@ export function createPublicPages({
   standings,
 }: {
   readonly authorizer: Pick<Authorizer, "may">;
-  /** Each owner's standing in Postgres, in one read. Throws when it cannot tell. */
-  readonly standings: (owners: readonly Did[]) => Promise<ReadonlyMap<Did, Standing>>;
+  readonly standings: StandingsOf;
 }): PublicPages {
   const decide = async (
     principal: Principal,

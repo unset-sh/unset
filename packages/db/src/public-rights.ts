@@ -24,7 +24,7 @@ export const LOCK_RIGHTS: Readonly<Record<string, readonly string[]>> = {
   ],
   backend_auth: ["pg_advisory_xact_lock(integer, integer)"],
   door: [],
-  /** For the turn to read the channel (apps/api/src/wiring/index-reader.ts). */
+  /** For the turn to read the channel (apps/api/src/libs/tap/index-reader.ts). */
   indexer: ["pg_advisory_xact_lock(bigint)"],
   plugin_operator: [],
   deletion_reader: [],

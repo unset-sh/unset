@@ -35,6 +35,7 @@ import { memberSpaces } from "./graph.ts";
 import { wirePageCards } from "./page-cards.ts";
 import { wirePageJob } from "./page-job.ts";
 import { createSignInFollowUps, withFollowUps } from "./sign-in-follow-ups.ts";
+import { wirePublicRepos } from "./public-repos.ts";
 import { silent } from "../libs/postgres/test-log.ts";
 
 const HOME = "https://pds.test";
@@ -133,8 +134,9 @@ export async function startSetupApp(
       memberServerLockPool: lockPool,
       sessionStore,
       pdsCall,
-      guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "0".repeat(40) }),
-      identity: { pdsOf: () => Promise.resolve(new URL(pds.url)) },
+      ...wirePublicRepos(createNetGuard({ internalHosts: [], allowLoopback: true, commit: "0".repeat(40) }), {
+        pdsOf: () => Promise.resolve(new URL(pds.url)),
+      }),
       facts,
       accountChecks: createAccountChecks(pool),
       memberUser: () => Promise.resolve(null),

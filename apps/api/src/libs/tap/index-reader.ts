@@ -1,14 +1,14 @@
 // The one reader of Tap's channel, which writes members' public records into the index. Any number of processes may run
 // one: a lock in Postgres lets a single one read, and the next takes over once that one stops or its connection ends.
 // The API (public-index.ts) and the process src/indexer.ts take the same lock, so they never read side by side.
-import type { NetGuard } from "../libs/egress/index.ts";
-import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
-import { LockError, LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
-import { type Added, createLeftRepos } from "../libs/postgres/left-repos.ts";
-import type { Pool } from "../libs/postgres/pool.ts";
-import { type ConsumeLog, consume, type Store } from "../libs/tap/consume.ts";
-import { createTapRepos } from "../libs/tap/repos.ts";
-import { type Logger, warnSparingly } from "../shared/log/index.ts";
+import type { NetGuard } from "../egress/index.ts";
+import { createIndexWriter } from "../postgres/appview-ingest.ts";
+import { LockError, LockNamespace, withAdvisoryLock } from "../postgres/lock.ts";
+import { type Added, createLeftRepos } from "../postgres/left-repos.ts";
+import type { Pool } from "../postgres/pool.ts";
+import { type ConsumeLog, consume, type Store } from "./consume.ts";
+import { createTapRepos } from "./repos.ts";
+import { type Logger, warnSparingly } from "../../shared/log/index.ts";
 import { createBacklog } from "./index-backlog.ts";
 
 const EVENTS = {
@@ -113,9 +113,9 @@ export function createIndexReader(options: IndexReaderOptions) {
 
   /**
    * Looks whether Tap does follow members who are back. A removal it was too slow to answer may happen after they were
-   * added, so they are added again when it does not. Nobody is let go before Tap has read their whole repo, something of
-   * it, and says up to which revision, something of
-   * it has come in here and ten minutes have gone by. A removal even later goes unnoticed until the member's next write.
+   * added, so they are added again when it does not. Nobody is let go before Tap has read their whole repo and
+   * says up to which revision, something of it has come in here and ten minutes have gone by. A removal even later goes
+   * unnoticed until the member's next write.
    */
   async function checkBack(signal: AbortSignal): Promise<void> {
     const round = AbortSignal.any([signal, AbortSignal.timeout(options.returnCheckMs ?? RETURN_CHECK_MS)]);

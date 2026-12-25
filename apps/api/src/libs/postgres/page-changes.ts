@@ -33,8 +33,6 @@ const RARE_DOUBLINGS = 5;
 /** Tries after which a page still queued needs someone to look at it. It is never let go. */
 export const STUCK_TRIES = 8;
 
-export type PageChanges = ReturnType<typeof createPageChanges>;
-
 export function createPageChanges(pool: Pool) {
   const db = createDb(pool);
   return {
@@ -131,7 +129,7 @@ export function createPageChanges(pool: Pool) {
     },
     /**
      * Queues the pages whose changes nothing else would find. `compared`: the index is compared with every PDS each day
-     * (wiring/index-comparison.ts), which finds the changes of those it has. Left then are a page it does not have, one
+     * (libs/tap/index-comparison.ts), which finds the changes of those it has. Left then are a page it does not have, one
      * whose host does not serve the account, and one whose level its own record has not confirmed: that is closed to
      * everyone but its owner until it was read, whether they are signed in or not. Without that, every signed-in member's.
      */

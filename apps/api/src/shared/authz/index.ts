@@ -68,6 +68,12 @@ export type AuthzFacts = {
   forgetMember(did: Did): Promise<void>;
 };
 
+/**
+ * Whether background work may be done for a member now. `gone`: their account was erased, or that has begun, and nothing
+ * more is done for them. `signed_out`: only what needs no grant of theirs.
+ */
+export type EligibilityOf = (did: Did) => Promise<"gone" | "signed_out" | "signed_in">;
+
 /** The principal for a session, or the anonymous one without. */
 export const principalOf = (session: { readonly did: Did } | null): Principal =>
   session === null ? { kind: "anonymous" } : { kind: "member", did: session.did };

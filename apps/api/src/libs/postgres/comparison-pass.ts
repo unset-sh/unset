@@ -1,4 +1,4 @@
-// The passes that have every account of the index compared with its PDS (wiring/index-comparison.ts): since when one is
+// The passes that have every account of the index compared with its PDS (libs/tap/index-comparison.ts): since when one is
 // wanted, and when the last began and ended (appview.comparison_pass). In Postgres, as any copy of the API may do the
 // comparing, and a wish outlives the copy that had it. As role `indexer`, on Postgres's own clock.
 import { createDb, type Pool } from "@unset-sh/db";

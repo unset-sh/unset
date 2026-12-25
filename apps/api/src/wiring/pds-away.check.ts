@@ -22,6 +22,7 @@ import type { Logger } from "../shared/log/index.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { wirePageCards } from "./page-cards.ts";
 import { wirePageJob } from "./page-job.ts";
+import { wirePublicRepos } from "./public-repos.ts";
 import { type AuthDatabase, createAuthDatabase } from "../libs/auth/database.ts";
 import { createMemberUser } from "../libs/auth/member-user.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
@@ -258,8 +259,7 @@ async function world() {
       log: silent,
       ...stores,
       pdsCall,
-      guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
-      identity,
+      ...wirePublicRepos(createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }), identity),
       facts,
       accountChecks: createAccountChecks(pool),
       memberUser: createMemberUser(authDatabase),

@@ -2,17 +2,18 @@
 // Over real Postgres and the real queue, with the members' PDS a server on this machine. That such a record is marked
 // is in index-reader.integration.test.ts. Fails, never skips, without them (PGHOST, PGUSER, VALKEY_URL, VALKEY_PASSWORD).
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
-import type { Narrowing } from "../shared/documents/narrowing.ts";
-import { createNetGuard } from "../libs/egress/index.ts";
-import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
-import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
-import type { Pool } from "../libs/postgres/pool.ts";
-import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { createJobs, type Jobs } from "../libs/valkey/jobs.ts";
-import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
-import type { Logger } from "../shared/log/index.ts";
-import { wirePublicIndex } from "./public-index.ts";
+import { createPublicProfiles } from "../atproto/public-profile.ts";
+import type { Narrowing } from "../../shared/documents/narrowing.ts";
+import { boundAtprotoFetch } from "../atproto/bounded-fetch.ts";
+import { createNetGuard, libraryFetch } from "../egress/index.ts";
+import { createAppviewIndex } from "../postgres/appview-index.ts";
+import { createIndexWriter } from "../postgres/appview-ingest.ts";
+import type { Pool } from "../postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
+import { createJobs, type Jobs } from "../valkey/jobs.ts";
+import { PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
+import type { Logger } from "../../shared/log/index.ts";
+import { createPublicIndex } from "./public-index.ts";
 
 const { VALKEY_URL: url, VALKEY_PASSWORD: password } = process.env;
 if (!url || !password) throw new Error("this test needs a Valkey: set VALKEY_URL and VALKEY_PASSWORD");
@@ -132,8 +133,11 @@ const startApi = (ownHosts: string[] = []) => {
     prefix: `test-${crypto.randomUUID()}`,
   });
   const guard = createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) });
-  const identity = { pdsOf: (did: string) => Promise.resolve(new URL(`http://${host(did)}:${pds.port}`)) };
-  wirePublicIndex({ config: { INTERNAL_HOSTS: ownHosts }, log, guard, pool: backend, identity } as never, jobs);
+  const publicRepos = {
+    fetch: boundAtprotoFetch(libraryFetch(guard)),
+    pdsOf: (did: string) => Promise.resolve(new URL(`http://${host(did)}:${pds.port}`)),
+  };
+  createPublicIndex({ config: { INTERNAL_HOSTS: ownHosts }, log, guard, pool: backend, publicRepos } as never, jobs);
 };
 type Sent = { did?: string; rev?: string; again?: boolean; collection?: string; deleted?: boolean };
 /** Tap sends the card at `rkey`, by default `again`: after something of theirs was deleted that is newer. */

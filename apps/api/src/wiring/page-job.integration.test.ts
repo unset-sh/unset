@@ -17,7 +17,7 @@ import { ownProfile, principalOf } from "../shared/authz/index.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { createPublicPages } from "../shared/authz/public-page.ts";
 import { handle } from "../libs/tap/consume.ts";
-import { createIndexComparison } from "./index-comparison.ts";
+import { createIndexComparison } from "../libs/tap/index-comparison.ts";
 import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { Did } from "../shared/identity/index.ts";
-import { onceADay } from "./graph-job.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { onceADay } from "./jobs.ts";
 
 const [A, B] = ["a", "b"].map((letter) => `did:plc:${letter.repeat(24)}` as Did) as [Did, Did];
 

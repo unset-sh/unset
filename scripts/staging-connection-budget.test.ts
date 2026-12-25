@@ -75,7 +75,7 @@ test("each login admits every pool that uses it, of three APIs mid-restart", asy
 
 /**
  * With these the API compares or reads the public records, and each copy opens up to three more as `indexer`
- * (wiring/public-index.ts). Only K3s sets them, so only there are they counted.
+ * (libs/tap/public-index.ts). Only K3s sets them, so only there are they counted.
  */
 const AS_INDEXER = /^(TAP_URL|PG_INDEXER_PASSWORD(_FILE)?)$/;
 

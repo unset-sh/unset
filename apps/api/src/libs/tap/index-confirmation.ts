@@ -2,12 +2,12 @@
 // may be deleted. For an API without the login of role `indexer`, which compares nothing else: it asks the PDS and says
 // what that has, and appview.settle_unconfirmed shows or deletes the record. The database takes the API's word for it. A
 // PDS that does not answer is asked again later, and until then the record stays away.
-import type { ComparisonDue } from "../libs/postgres/comparison-due.ts";
-import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
-import { type Did, parseDid } from "../shared/identity/index.ts";
-import type { Logger } from "../shared/log/index.ts";
+import type { ComparisonDue } from "../postgres/comparison-due.ts";
+import type { PublicRepos } from "../atproto/pds/page-store.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import type { Logger } from "../../shared/log/index.ts";
 import { AT_ONCE, confirmWaiting, DUE, LOOK, type Looks, RUN_MS, serverTurns } from "./index-reads.ts";
-import type { JobsWiring } from "./jobs.ts";
+import type { Jobs } from "../valkey/jobs.ts";
 
 type ConfirmationDeps = {
   readonly log: Logger;
@@ -20,7 +20,7 @@ type ConfirmationDeps = {
   readonly looks: Looks;
 };
 
-export function wireIndexConfirmation(deps: ConfirmationDeps, jobs: JobsWiring): void {
+export function startIndexConfirmation(deps: ConfirmationDeps, jobs: Jobs | undefined): void {
   const { due, publicRepos, ownHosts } = deps;
   async function confirm(did: Did, signal: AbortSignal): Promise<void> {
     const limit = { signal, until: performance.now() + RUN_MS };

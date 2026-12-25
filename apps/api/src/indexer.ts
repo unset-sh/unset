@@ -1,5 +1,5 @@
 // Separate process: a reader of Tap's channel writing members' public sh.unset records into the AppView index, as
-// Postgres role `indexer`. One process reads at a time (wiring/index-reader.ts); another one waits. Its configuration
+// Postgres role `indexer`. One process reads at a time (libs/tap/index-reader.ts); another one waits. Its configuration
 // (indexerConfig) holds only Tap, its own database login, the probe port and what says whether members are real.
 import { bootOrExit, heartbeat, NO_BODY_BYTES, onProcessEvents, probeAnswer } from "@unset-sh/server-kit";
 import { indexerConfig, membersAreReal } from "./config.ts";
@@ -8,7 +8,7 @@ import { connectionOf } from "./libs/postgres/config.ts";
 import { createPool, ping } from "./libs/postgres/pool.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { createLogger } from "./shared/log/index.ts";
-import { createIndexReader } from "./wiring/index-reader.ts";
+import { createIndexReader } from "./libs/tap/index-reader.ts";
 
 const config = bootOrExit(indexerConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });

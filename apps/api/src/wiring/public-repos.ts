@@ -1,5 +1,5 @@
-// How the page job reaches a member's public repo with no session: for a page their grant does not read, and to ask
-// whether their PDS still serves them.
+// How a member's public repo is reached with no session: for a page their grant does not read, to ask whether their PDS
+// still serves them, and for the index of public records.
 import { boundAtprotoFetch } from "../libs/atproto/bounded-fetch.ts";
 import type { Identity } from "../libs/atproto/identity.ts";
 import { readHostStatus } from "../libs/atproto/pds/host-status.ts";

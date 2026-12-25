@@ -1,11 +1,15 @@
 // The Data list (apps/api/docs/domains.md) says for every store what the data export gives, what account deletion does
 // and when it expires. A new table, Valkey key, job queue, record type or space fails here until it has its line. Needs a real Postgres
-// (PGHOST, PGUSER) and fails, never skips, without one.
+// (PGHOST, PGUSER) and Valkey (VALKEY_URL, VALKEY_PASSWORD), and fails, never skips, without them.
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pluginSpacesOf, SPACE_COLLECTIONS } from "../../modules/account/export.ts";
 import { SCOPE } from "../atproto/oauth/scopes.ts";
 import { ERASED_SPACES, UNSET_RECORD_COLLECTIONS } from "../atproto/pds/space-repo.ts";
 import type { Did } from "../../shared/identity/index.ts";
+import { clientOf } from "../valkey/client.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const src = new URL("../../", import.meta.url).pathname;
@@ -77,21 +81,134 @@ test("every Valkey key has a line, and every line's key exists", async () => {
   expect(named("Valkey").toSorted()).toEqual([...new Set(keys)].toSorted());
 });
 
-test("every job queue has a line, and every line's queue exists", async () => {
-  const queues: string[] = [];
-  for (const { file, text } of await sources("wiring")) {
-    // Housekeeping names its jobs where it hands them to cleanup.ts, whose one start takes the name from there.
-    if (file === "cleanup.ts") continue;
-    const names = [
-      ...text.matchAll(/\bjobs\??\.start\(\{\s*name: "([a-z-]+)"/g),
-      ...text.matchAll(/\bjob: \{ jobs, name: "([a-z-]+)"/g),
-    ].map((match) => match[1] ?? "");
-    const starts = [...text.matchAll(/\bjobs\??\.start\(|\bstartCleanup\(\{/g)].length;
-    expect({ file, starts: names.length }).toEqual({ file, starts });
-    queues.push(...names);
+/** Every setting a queue depends on, for services that are never reached: these queues only have to be there. */
+async function everythingOn(folder: string): Promise<Record<string, string>> {
+  const file = async (name: string, value: string) => {
+    await Bun.write(join(folder, name), value);
+    return join(folder, name);
+  };
+  const database = await postgres.migratedDatabase();
+  const [backend, auth, indexer] = await Promise.all(
+    (["backend", "backend_auth", "indexer"] as const).map((role) => postgres.connectionAs(database, role)),
+  );
+  if (backend === undefined || auth === undefined || indexer === undefined) throw new Error("no roles");
+  const { privateKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+  const { kty, crv, x, y, d } = await crypto.subtle.exportKey("jwk", privateKey);
+  const key = { kty, crv, x, y, d, kid: "k1", alg: "ES256", key_ops: ["sign"] };
+  return {
+    PATH: process.env.PATH ?? "",
+    UNSET_ENV: "test",
+    UNSET_SERVICE: "backend",
+    UNSET_COMMIT: "1".repeat(40),
+    WEB_ORIGIN: "https://unset.test",
+    PG_HOST: backend.hostname,
+    PG_PORT: String(backend.port),
+    PG_DATABASE: database,
+    PG_USER: backend.username,
+    PG_PASSWORD_FILE: await file("pg", backend.password),
+    PG_AUTH_USER: auth.username,
+    PG_AUTH_PASSWORD_FILE: await file("pg-auth", auth.password),
+    PG_INDEXER_USER: indexer.username,
+    PG_INDEXER_PASSWORD_FILE: await file("pg-indexer", indexer.password),
+    PG_POOL_MAX: "2",
+    PG_SSLMODE: "disable",
+    BETTER_AUTH_SECRETS_FILE: await file("auth", `1:${"s".repeat(48)}`),
+    ATPROTO_OAUTH_KEYSET_FILE: await file("keyset", JSON.stringify({ keys: [key] })),
+    SERVICE_SIGNING_KEY_FILE: await file("service", "1".repeat(64)),
+    SEAL_KEYRING_FILE: await file(
+      "seal",
+      JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }),
+    ),
+    VALKEY_PASSWORD_FILE: await file("valkey", valkeyPassword),
+    VALKEY_QUEUE_PASSWORD_FILE: await file("valkey-queue", valkeyPassword),
+    IMAGE_WORKER_URL: NOBODY,
+    PLUGIN_RUNNER_URL: NOBODY,
+    PLUGIN_STORE_URL: NOBODY,
+    PLUGIN_STORE_ACCESS_KEY_FILE: await file("plugin-store-key", "store"),
+    PLUGIN_STORE_SECRET_KEY_FILE: await file("plugin-store-secret", "s".repeat(16)),
+    PLUGIN_DATA_ACCESS_KEY_FILE: await file("plugin-data-key", "data"),
+    PLUGIN_DATA_SECRET_KEY_FILE: await file("plugin-data-secret", "s".repeat(16)),
+    OZONE_URL: NOBODY,
+    OZONE_DID: "did:web:ozone.test",
+    GROUP_HOST_URL: "https://groups.test",
+  };
+}
+const NOBODY = "http://127.0.0.1:9";
+const valkeyUrl = process.env.VALKEY_URL ?? "";
+const valkeyPassword = process.env.VALKEY_PASSWORD ?? "";
+
+const freePort = (): string => {
+  const socket = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+  const { port } = socket;
+  socket.stop(true);
+  return String(port);
+};
+
+/** The queues the API makes when it starts with `env`, as Valkey's database `number`, which is this test's own, has them. */
+async function queuesOf(env: Record<string, string>, number: number, wanted: readonly string[]) {
+  const url = `${valkeyUrl}/${number}`;
+  const valkey = clientOf({ url, password: valkeyPassword, timeoutMs: 1_000 });
+  const metas = async () => (await valkey.send("KEYS", ["bull:*:meta"])) as string[];
+  const old = await metas();
+  if (old.length > 0) await valkey.send("DEL", old);
+  const probe = freePort();
+  const api = Bun.spawn(["bun", "src/main.ts"], {
+    cwd: `${src}..`,
+    env: {
+      ...env,
+      VALKEY_URL: url,
+      VALKEY_QUEUE_URL: url,
+      LISTEN_PORT: freePort(),
+      PROBE_PORT: probe,
+      PLUGIN_CALLS_PORT: freePort(),
+    },
+    stdout: "ignore",
+    stderr: "inherit",
+    timeout: 60_000,
+  });
+  try {
+    const healthy = () =>
+      fetch(`http://127.0.0.1:${probe}/health`).then(
+        ({ status }) => status === 200,
+        () => false,
+      );
+    const deadline = performance.now() + 40_000;
+    while (!(await healthy())) {
+      if (api.exitCode !== null || performance.now() > deadline) throw new Error("the API did not start");
+      await Bun.sleep(100);
+    }
+    // Housekeeping starts each job once its first pass is over, so one more may come after all of `wanted`.
+    let found: string[] = [];
+    let since = performance.now();
+    while (performance.now() < deadline) {
+      const now = (await metas()).map((key) => key.slice("bull:".length, -":meta".length)).toSorted();
+      if (!Bun.deepEquals(now, found)) [found, since] = [now, performance.now()];
+      if (wanted.every((name) => found.includes(name)) && performance.now() - since > 2_000) break;
+      await Bun.sleep(100);
+    }
+    return found;
+  } finally {
+    api.kill("SIGKILL");
+    await api.exited;
+    valkey.close();
   }
-  expect(named("Jobs").toSorted()).toEqual(queues.toSorted());
-});
+}
+
+test("every job queue the API makes has a line, and every line's queue is made", async () => {
+  if (valkeyUrl === "" || valkeyPassword === "") throw new Error("This test needs VALKEY_URL and VALKEY_PASSWORD.");
+  const folder = await mkdtemp(join(tmpdir(), "data-list-"));
+  try {
+    const env = await everythingOn(folder);
+    // One of the two index queues runs, by whether the API has the indexer's login (wiring/public-index.ts).
+    const comparing = named("Jobs").filter((name) => name !== "index-confirm");
+    expect(await queuesOf(env, 10, comparing)).toEqual(comparing.toSorted());
+    const { PG_INDEXER_PASSWORD_FILE: _login, ...without } = env;
+    const confirming = named("Jobs").filter((name) => name !== "index-compare");
+    expect(await queuesOf(without, 11, confirming)).toEqual(confirming.toSorted());
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 120_000);
 
 /** Each record type in each place it is kept: a space's type, or "repo" for a public one. */
 const placed = lines(section("Records in the member's own account")).flatMap((line) => {
