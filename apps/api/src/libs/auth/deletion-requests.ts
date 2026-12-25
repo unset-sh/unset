@@ -22,8 +22,6 @@ import type { SendMail } from "../../modules/security/confirmation/contracts.ts"
 import { type Auth, deletionRequestKey, FIRST_PASSKEY_SIGN_IN_S, readSession } from "./better-auth.ts";
 import { actionGate, type MethodChanges } from "./confirmations.ts";
 
-const MAIL_DEADLINE_MS = 10_000;
-
 type Warning = "requested" | "deleted" | "begun";
 
 export type DeletionRequestOptions = {
@@ -253,8 +251,7 @@ export function createDeletionRequests(
   /** Sends once. The notice in unset stands without it, so a mail that fails refuses nothing. */
   async function mail(warning: Warning, to: string, subject: string, text: string, signal?: AbortSignal) {
     if (sendMail === undefined) return "sent";
-    const late = AbortSignal.timeout(MAIL_DEADLINE_MS);
-    const result = await sendMail({ to, subject, text }, signal === undefined ? late : AbortSignal.any([late, signal]));
+    const result = await sendMail({ to, subject, text }, signal);
     if (result !== "sent") mailFailed(warning, result);
     return result;
   }

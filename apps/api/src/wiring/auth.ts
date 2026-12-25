@@ -22,7 +22,7 @@ import {
 } from "../libs/auth/index.ts";
 import { createAuthExport } from "../libs/auth/member-user.ts";
 import { agentClientMetadata, guardedFetch } from "../libs/egress/index.ts";
-import { createMail } from "../libs/mail/create.ts";
+import { createMail } from "../libs/mail/index.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";

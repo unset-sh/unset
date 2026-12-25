@@ -1,17 +1,19 @@
 // A mail server for tests: it takes every message, keeps who each was for and sends nothing on. It speaks the part of
-// SMTP (RFC 5321) that nodemailer uses without TLS or a login. It can be told to refuse, or to keep a message and hang up
-// before it says so.
+// SMTP (RFC 5321) that nodemailer uses, takes any login and offers no STARTTLS; with `tls` it speaks TLS from the first
+// byte. It can be told to refuse, or to keep a message and hang up or fall silent before it says so.
 export type Delivery = { readonly recipients: readonly string[]; readonly message: string };
 
 /** What it does with the next messages. */
-export type SmtpWay = "take" | "refuse_recipient" | "refuse_message" | "lose_answer";
+export type SmtpWay = "take" | "refuse_recipient" | "refuse_message" | "lose_answer" | "fall_silent";
 
 type Session = { buffer: string; recipients: string[]; message: string[] | null };
 
 const HANG_UP = "hang_up";
 
-export function startFakeSmtp() {
+export function startFakeSmtp(tls?: { readonly cert: string; readonly key: string }) {
   const deliveries: Delivery[] = [];
+  /** Every line it was sent, but those of a message. */
+  const heard: string[] = [];
   let way: SmtpWay = "take";
   /** The reply to `line`, null while there is none, or `hang_up`. */
   const answer = (session: Session, line: string): string | null => {
@@ -27,15 +29,19 @@ export function startFakeSmtp() {
       deliveries.push({ recipients: session.recipients, message: session.message.join("\n") });
       session.recipients = [];
       session.message = null;
+      if (way === "fall_silent") return null;
       return way === "lose_answer" ? HANG_UP : "250 kept";
     }
+    heard.push(line);
     const recipient = /^RCPT TO:<(.*?)>(?: .*)?$/i.exec(line)?.[1];
     if (recipient !== undefined) {
       if (way === "refuse_recipient") return "550 no such mailbox";
       session.recipients.push(recipient);
       return "250 ok";
     }
-    if (/^EHLO /i.test(line)) return "250-fake\r\n250 SMTPUTF8";
+    if (/^EHLO /i.test(line)) return "250-fake\r\n250-AUTH PLAIN\r\n250 SMTPUTF8";
+    if (/^STARTTLS$/i.test(line)) return "502 no TLS here";
+    if (/^AUTH /i.test(line)) return "235 welcome";
     if (/^DATA$/i.test(line)) {
       session.message = [];
       return "354 go on";
@@ -45,6 +51,7 @@ export function startFakeSmtp() {
   const server = Bun.listen<Session>({
     hostname: "127.0.0.1",
     port: 0,
+    ...(tls === undefined ? {} : { tls }),
     socket: {
       open(socket) {
         socket.data = { buffer: "", recipients: [], message: null };
@@ -61,5 +68,11 @@ export function startFakeSmtp() {
       },
     },
   });
-  return { port: server.port, deliveries, does: (next: SmtpWay) => void (way = next), stop: () => server.stop(true) };
+  return {
+    port: server.port,
+    deliveries,
+    heard,
+    does: (next: SmtpWay) => void (way = next),
+    stop: () => server.stop(true),
+  };
 }

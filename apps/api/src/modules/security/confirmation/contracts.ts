@@ -21,10 +21,10 @@ export const MAIL_ADDRESS = (() => {
 export type Mail = { readonly to: string; readonly subject: string; readonly text: string };
 /**
  * `sent` once the server accepted it. `failed`: it refused the message or was never reached, so nothing went out.
- * `unanswered`: the connection ended or the deadline passed before it said, so the message may have gone out and is
+ * `unanswered`: the connection ended, ten seconds passed or `signal` aborted before it said, so the message may have gone out and is
  * never sent again by itself. Never throws.
  */
-export type SendMail = (mail: Mail, deadline: AbortSignal) => Promise<"sent" | "failed" | "unanswered">;
+export type SendMail = (mail: Mail, signal?: AbortSignal) => Promise<"sent" | "failed" | "unanswered">;
 
 /** The member's confirmation methods, as their settings show them. Secrets never leave backend. */
 export type Methods = {
