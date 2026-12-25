@@ -867,6 +867,191 @@ describe("erasing a member's records", () => {
   );
 });
 
+describe("erasing what lies in the member's own spaces", () => {
+  const [FENCE, VALUE] = ["sh.unset.fence", "sh.unset.plugin.value"];
+  const PLUGINS = "sh.unset.space.plugin";
+  const spaceAt = (n: number) => `at:space/${DID}/${PLUGINS}/p${String(n).padStart(3, "0")}:did:web:a.example`;
+  /** As one is once its values are deleted. */
+  const EMPTIED = [`${FENCE}/first`, `${FENCE}/3aaaaaaaaaaaa`];
+
+  type Asked = { readonly nsid: string; readonly space: string; readonly collection: string | null };
+  /**
+   * Their PDS, behind the real pdsCall and XRPC client, with these records (`collection/rkey`) in each space. `before`
+   * runs ahead of each answer, and may give another; `cursor` is what the last page of a list has for one.
+   */
+  function world(
+    held: readonly (readonly string[])[],
+    {
+      before = () => undefined,
+      cursor = () => undefined,
+    }: {
+      readonly before?: (asked: Asked, records: Map<string, Set<string>>) => Response | undefined;
+      readonly cursor?: (asked: Asked) => string | undefined;
+    } = {},
+  ) {
+    const records = new Map(held.map((keys, n) => [spaceAt(n), new Set(keys)]));
+    const asked: Asked[] = [];
+    let [now, most] = [0, 0];
+    const answer = (one: Asked, url: URL, body: Record<string, unknown>): object => {
+      const query = (name: string) => url.searchParams.get(name);
+      switch (one.nsid) {
+        case "com.atproto.space.listSpaces":
+          return {
+            spaces: query("spaceType") === PLUGINS ? [...records.keys()].map((space) => ({ space })) : [],
+            cursor: cursor(one),
+          };
+        case "com.atproto.space.listRecords": {
+          const all = [...(records.get(one.space) ?? [])].map((at) => at.split("/") as [string, string]);
+          const listed = all.filter(([collection]) => one.collection === null || one.collection === collection);
+          const from = Number(query("cursor") ?? 0);
+          const to = from + Number(query("limit"));
+          return {
+            records: listed.slice(from, to).map(([collection, rkey]) => ({ collection, rkey, cid: CID })),
+            cursor: to < listed.length ? String(to) : cursor(one),
+          };
+        }
+        case "com.atproto.space.applyWrites":
+          for (const { collection, rkey } of body.writes as { collection: string; rkey: string }[])
+            records.get(one.space)?.delete(`${collection}/${rkey}`);
+          return {};
+        case "com.atproto.repo.describeRepo":
+          return { handle: "a.test", did: DID, didDoc: {}, collections: [], handleIsCorrect: true };
+        default:
+          return {};
+      }
+    };
+    const { pdsCall } = createPdsCall({
+      client: {
+        restore: async () => ({
+          async fetchHandler(path, init) {
+            const url = new URL(path, "https://pds.test");
+            const text = typeof init.body === "string" ? init.body : await new Response(init.body).text();
+            const body = text === "" ? {} : (JSON.parse(text) as Record<string, unknown>);
+            const space = url.searchParams.get("space") ?? (body.space as string | undefined) ?? "";
+            const writes = body.writes as { collection: string }[] | undefined;
+            const collection = url.searchParams.get("collection") ?? writes?.[0]?.collection ?? null;
+            const one = { nsid: url.pathname.slice("/xrpc/".length), space, collection };
+            asked.push(one);
+            now += 1;
+            most = Math.max(most, now);
+            await Promise.resolve();
+            now -= 1;
+            return before(one, records) ?? Response.json(answer(one, url, body));
+          },
+        }),
+      },
+      forgetGrant: async () => undefined,
+      tokenSetRemains: async () => true,
+      attempt: (use) => use(),
+      log: { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined },
+    });
+    return {
+      asked,
+      /** The most calls under way together. */
+      most: () => most,
+      left: () => [...records.values()].flatMap((keys) => [...keys]),
+      erase: createMemberRecordsCleanup(pdsCall, undefined, [PLUGINS]),
+    };
+  }
+  const listsWhole = ({ nsid, collection }: Asked) => nsid === "com.atproto.space.listRecords" && collection === null;
+
+  test("comes to its end with a hundred emptied ones before the one with something in it", async () => {
+    const held = [...Array.from({ length: 100 }, () => EMPTIED), [...EMPTIED, `${VALUE}/k.k`]];
+    // As far as a minute goes with a server that takes some 80 ms for a call, one at a time.
+    const inAMinute = 700;
+    const stop = new AbortController();
+    const w = world(held, { before: () => void (w.asked.length > inAMinute && stop.abort()) });
+    expect(await w.erase(DID, stop.signal)).toBe("ok");
+    expect(w.left()).toEqual([]);
+    expect(w.most()).toBeLessThanOrEqual(8);
+  });
+
+  test("asks an empty one for its fence and twice for all that is in it, and no more", async () => {
+    const w = world([[]]);
+    expect(await w.erase(DID)).toBe("ok");
+    expect(w.asked.filter(({ space }) => space !== "").map(({ collection }) => collection)).toEqual([
+      FENCE,
+      null,
+      null,
+    ]);
+  });
+
+  test("deletes the fence before anything is looked for, and a type of ours it does not know as well", async () => {
+    const w = world([[...EMPTIED, "sh.unset.gone.since/1", "com.example.other/1"]]);
+    expect(await w.erase(DID)).toBe("ok");
+    // Another app's own record is not ours to delete.
+    expect(w.left()).toEqual(["com.example.other/1"]);
+    const deleted = w.asked.findIndex(({ nsid }) => nsid === "com.atproto.space.applyWrites");
+    expect(w.asked[deleted]?.collection).toBe(FENCE);
+    expect(deleted).toBeLessThan(w.asked.findIndex(listsWhole));
+  });
+
+  test("is not done when a record turns up after it looked", async () => {
+    let looks = 0;
+    const w = world([[`${VALUE}/k.a`]], {
+      before(one, records) {
+        if (listsWhole(one) && (looks += 1) === 2) records.get(spaceAt(0))?.add("sh.unset.card/late");
+        return undefined;
+      },
+    });
+    expect(await w.erase(DID)).toBe("failed");
+    expect(w.left()).toEqual(["sh.unset.card/late"]);
+    expect(await w.erase(DID)).toBe("ok");
+    expect(w.left()).toEqual([]);
+  });
+
+  test("is not done when a delete is refused, and says so however many others went", async () => {
+    const w = world([[`${VALUE}/k.a`], [`${VALUE}/k.b`], [`${VALUE}/k.c`]], {
+      before: ({ nsid, space }) =>
+        nsid === "com.atproto.space.applyWrites" && space === spaceAt(1)
+          ? Response.json({ error: "InternalServerError" }, { status: 500 })
+          : undefined,
+    });
+    expect(await w.erase(DID)).toBe("failed");
+    expect(w.left()).toEqual([`${VALUE}/k.b`]);
+  });
+
+  describe.each([
+    ["an empty cursor", ""],
+    ["the same cursor over and over", "again"],
+  ])("where a list ends with %s", (_what, end) => {
+    const KEPT = [[`${VALUE}/k.a`, "sh.unset.card/1"]];
+
+    test("the list of all: every type it knows goes, and it is not done", async () => {
+      const w = world(KEPT, { cursor: (one) => (listsWhole(one) ? end : undefined) });
+      expect(await w.erase(DID)).toBe("failed");
+      expect(w.left()).toEqual([]);
+      const types = new Set(w.asked.filter(({ space }) => space !== "").map(({ collection }) => collection));
+      expect(types).toEqual(new Set([null, ...UNSET_RECORD_COLLECTIONS]));
+    });
+
+    test("a type's own list alone: what it names goes with the rest, and it is not done", async () => {
+      const w = world(KEPT, { cursor: ({ collection }) => (collection === VALUE ? end : undefined) });
+      expect(await w.erase(DID)).toBe("failed");
+      expect(w.left()).toEqual([]);
+    });
+
+    test("the last look alone: it is not done", async () => {
+      let looks = 0;
+      const w = world(KEPT, { cursor: (one) => (listsWhole(one) && (looks += 1) > 1 ? end : undefined) });
+      expect(await w.erase(DID)).toBe("failed");
+      expect(looks).toBeGreaterThan(1);
+    });
+
+    test("the list of the spaces: it is not done", async () => {
+      const w = world([[]], { cursor: ({ nsid }) => (nsid === "com.atproto.space.listSpaces" ? end : undefined) });
+      expect(await w.erase(DID)).toBe("failed");
+    });
+  });
+
+  test("deletes what lies in one with more than it reads to find out what is there", async () => {
+    const many = Array.from({ length: 10_050 }, (_, n) => `com.example.other/${n}`);
+    const w = world([[...many, `${VALUE}/k.a`, "sh.unset.gone.since/1"]]);
+    expect(await w.erase(DID)).toBe("ok");
+    expect(w.left()).toHaveLength(many.length);
+  });
+});
+
 describe("clearing a member's records once their sign-in lock is lost", () => {
   const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
   const FILE_CID = "bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq";
