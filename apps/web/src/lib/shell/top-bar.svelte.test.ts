@@ -65,7 +65,7 @@ test("Hide counts leaves the number off the bell and its name", () => {
 });
 
 test.each([false, true])(
-  "opening the bell only shows it: nothing is sent and the badge stays (counts hidden: %s)",
+  "opening the bell marks nothing and the badge stays (counts hidden: %s)",
   async (hideCounts) => {
     const entries = Array.from({ length: 5 }, (_, n) =>
       viewOf({
@@ -79,8 +79,18 @@ test.each([false, true])(
         seen: false,
       }),
     ).filter((entry) => entry !== undefined);
-    const sent = vi.fn((event: Event) => event.preventDefault());
-    document.addEventListener("submit", sent);
+    // Whatever could mark: a form sent, or a request of a script's own that is no plain read.
+    const marking = vi.fn();
+    const submitted = (event: Event) => {
+      event.preventDefault();
+      marking();
+    };
+    document.addEventListener("submit", submitted);
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      if (method.toUpperCase() !== "GET") marking();
+      return Response.json(null, { status: 503 });
+    });
     Object.assign(page.data, { hideCounts });
     const bell = { state: "ready", entries, count: 7, more: true, heldBack: false } as const;
     const { container } = render(TopBar, { props: { shell: shellFor(true), bell } });
@@ -89,10 +99,10 @@ test.each([false, true])(
     const panel = container.querySelector("#notifications-menu") as HTMLElement;
     panel.dispatchEvent(Object.assign(new Event("toggle"), { newState: "open" }));
     await tick();
-    expect(sent).not.toHaveBeenCalled();
-    expect(panel.querySelector("form")).toBeNull();
+    expect(marking).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
-    document.removeEventListener("submit", sent);
+    document.removeEventListener("submit", submitted);
+    vi.unstubAllGlobals();
     Object.assign(page.data, { hideCounts: false });
   },
 );
