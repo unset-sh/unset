@@ -24,6 +24,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/app-tests/card-visibility.integration.test.ts",
       "apps/api/src/app-tests/chat-contact.integration.test.ts",
       "apps/api/src/app-tests/factor-*.integration.test.ts",
+      "apps/api/src/app-tests/health.integration.test.ts",
       "apps/api/src/app-tests/plugin-permissions.integration.test.ts",
       "apps/api/src/app-tests/plugin-sdk.integration.test.ts",
       "apps/api/src/app-tests/profile-permissions.integration.test.ts",
@@ -46,6 +47,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     start: "docker compose up -d valkey",
     files: [
       "apps/api/src/main.test.ts",
+      "apps/api/src/libs/postgres/data-list.integration.test.ts",
       "apps/api/src/libs/valkey/*.test.ts",
       "apps/api/src/wiring/cleanup.integration.test.ts",
       "apps/api/src/wiring/{graph,page}-job.integration.test.ts",
