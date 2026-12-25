@@ -32,7 +32,7 @@ type When = "waiting" | "cut" | "late";
 
 /**
  * `ports`, whose members' own records refuse what left before another write or `refuseLate` landed there, as the fence has
- * a space do (libs/atproto/pds/space-repo.ts `createFencedRecords`). `leaving` runs once a write has left, before it lands.
+ * a space do (libs/atproto/pds/space-repo.ts `createPrivateRecords`). `leaving` runs once a write has left, before it lands.
  */
 function fenced(own: GraphPorts["own"], ends: Map<Did, number>, leaving: () => Promise<void>): GraphPorts["own"] {
   const landing = async <T>(did: Did, land: () => Promise<T>) => {

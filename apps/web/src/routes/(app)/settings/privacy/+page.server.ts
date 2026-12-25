@@ -1,26 +1,18 @@
 // GET and POST /settings/privacy: who sees the member's profile, public copies of follows and friends, and search and
 // AI listing. Backend keeps the audience on the main page record and the authorizer, the opt-ins in the private space,
-// and the Search and AI choices in its database. The opt-ins are read apart, so their failure leaves the audience usable.
+// and the Search and AI choices in its database. The audience and those two copies are setup's too (audience-form.ts).
 import { type Cookies, type RequestEvent, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { LABELS } from "#lib/image-library/sensitive.ts";
 import { parseSearchForm } from "#lib/profile/search-choices.ts";
-import type {
-  PictureChoice,
-  Preferences,
-  SearchChoices,
-  SensitivePictures,
-  Visibility,
-} from "#lib/server/accounts/index.ts";
+import type { PictureChoice, Preferences, SearchChoices, SensitivePictures } from "#lib/server/accounts/index.ts";
+import { AUDIENCES, edited, readAudience, saveAudience } from "#lib/server/audience-form.ts";
 import { services } from "#lib/server/compose.ts";
 import { only } from "#lib/server/only.ts";
 import { config } from "#lib/server/runtime.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions } from "./$types";
 import { memberOf, shown } from "#lib/server/route.ts";
-
-/** The audiences a member can choose; `signed-in` and `owner-only` are older values the API still reads. */
-const AUDIENCES: ReadonlySet<string> = new Set<Visibility>(["public", "followers", "friends", "chosen", "only-me"]);
 
 const FRIEND_REQUESTS: ReadonlySet<string> = new Set(["anyone", "followers", "nobody"]);
 
@@ -32,12 +24,9 @@ const NAMED_PEOPLE = 50;
 
 export const load = async ({ locals, cookies }: Pick<RequestEvent, "locals" | "cookies">) => {
   const member = memberOf(locals);
-  const [read, search, preferences, chosen] = await Promise.all([
-    services().accounts.visibility(member.token, locals.deadline),
+  const [{ audience, preferences }, search, chosen] = await Promise.all([
+    readAudience({ locals, cookies }),
     services().accounts.searchChoices(member.token, locals.deadline),
-    services()
-      .accounts.preferences(member.token, locals.deadline)
-      .catch(() => null),
     services()
       .accounts.chosen(member.token, locals.deadline)
       .catch(() => null),
@@ -56,56 +45,19 @@ export const load = async ({ locals, cookies }: Pick<RequestEvent, "locals" | "c
         }),
       )
     : null;
-  const lists =
-    preferences?.ok === true
-      ? { publicFollows: preferences.preferences.publicFollows, publicFriends: preferences.preferences.publicFriends }
-      : null;
-  const connections =
-    preferences?.ok === true
-      ? {
-          friendRequests: preferences.preferences.friendRequests,
-          followerCount: preferences.preferences.followerCount,
-        }
-      : null;
-  const listsError =
-    preferences === null ? messageOf("privacy.unavailable") : preferences.ok ? null : shown(preferences, cookies);
   // Search and AI listing off for the whole site (staging): the choices are kept and do nothing yet, and the page says so.
   const siteListed = config.SEARCH_LISTING === "on";
   return {
-    // Older values read as what they now mean: `owner-only` is only-me, and nobody new is offered `signed-in`.
-    visibility: read.ok ? (read.visibility === "owner-only" ? "only-me" : read.visibility) : null,
-    /** The member never chose who sees their page. */
-    unchosen: read.ok && read.chosen === false,
-    /** The page was opened again outside unset, or opening it here did not finish: the level shown holds until they save. */
-    reopened: read.ok && read.unfinished === "conflict",
-    /** That is because their server was put back to an earlier state. */
-    putBack: read.ok && read.putBack === true,
-    /** A change to fewer people is not over: others may still see cards outside unset. */
-    moving: read.ok && read.unfinished === "moving",
-    /** Cards whose public copy stays until the member says which to keep. */
-    undecided: read.ok ? (read.undecided ?? 0) : 0,
-    lists,
-    listsError,
-    connections,
-    externalContent: preferences?.ok === true ? preferences.preferences.externalContent : null,
-    sensitivePictures: preferences?.ok === true ? preferences.preferences.sensitivePictures : null,
+    ...audience,
+    connections: preferences === null ? null : only(preferences, "friendRequests", "followerCount"),
+    externalContent: preferences?.externalContent ?? null,
+    sensitivePictures: preferences?.sensitivePictures ?? null,
     people,
-    error: read.ok ? null : shown(read, cookies),
     search: search.ok ? only(search.choices, "searchEngines", "aiSearch", "title", "description") : null,
     searchError: search.ok ? null : shown(search, cookies),
     siteListed,
   };
 };
-
-/**
- * The fields the member changed: each form field carries the value it was rendered with as `<name>Was`, so a tab left
- * open while another saved sends only what was edited in it and cannot put back a setting it did not touch.
- */
-function edited<T extends Record<string, string>>(form: FormData, fields: T): Partial<T> {
-  return Object.fromEntries(
-    Object.entries(fields).filter(([name, value]) => form.get(`${name}Was`) !== value),
-  ) as Partial<T>;
-}
 
 /**
  * What the member was shown for the fields `edit` changes, so that the save stops at a choice made since then. The API
@@ -198,38 +150,7 @@ export const actions = {
     if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { picturesError: shown(saved, cookies) });
     return { picturesSaved: true };
   },
-  visibility: async ({ request, locals, cookies }: Pick<RequestEvent, "request" | "locals" | "cookies">) => {
-    const member = memberOf(locals);
-    const form = await request.formData();
-    const chosen = single(form, "visibility");
-    if (chosen === null || !AUDIENCES.has(chosen)) return fail(400, { error: messageOf("profile.invalid") });
-    const saved = await services().accounts.setVisibility(member.token, chosen as Visibility, locals.deadline);
-    if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { error: shown(saved, cookies) });
-    // Unchecked boxes send nothing; each box shown sends what it was rendered with, so one not shown is left alone.
-    const boxes = Object.fromEntries(
-      ["publicFollows", "publicFriends"]
-        .filter((name) => form.has(`${name}Was`))
-        .map((name) => [name, String(form.has(name))]),
-    );
-    const lists = Object.fromEntries(
-      Object.entries(edited(form, boxes)).map(([name, on]) => [name, on === "true"]),
-    ) as Partial<Pick<Preferences, "publicFollows" | "publicFriends">>;
-    if (Object.keys(lists).length > 0) {
-      const was = Object.fromEntries(Object.entries(lists).map(([name, on]) => [name, !on]));
-      const listsSaved = await services().accounts.setPreferences(member.token, { ...lists, was }, locals.deadline);
-      if (!listsSaved.ok) return fail(ERROR_CODES[listsSaved.code].status, { error: shown(listsSaved, cookies) });
-    }
-    return {
-      saved: saved.visibility,
-      unmoved: saved.unmoved ?? 0,
-      finishing: saved.unfinished === "moving",
-      undecided: saved.undecided ?? 0,
-      late: saved.late === true,
-      picturesPublic: saved.picturesPublic === true,
-      picturesStay: saved.picturesStay,
-      picturesRetried: saved.picturesRetried === true,
-    };
-  },
+  visibility: saveAudience,
 
   search: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);

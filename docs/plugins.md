@@ -288,8 +288,9 @@ member removes the plugin or their account ends. With it on:
   deletion that is unfinished: they are in the export, no plugin reads or adds to them, and the next try of the erasure
   or the member's own button in Settings deletes them.
 - The data export has each such space. When one cannot be read it says the plugin spaces are unavailable. Settings and
-  the export read at most 100 spaces and about 16 MB (`MAX_KEPT_SPACES`), four at a time, those that can be a plugin's
-  first. When there is more, as when another app made thousands, both show what was read and say that it is not all.
+  the export read at most 100 spaces and about 16 MB (`MAX_KEPT_SPACES`), four at a time: unfinished deletions first,
+  then those that can be a plugin's. When there is more, as when another app made thousands, both show what was read
+  and say that it is not all.
 
 `apps/api/src/wiring/plugin-spaces.check.ts` (`bun run check:pds`) holds this to a real data server.
 

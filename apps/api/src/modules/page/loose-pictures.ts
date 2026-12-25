@@ -314,9 +314,7 @@ export async function moveLoosePictures(
     }
 
     const deletes: DocumentWrite[] = [];
-    for (const [at, each] of staying()
-      .filter((one) => kept.includes(one))
-      .entries()) {
+    for (const [at, each] of kept.filter(({ uri }) => !stuck.has(uri)).entries()) {
       if (deletes.length === AT_ONCE || (at > 0 && late())) {
         postponed = true;
         break;

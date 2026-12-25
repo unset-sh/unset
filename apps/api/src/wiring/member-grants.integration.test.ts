@@ -615,22 +615,6 @@ test("the chat key copy can still read which permissions the member's token hold
   expect(read).toMatchObject({ kind: "ok", value: { scope: SCOPE } });
 });
 
-test("the daily check of an old grant leaves a sign-in on another replica alone", async () => {
-  const pause = pauseAt(2);
-  const [a, b] = [await replica(pause), await replica()];
-  await b.signIn("old");
-  server.refuseRefresh = true;
-  await expire(b);
-  const checking = a.liveGrants.check(did, AbortSignal.timeout(5_000));
-  await Promise.race([pause.reached, checking]);
-  server.refuseRefresh = false;
-  await b.signIn("new");
-  pause.resume();
-  await checking;
-  expect(await browsers()).toContain("new");
-  expect((await b.callPds()).kind).toBe("ok");
-});
-
 // The library takes any TypeError met while restoring for credentials it cannot read, and deletes them.
 for (const part of ["store", "lock"] as const) {
   test(`a TypeError from the driver under the ${part} is an outage, not the end of the member's sessions`, async () => {

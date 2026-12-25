@@ -8,6 +8,7 @@ import type { Did } from "../shared/identity/index.ts";
 import { createDiscoverability } from "../modules/profile/discoverability/discoverability.ts";
 import { createProfiles } from "../modules/profile/operations.ts";
 import { createStyles, STYLE_COLLECTION, STYLE_KEY } from "../shared/documents/style.ts";
+import { createVersionedRecord } from "../shared/documents/record-store.ts";
 import type { Images } from "./images.ts";
 import type { PageCards } from "./page-cards.ts";
 import type { PageJob } from "./page-job.ts";
@@ -61,8 +62,7 @@ export function wirePages(
   });
   const styles = createStyles(
     pageCards.public,
-    createRecordStore(pdsCall, { collection: STYLE_COLLECTION, rkey: STYLE_KEY }),
-    () => new Date().toISOString(),
+    createVersionedRecord(createRecordStore(pdsCall, { collection: STYLE_COLLECTION, rkey: STYLE_KEY })),
   );
   const profileChanged = (did: Did): void => raisePluginEvent(did, "sh.unset.plugin.event.profileChanged", new Date());
   /** Leaves what a request could not finish to the page job: the row first, then the prompt. */

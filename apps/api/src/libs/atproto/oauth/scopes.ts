@@ -64,9 +64,10 @@ export const PLUGIN_SPACE = "sh.unset.space.plugin";
 export const PLUGIN_SPACES_SCOPE = `space:${PLUGIN_SPACE}?collection=${sh.unset.fence.$type}&collection=${sh.unset.plugin.value.$type}&manage=create`;
 
 /**
- * The member's chosen look (shared/documents/style.ts): an accent and a typeface pairing, public in their repo.
+ * The earlier record of a member's look (shared/documents/style.ts): deleted when the look moves into their page, and
+ * with the account. Nothing writes one any more.
  */
-export const STYLE_SCOPE = `repo:${sh.unset.actor.style.$type}`;
+export const EARLIER_LOOK_SCOPE = `repo:${sh.unset.actor.style.$type}?action=delete`;
 
 /** Public protocol discovery declaration. Existing grants need renewed consent before publishing it. */
 export const GRAPH_DECLARATION_SCOPE = `repo:${sh.unset.graph.declaration.$type}`;
@@ -169,7 +170,7 @@ export const SCOPE = [
   "atproto",
   ...PAGE_NSIDS.map((nsid) => `repo:${nsid}`),
   ...PICTURE_SCOPES,
-  STYLE_SCOPE,
+  EARLIER_LOOK_SCOPE,
   KEY_COPY_BLOB_SCOPE,
   GRAPH_DECLARATION_SCOPE,
   ...GRAPH_PUBLIC_SCOPES,

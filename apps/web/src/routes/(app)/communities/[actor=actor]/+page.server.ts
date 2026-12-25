@@ -14,7 +14,7 @@ import { refusalCode } from "#lib/server/route.ts";
 import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
 import { pageSubject } from "#lib/bookmarks/subject.ts";
 import { outsideAction, viewerChoicesOf } from "#lib/server/outside-content.ts";
-import { COMMUNITY_TABS, tabOf as cardTabOf, type CommunityTab } from "#lib/community-tabs.ts";
+import { COMMUNITY_TABS, editedTab, tabOf, type CommunityTab } from "#lib/community-tabs.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 type Standing = Extract<Awaited<ReturnType<Accounts["communityStanding"]>>, { ok: true }>["standing"];
@@ -38,15 +38,20 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
   const accounts = services().accounts;
   const did = read.community.did;
   const member = locals.member;
+  const asked = url.searchParams.get("tab");
   const [standing, bookmark, choices] = await Promise.all([
     member === undefined ? null : accounts.communityStanding(member.token, did, "read", locals.deadline),
     bookmarkOf(member, pageSubject(did), locals.deadline),
-    viewerChoicesOf(member, locals.deadline),
+    // They are about cards, which Activity has none of.
+    viewerChoicesOf(asked === "activity" ? undefined : member, locals.deadline),
   ]);
   const isMember = standing?.ok === true && standing.standing.status === "member";
   const shown: readonly CommunityTab[] = ["members", ...(standing?.ok === true ? standing.standing.tabs : [])];
-  const tab = tabOf(url, shown);
-  const editing = url.searchParams.has("edit") && member !== undefined && isMember && tab !== "activity";
+  const tab: CommunityTab | "activity" = asked === "activity" ? asked : tabOf(asked, shown);
+  // Reading falls back to Public, an edit does not: its cards would be saved to a page nobody asked for.
+  const edits = url.searchParams.has("edit");
+  const editsOther = edits && editedTab(url.searchParams) !== tab;
+  const editing = edits && !editsOther && member !== undefined && isMember && tab !== "activity";
   const cursor = url.searchParams.get("cursor") ?? undefined;
   const membersFrom = url.searchParams.get("members") ?? undefined;
   const [cards, members, owned, activity] = await Promise.all([
@@ -86,6 +91,8 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     membersEarlier: membersFrom !== undefined,
     /** The tab's cards with their keys, while an admin edits it (?edit); null otherwise. */
     editing: owned?.ok ? owned.cards : null,
+    /** ?edit names another tab than the one shown, or more than one: nothing is edited. */
+    editsOther,
     editProblem: owned != null && !owned.ok ? messageOf(refusalCode(owned, cookies)) : null,
     problem: standing !== null && !standing.ok ? messageOf(refusalCode(standing, cookies)) : null,
     /** The member's sign-in predates the pictures scope: the tab or its editor asks them to sign in again. */
@@ -96,13 +103,6 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     /** How a labelled card's pictures show for this viewer: shown, blurred or hidden. */
     sensitivePictures: choices.sensitivePictures,
   };
-};
-
-type Tab = CommunityTab | "activity";
-
-const tabOf = (url: URL, shown: readonly CommunityTab[]): Tab => {
-  const asked = url.searchParams.get("tab");
-  return asked === "activity" ? asked : cardTabOf(asked, shown);
 };
 
 /** Joins the community, leaves it, or withdraws the ask; the page then shows where the member stands. */
@@ -151,13 +151,13 @@ const TAB_CODES: SaveCodes = {
 
 /**
  * Saves the tab the editor shows (?tab), as the group; the API refuses anyone the host lets write nothing there. A
- * save that names no tab there is, as an editor opened before the Public tab was named, is not taken for any.
+ * save that names no one tab there is, as an editor opened before the Public tab was named, is not taken for any.
  */
 async function saveTab({ params, locals, request, url }: Parameters<Actions[string]>[0]) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
-  const asked = url.searchParams.get("tab");
-  const tab = COMMUNITY_TABS.find((each) => each === asked);
+  const asked = url.searchParams.getAll("tab");
+  const tab = COMMUNITY_TABS.find((each) => asked.length === 1 && each === asked[0]);
   if (tab === undefined)
     return fail(ERROR_CODES["community.changed"].status, { error: messageOf("community.changed"), save: null });
   const opened = await openedCommunity({ params, locals, url });

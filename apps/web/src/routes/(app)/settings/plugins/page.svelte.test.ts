@@ -1,13 +1,23 @@
 // Settings › Plugins, for an installed plugin whose newer version asks for more.
 import { render, screen, within } from "@testing-library/svelte";
 import { expect, test } from "vitest";
+import type { ActionData } from "./$types";
 import Page from "./+page.svelte";
+
+/** What the install action answers with when it asks what happens to what the plugin stored. */
+const asked = (ticked: string[]): ActionData => ({
+  pluginError: "Choose.",
+  stepUp: false,
+  changed: false,
+  keptFor: { name: "hello", author: "did:web:unset.sh", ticked },
+});
 
 const plugin = {
   name: "hello",
   title: "Hello",
   version: "2.1.0",
   description: "Says hello.",
+  author: "did:web:unset.sh",
   ui: "a".repeat(64),
   operations: [
     { id: "sh.unset.plugin.profile.read", consent: "Read your profile" },
@@ -41,6 +51,24 @@ test("a plugin switched off for everyone says so; it cannot be added, and an ins
     props: { data: { stored: [], valuesStay: false, plugins: [absent] } as never, params: {}, form: null },
   });
   expect(screen.getByRole("button", { name: "Add Hello" })).toBeDisabled();
+});
+
+test.each([
+  ["its author changed", { authorChanged: true }],
+  ["the consent lapsed", { askAgain: true }],
+])("a plugin switched off for everyone after %s can be removed, but not added or narrowed", (_why, state) => {
+  const off = {
+    ...plugin,
+    switchedOff: true,
+    openable: false,
+    installation: { ...plugin.installation, ...state },
+  };
+  render(Page, {
+    props: { data: { stored: [], plugins: [off] } as never, params: {}, form: null },
+  });
+  expect(screen.getByText(/Hello is switched off for everyone right now/)).not.toHaveTextContent("take back");
+  expect(screen.getByRole("button", { name: "Add Hello" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Remove Hello" })).toBeEnabled();
 });
 
 test("an installed plugin that is no longer offered can be removed, and not added or opened", () => {
@@ -88,8 +116,9 @@ test("a refusal that asks to confirm shows the confirm step as plain forms, and 
       form: { checked: true },
     },
   });
+  // It follows a refused deletion of what a plugin stored as well as a refused permission.
   expect(
-    screen.getByText("Confirmed for the next five minutes. Then save the plugin's permissions again."),
+    screen.getByText("Confirmed for the next five minutes. Then repeat the action you chose."),
   ).toBeInTheDocument();
 });
 
@@ -137,7 +166,7 @@ test("a plugin that stored something before asks what happens to it, and keeps w
     props: {
       data: { stored: [], valuesStay: true, plugins: [absent] } as never,
       params: {},
-      form: { pluginError: "Choose.", stepUp: false, keptFor: "hello", ticked: ["sh.unset.plugin.notify"] } as never,
+      form: asked(["sh.unset.plugin.notify"]),
     },
   });
   expect(screen.getByRole("button", { name: "Add and give it back" })).toHaveValue("use");
@@ -154,9 +183,8 @@ test("one whose removal did not finish is asked the same when it is added again,
     openable: false,
     installation: { ...plugin.installation, enabled: false },
   };
-  const form = { pluginError: "Choose.", stepUp: false, keptFor: "hello", ticked: [] };
   render(Page, {
-    props: { data: { stored: [], valuesStay: true, plugins: [unfinished] } as never, params: {}, form: form },
+    props: { data: { stored: [], valuesStay: true, plugins: [unfinished] } as never, params: {}, form: asked([]) },
   });
   const use = screen.getByRole<HTMLButtonElement>("button", { name: "Add and give it back" });
   expect(use.closest("details")).toHaveAttribute("open");
@@ -167,8 +195,8 @@ test("one whose removal did not finish is asked the same when it is added again,
 
 test("what plugins stored is listed whether or not the plugin is there, and can be deleted", () => {
   const stored = [
-    { key: "gone:did:web:unset.sh", name: "gone", author: "did:web:unset.sh", installed: false, deleting: true },
-    { key: "Odd", installed: false, deleting: false },
+    { key: "gone:did:web:unset.sh", name: "gone", author: "did:web:unset.sh", deleting: true },
+    { key: "Odd", deleting: false },
   ];
   const { unmount } = render(Page, {
     props: { data: { stored, valuesStay: true, plugins: [], withdrawn: [] } as never, params: {}, form: null },

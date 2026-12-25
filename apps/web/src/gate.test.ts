@@ -409,8 +409,7 @@ describe("requests", () => {
       fields.append("enabledSources", `src${String(index).padStart(3, "0")}${"界".repeat(94)}`);
     for (let index = 0; index < 1000; index++)
       fields.append("removeUnavailable", `old${String(index).padStart(4, "0")}${"界".repeat(93)}`);
-    const body = fields.toString();
-    const length = Buffer.byteLength(body);
+    const length = Buffer.byteLength(fields.toString());
     expect(length).toBeGreaterThan(1024 * 1024);
     expect(length).toBeLessThan(SEARCH_SETTINGS_MAX_BODY);
     const headers = {
@@ -420,8 +419,10 @@ describe("requests", () => {
       "content-type": "application/x-www-form-urlencoded",
       "content-length": String(length),
     };
-    // Reaching the sign-in gate proves the real built route accepted this declared form size before authentication.
-    const accepted = await call("/settings/search?/save", { method: "POST", headers, body });
+    // Reaching the sign-in gate proves the real built route accepted this declared form size before authentication. The
+    // headers alone are sent: nobody reads the form there, and the server closes the connection on one still sending.
+    // requests.test.ts sends such a form whole.
+    const accepted = await call("/settings/search?/save", { method: "POST", headers });
     expect(accepted.status).toBe(303);
     expect(accepted.headers.location).toBe("/login");
     expect(

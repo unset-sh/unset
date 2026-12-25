@@ -198,13 +198,20 @@ describe("a member's dealings with groups", () => {
     expect(await port.answer(ME, GROUP, ASKER, true)).toEqual({ ok: true, value: null });
     expect(asked).toEqual([]);
     expect(wrote).toHaveLength(1);
-    expect(wrote[0]).toMatchObject({
+    expect(wrote[0]).toEqual({
       space: `at:space/${GROUP}/org.atgrp.members/self`,
       path: "/xrpc/com.atproto.space.applyWrites",
       body: {
         space: `at:space/${GROUP}/org.atgrp.members/self`,
         repo: GROUP,
-        writes: [{ collection: "org.atgrp.membership", rkey: ASKER, value: { roles: ["member"] } }],
+        writes: [
+          {
+            $type: "com.atproto.space.applyWrites#create",
+            collection: "org.atgrp.membership",
+            rkey: ASKER,
+            value: { $type: "org.atgrp.membership", roles: ["member"], createdAt: expect.any(String) as string },
+          },
+        ],
       },
     });
   });

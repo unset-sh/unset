@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { settingsTitle } from "#lib/shell/settings.ts";
   import { pending } from "#lib/components/pending.ts";
   // Settings › Accessibility: motion, text size, contrast and a Read aloud button, as a plain form, so it works with no
   // script. The page the save reloads already follows the new choices: the server names them on the html element.
@@ -16,8 +15,6 @@
   let { data, form }: PageProps = $props();
   const current = $derived(form?.saved ?? data.access);
 </script>
-
-<svelte:head><title>{settingsTitle("/(app)/settings/accessibility")}</title></svelte:head>
 
 <Card.Root class="w-full" role="region" aria-labelledby="accessibility-title">
   <Card.Header>

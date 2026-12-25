@@ -141,12 +141,11 @@ mapper in `src/shared/http/`:
   authenticity: the API still verifies the signature and live session.
 - A session ends seven days after its last renewal; a use at least a day after the last renewal renews it.
   It does not end with its AT Protocol grant: a member whose grant ended stays signed in, and what needs their PDS
-  answers `session_ended` until they reconnect. The hourly session sweep refreshes, through the member's PDS, up to 50 grants a run whose token set was
-  last stored more than a day ago and that still carry a live session; a refused refresh deletes the grant
-  alone. Each refresh waits at most five seconds and a run's refreshes stop after 20; a PDS that does not
-  answer is left out of the following runs for a day, so unreachable servers never take the places of reachable ones.
-  That wait is kept in each API replica's memory. While a PDS cannot be reached its grant cannot be refreshed or found
-  revoked, so a revocation is seen at most about a day after the PDS answers again.
+  answers `session_ended` until they reconnect. Unset does not ask a PDS whether a grant still holds: it notices a
+  revocation when it next uses the grant, for a request or for background work, and then deletes the grant alone. A
+  PDS that goes on taking an access token it has already given out may let that be noticed only once the token has run
+  out. A PDS that does not answer has refused nothing, and the grant stays. The hourly session sweep ends the grant of
+  a member whose last session is over.
   The callback returns `{sessionToken, expiresAt}` using the created session's expiry. `/me/session` returns
   `{did, expiresAt, email}` after reading the current session. Both expiry values are UTC ISO date-times with four-digit
   years in `Date.toISOString()` form. Web keeps no kept answer past it. Its cookie is set

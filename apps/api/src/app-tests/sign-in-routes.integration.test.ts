@@ -228,7 +228,7 @@ describe("a database from before sign-ins had names, brought up to date", () => 
   /** The newest migration such a database has. */
   const NEWEST = "20261223175004_notice_arrival";
 
-  test("keeps members signed in, finishes the deletion that waits, and ends the sign-ins under way", async () => {
+  test("keeps members signed in and a waiting deletion on record, and ends the sign-ins under way", async () => {
     database = await postgres.olderDatabase(NEWEST);
     await signUp(sql, ann, bob);
     await sql(`UPDATE auth."user" SET "createdAt" = now() - interval '1 day'`);
@@ -252,6 +252,14 @@ describe("a database from before sign-ins had names, brought up to date", () => 
     expect(await comeBack(late, nonce)).toMatchObject({ status: 400, code: "expired" });
     expect(await comeBack(await begin(nonce, ann), nonce)).toMatchObject({ status: 200 });
 
+    // It was kept without the id of its account, so it may be about one before this: a person decides.
+    expect(await api.finishDeletions()).toBe(0);
+    expect(await count(`auth.account WHERE "accountId" = '${bob}'`)).toBe(1);
+    expect(await count(`app.erasure_pending WHERE did = '${bob}'`)).toBe(1);
+    expect((await comeBack(await begin(nonce, bob), nonce)).status).not.toBe(200);
+    // With the id written in, it is finished.
+    await sql(`UPDATE app.erasure_pending SET next_at = now(),
+      user_id = (SELECT "userId" FROM auth.account WHERE "accountId" = '${bob}') WHERE did = '${bob}'`);
     expect(await api.finishDeletions()).toBe(1);
     expect(await count(`auth.account WHERE "accountId" = '${bob}'`)).toBe(0);
     expect(await count(`app.oauth_session WHERE did = '${bob}'`)).toBe(0);

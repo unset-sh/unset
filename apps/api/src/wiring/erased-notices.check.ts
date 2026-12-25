@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { agentOf, newAccount } from "../libs/atproto/accounts.check.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
-import { createFencedRecords, createForeignSpaceWrites, newRecordKey } from "../libs/atproto/pds/space-repo.ts";
+import { createPrivateRecords, createForeignSpaceWrites, newRecordKey } from "../libs/atproto/pds/space-repo.ts";
 import { recordsIn, signedIn } from "../libs/atproto/signed-in.check.ts";
 import { createGraph } from "../modules/graph/graph.ts";
 import { inboxOf, world } from "../modules/graph/test-world.ts";
@@ -37,7 +37,7 @@ test.each([
       ...w.ports,
       newKey: newRecordKey,
       foreign: createForeignSpaceWrites(m.pdsCall),
-      own: createFencedRecords(m.pdsCall),
+      own: createPrivateRecords(m.pdsCall),
     });
     const inbox = inboxOf(other);
     w.spaces.set(`${inboxOf(m.did)} ${other} ${FRIEND_REQUEST} self`, {

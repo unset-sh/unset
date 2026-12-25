@@ -66,7 +66,7 @@
   const editing = $derived.by(() => {
     if (data.editing !== null) lastRead = { where, cards: data.editing };
     else if (!page.url.searchParams.has("edit")) lastRead = null;
-    return data.editing ?? (lastRead?.where === where ? lastRead.cards : null);
+    return data.editing ?? (!data.editsOther && lastRead?.where === where ? lastRead.cards : null);
   });
   /** The page's own address, without the tab, an edit or a form action a visit happened to carry. */
   const link = $derived(`${page.url.origin}${page.url.pathname}`);
@@ -113,7 +113,7 @@
       {/if}
       {#if editing !== null}
         <IconButton href={here} variant="secondary" icon="edit" label="Stop editing" />
-      {:else if admin}
+      {:else if admin && data.tab !== "activity"}
         <IconButton href={editHref} variant="ghost" icon="edit" label="Edit page" />
       {/if}
       {#if admin}
@@ -175,6 +175,9 @@
         {/each}
       </nav>
     </div>
+    {#if data.editProblem !== null && editing === null && !data.signInAgain}
+      <LoadProblem title="This page's cards couldn't be loaded for editing" />
+    {/if}
     {#if data.tab === "activity"}
       {#if data.activityProblem}
         <LoadProblem title="This community's activity couldn't be loaded" />
@@ -210,10 +213,7 @@
           <p class="text-sm text-muted-foreground">Some older activity may not be shown.</p>
         {/if}
       {/if}
-    {:else if data.editProblem !== null && editing === null && !data.signInAgain}
-      <LoadProblem title="This page's cards couldn't be loaded for editing" />
-    {/if}
-    {#if editing !== null}
+    {:else if editing !== null}
       <noscript><p class="text-sm">Editing this page needs JavaScript. Turn it on to change these cards.</p></noscript>
       <!-- One editor for one tab of one community: another's never opens with these cards' unsaved words. -->
       {#key where}

@@ -16,7 +16,7 @@ import type { PublicPages } from "../../shared/authz/public-page.ts";
 import { addressIn, createVisibleCards } from "./visible-cards.ts";
 import { OPEN_SCREEN, saveScreened, type TextScreen, type Where } from "../../shared/text-safety/screen.ts";
 import { PROFILE_COLLECTION } from "../../shared/records/profile.ts";
-import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../shared/http/problem.ts";
+import { ALWAYS, fieldProblem, problem, refuseStore, UNTRUSTED_ORIGIN } from "../../shared/http/problem.ts";
 import { unreachable } from "../../utils/unreachable.ts";
 import { within } from "../../utils/within.ts";
 import type { SessionsPort } from "../session/contracts.ts";
@@ -137,20 +137,7 @@ export function plugin({
       async ({ session, status }) => {
         const result = await profiles.get(session.did);
         if (result.ok) return result.profile;
-        const { reason } = result;
-        switch (reason) {
-          case "session_ended":
-            return status(401, problem(401, reason));
-          case "scope_missing":
-            return status(403, problem(403, reason));
-          case "failed":
-            return status(502, problem(502, reason));
-          case "pds_unreachable":
-            return status(503, problem(503, reason));
-          default:
-            // A new failure reason is `never` only once it has a case above, so it fails the type check until then.
-            return unreachable(reason);
-        }
+        return refuseStore(status, result.reason);
       },
     )
     .patch(
@@ -199,21 +186,8 @@ export function plugin({
             ? status(503, problem(503, result.code))
             : status(400, fieldProblem(400, result.code, "avatar"));
         }
-        const { reason } = result;
-        switch (reason) {
-          case "session_ended":
-            return status(401, problem(401, reason));
-          case "scope_missing":
-            return status(403, problem(403, reason));
-          case "conflict":
-            return status(409, problem(409, reason));
-          case "failed":
-            return status(502, problem(502, reason));
-          case "pds_unreachable":
-            return status(503, problem(503, reason));
-          default:
-            return unreachable(reason);
-        }
+        if (result.reason === "conflict") return status(409, problem(409, "conflict"));
+        return refuseStore(status, result.reason);
       },
     )
     .get(

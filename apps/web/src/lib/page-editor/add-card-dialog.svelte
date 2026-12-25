@@ -2,17 +2,14 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
-  import { CARD_KINDS, type KIND_ORDER } from "#lib/components/cards/registry.ts";
+  import { CARD_KINDS, KIND_ORDER } from "#lib/components/cards/registry.ts";
 
   let {
     open = $bindable(),
-    kinds,
     onadd,
     onCloseAutoFocus,
   }: {
     open: boolean;
-    /** The kinds this page adds, in the registry's order. */
-    kinds: readonly (typeof KIND_ORDER)[number][];
     onadd: (kind: (typeof KIND_ORDER)[number]) => void;
     onCloseAutoFocus: (event: Event) => void | Promise<void>;
   } = $props();
@@ -37,7 +34,7 @@
     </Dialog.Header>
     <!-- Brand has no list-row recipe, so each kind is a ghost Button laid out as a row: icon, name, description. -->
     <div class="grid gap-1">
-      {#each kinds as kind (kind)}
+      {#each KIND_ORDER as kind (kind)}
         <Button
           type="button"
           variant="ghost"

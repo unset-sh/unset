@@ -82,6 +82,8 @@ export async function startSite(answer: Api, approved: (asked: URL) => string) {
   await new Promise<void>((done) => edge.listen(0, "127.0.0.1", done));
   const { port } = edge.address() as AddressInfo;
   return {
+    /** All web wrote to its log. */
+    log: web.log,
     /** What windows' scripts read, oldest first. */
     reads,
     /** Chromium's own rules: both names are this server, and its certificate is the one to take. */

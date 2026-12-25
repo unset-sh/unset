@@ -1,4 +1,4 @@
-import type { SearchCapabilities } from "./search.ts";
+import { MAX_SEARCH_SOURCES, type SearchCapabilities, type SearchCategory } from "./search.ts";
 
 export type SearchSourcePreferences = { searchEnabledEngines: string[]; searchDisabledEngines: string[] };
 
@@ -14,6 +14,14 @@ export function effectiveSearchSources(
         (engine.defaultEnabled || preferences.searchEnabledEngines.includes(engine.name)) &&
         !preferences.searchDisabledEngines.includes(engine.name),
     )
+    .map((engine) => engine.name);
+}
+
+/** Which of a member's sources a search in `category` asks: they may have saved more than it takes, so the first ones. */
+export function sourcesAsked(capabilities: SearchCapabilities, names: string[], category: SearchCategory): string[] {
+  return capabilities.engines
+    .filter((engine) => engine.available && engine.categories.includes(category) && names.includes(engine.name))
+    .slice(0, MAX_SEARCH_SOURCES)
     .map((engine) => engine.name);
 }
 

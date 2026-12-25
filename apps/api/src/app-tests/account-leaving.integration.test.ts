@@ -269,7 +269,8 @@ describe("someone who deleted their account and signs in again", () => {
     await admin(`SET session_replication_role = replica;
       INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${MEMBER}', now() - interval '1 hour', now())`);
     expect(await api.finishDeletions()).toBe(0);
-    expect(await admin(`SELECT count(*) FROM app.erasure_pending`)).toBe("0");
+    // Without the id of the account it is about, nobody can say that it is done.
+    expect(await admin(`SELECT count(*) FROM app.erasure_pending`)).toBe("1");
     expect([await api.signedInAs(token), await standing()]).toEqual([MEMBER, "gone"]);
   });
 

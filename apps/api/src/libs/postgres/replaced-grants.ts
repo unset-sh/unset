@@ -4,11 +4,12 @@
 // its own row here, not to the row it came from. One that did not open is kept as it was, sealed to that row, and may
 // open later: with the key ring corrected, or in a copy that has the key.
 // A grant is asked for until KEPT_DAYS are over and never after. It is deleted by the first hourly pass from then on.
-import { and, asc, count, desc, eq, isNotNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, lte, sql } from "drizzle-orm";
 import { compile, createDb, replacedGrant } from "@unset-sh/db";
 import type { JweSealer } from "@unset-sh/seal";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
+import { StoreError } from "../../shared/store-error.ts";
 import { createJweRows } from "./jwe-row.ts";
 import { failingAsStore } from "./oauth-stores.ts";
 import type { Pool } from "./pool.ts";
@@ -45,10 +46,12 @@ export function createReplacedGrantStore<V>(options: {
   const db = createDb(pool);
   const values = createJweRows<V>({ kind: "replaced", sealer, log });
   const asStored = createJweRows<V>({ kind: "session", sealer, log });
-  // The row has one of the two (`replaced_grant_one_value`).
-  type Row = { readonly id: string; readonly did: Did } & (
-    { readonly jwe: string; readonly stored_jwe: null } | { readonly jwe: null; readonly stored_jwe: string }
-  );
+  type Row = {
+    readonly id: string;
+    readonly did: string;
+    readonly jwe: string | null;
+    readonly stored_jwe: string | null;
+  };
   const columns = {
     id: replacedGrant.id,
     did: replacedGrant.did,
@@ -57,12 +60,16 @@ export function createReplacedGrantStore<V>(options: {
   };
   const over = sql`now() - make_interval(days => ${KEPT_DAYS}::int)`;
   const inTime = sql`${replacedGrant.replacedAt} > ${over}`;
-  const grantOf = (row: Row): ReplacedGrant<V> => {
-    const { id, did } = row;
-    const open = () =>
-      row.jwe === null ? asStored.openJwe(did, row.stored_jwe) : values.openJwe(ownedKey(did, id), row.jwe);
-    return { id, did, open };
-  };
+  const grantOf = ({ id, did, jwe, stored_jwe }: Row): ReplacedGrant<V> => ({
+    id,
+    did: did as Did,
+    async open() {
+      if (jwe !== null && stored_jwe === null) return values.openJwe(ownedKey(did, id), jwe);
+      if (jwe === null && stored_jwe !== null) return asStored.openJwe(did, stored_jwe);
+      // `replaced_grant_one_value` lets no such row in. Which value counts would be a guess, so none does.
+      throw new StoreError("store.unavailable");
+    },
+  });
   return failingAsStore({
     async of(did, limit) {
       const mine = db
@@ -70,7 +77,7 @@ export function createReplacedGrantStore<V>(options: {
         .from(replacedGrant)
         .where(and(eq(replacedGrant.did, did), inTime))
         .orderBy(desc(replacedGrant.replacedAt), asc(replacedGrant.id));
-      return (await compile<Row[]>(pool, limit === undefined ? mine : mine.limit(limit))).map(grantOf);
+      return (await (limit === undefined ? mine : mine.limit(limit))).map(grantOf);
     },
     async due(limit) {
       const waiting = and(sql`${replacedGrant.replacedAt} < now() - interval '1 minute'`, inTime);
@@ -124,7 +131,7 @@ export function createReplacedGrantStore<V>(options: {
       return rows.map(grantOf);
     },
     async ended(id) {
-      await compile(pool, db.delete(replacedGrant).where(eq(replacedGrant.id, id)));
+      await db.delete(replacedGrant).where(eq(replacedGrant.id, id));
     },
     async giveUp() {
       const gone = await compile<{ count: number }>(
@@ -134,14 +141,7 @@ export function createReplacedGrantStore<V>(options: {
       return gone.count;
     },
     async unopened() {
-      const [row] = await compile<{ count: number }[]>(
-        pool,
-        db
-          .select({ count: sql<number>`${count()}::int`.as("count") })
-          .from(replacedGrant)
-          .where(isNotNull(replacedGrant.storedJwe)),
-      );
-      return row?.count ?? 0;
+      return db.$count(replacedGrant, isNotNull(replacedGrant.storedJwe));
     },
   } satisfies ReplacedGrantStore<V>);
 }

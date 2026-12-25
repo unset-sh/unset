@@ -10,6 +10,7 @@ import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
+  DataUnavailable,
   InstallationChanged,
   InstallBody,
   InstallConflict,
@@ -20,14 +21,11 @@ import {
   PluginList,
   PluginParams,
   Refused,
-  RemoveUnavailable,
   SaveSettingsBody,
   SettingsBody,
   SettingsRefused,
-  SettingsUnavailable,
   StoredList,
   StoredParams,
-  StoredUnavailable,
   UiBody,
 } from "./model.ts";
 
@@ -185,7 +183,7 @@ export function plugin({
           401: Refused[401],
           403: Refused[403],
           404: Refused[404],
-          503: RemoveUnavailable,
+          503: DataUnavailable,
           ...ALWAYS,
         },
         detail: {
@@ -247,7 +245,7 @@ export function plugin({
           401: Refused[401],
           403: Refused[403],
           404: Refused[404],
-          503: SettingsUnavailable,
+          503: DataUnavailable,
           ...ALWAYS,
         },
         detail: {
@@ -283,7 +281,7 @@ export function plugin({
           401: Refused[401],
           403: Refused[403],
           404: Refused[404],
-          503: SettingsUnavailable,
+          503: DataUnavailable,
           ...ALWAYS,
           400: SettingsRefused,
           409: InstallationChanged,
@@ -348,15 +346,16 @@ export function plugin({
           200: StoredList,
           401: Refused[401],
           403: Refused[403],
-          503: StoredUnavailable,
+          503: DataUnavailable,
           ...ALWAYS,
         },
         detail: {
           summary: "What plugins stored in the caller's own data server",
           description:
-            "One entry for each plugin and author with something there, installed or not, offered or not. An unreadable " +
-            "one makes the whole answer `plugin_data_unavailable`. `more` is true when there are more spaces than are read " +
-            "at once, those that can be a plugin's first. The values themselves are in the caller's data export.",
+            "One entry for each plugin and author with something there, installed or not, offered or not. Deletions the " +
+            "caller began that have not finished (`deleting`) come first, also with nothing left there, then the spaces " +
+            "that can be a plugin's. `more` is true when there are more than are read at once. An unreadable one makes the whole answer " +
+            "`plugin_data_unavailable`. The values themselves are in the caller's data export.",
           tags: ["plugins"],
         },
       },
@@ -366,7 +365,7 @@ export function plugin({
         const found = await spaceValues.kept(session.did).catch(() => null);
         if (found === null) return status(503, problem(503, "plugin_data_unavailable"));
         return {
-          data: found.kept.map(({ key, plugin, installed, deleting }) => ({ key, ...plugin, installed, deleting })),
+          data: found.kept.map(({ key, plugin, deleting }) => ({ key, ...plugin, deleting })),
           more: found.more,
         };
       },
@@ -381,15 +380,16 @@ export function plugin({
           401: Refused[401],
           403: InstallRefused,
           404: Refused[404],
-          503: StoredUnavailable,
+          503: DataUnavailable,
           ...ALWAYS,
         },
         detail: {
           summary: "Delete what a plugin stored in the caller's own data server",
           description:
             "Works for a plugin that is removed or no longer offered, and while plugins are switched off. It needs a " +
-            "confirmation from the last five minutes. On a 503 it is unfinished: the plugin stores nothing until " +
-            "deleting it again has finished.",
+            "confirmation from the last five minutes. On a 503 it is not known to be complete, nor that it began: once it " +
+            "has, `/me/plugin-data` lists it as `deleting`, and the plugin stores nothing until deleting it again has " +
+            "finished. Removing the plugin deletes none of this.",
           tags: ["plugins"],
         },
       },
@@ -400,7 +400,7 @@ export function plugin({
         if (spaceValues === undefined) return status(404, problem(404, "not_found"));
         const who = await sessions.viewer(request.headers);
         if (who === null) return status(401, problem(401, "no_session"));
-        // Answered as unavailable; the deletion stays on record.
+        // Answered as unavailable; a deletion that began stays on record.
         const deleted = await spaceValues.delete(who, params.key).catch(() => null);
         if (deleted === null) return status(503, problem(503, "plugin_data_unavailable"));
         return deleted === "deleted" ? status(204, undefined) : status(404, problem(404, "not_found"));

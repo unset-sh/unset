@@ -85,7 +85,7 @@ COPY --from=lexicons /app/packages/lexicons/src/gen /app/packages/lexicons/src/g
 # The metadata check a picture reused from the library passes (@unset-sh/picture-metadata).
 COPY packages/picture-metadata/src /app/packages/picture-metadata/src
 # The plugin operation registry and manifest rules the API checks plugins against (@unset-sh/plugin-contract).
-COPY packages/plugin-contract/index.ts packages/plugin-contract/generated.ts packages/plugin-contract/manifest.ts packages/plugin-contract/operations.ts packages/plugin-contract/settings.ts /app/packages/plugin-contract/
+COPY packages/plugin-contract/index.ts packages/plugin-contract/manifest.ts packages/plugin-contract/operations.ts packages/plugin-contract/settings.ts /app/packages/plugin-contract/
 # The approved plugins and their list (src/libs/plugin-bundle), read with PLUGIN_SOURCE=bundle.
 COPY packages/plugins/approved.json /app/packages/plugins/
 COPY packages/plugins/hello/manifest.json packages/plugins/hello/backend.js packages/plugins/hello/ui.html /app/packages/plugins/hello/

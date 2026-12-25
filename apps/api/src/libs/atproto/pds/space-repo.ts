@@ -107,6 +107,12 @@ function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFa
   }
 }
 
+/** What a caller here is told of a PDS call: its value, or why there is none. */
+const outcomeOf = <T>(result: PdsResult<T>) =>
+  result.kind === "ok"
+    ? { ok: true as const, value: result.value }
+    : { ok: false as const, failure: failureOf(result) };
+
 const NO_FENCE: Fence = { begun: false, newest: undefined };
 /** What a batch is refused with when another ended the fence it names. */
 export const REFUSED_FENCE = new Set(["RecordNotFound", "RecordAlreadyExists"]);
@@ -489,11 +495,7 @@ const LONG_LIST_THOUSANDS = 5;
 
 export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
   const call = <T>(did: Did, op: (client: Client) => Promise<T>, idempotent: boolean) =>
-    pdsCall(context(), did, (_agent, client) => op(client), { idempotent }).then((result) =>
-      result.kind === "ok"
-        ? { ok: true as const, value: result.value }
-        : { ok: false as const, failure: failureOf(result) },
-    );
+    pdsCall(context(), did, (_agent, client) => op(client), { idempotent }).then(outcomeOf);
   return {
     /** Makes the space (or finds it), so others can write to it or be admitted; answers its address. */
     ensure: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>) =>
@@ -595,11 +597,7 @@ export function createForeignSpaceWrites(pdsCall: PdsCall) {
     create: (did: Did, space: string, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
       pdsCall(context(), did, (_agent, client) => createRecord(client, space, { collection, rkey }, record), {
         idempotent: true,
-      }).then((result) =>
-        result.kind === "ok"
-          ? { ok: true as const, value: result.value }
-          : { ok: false as const, failure: failureOf(result) },
-      ),
+      }).then(outcomeOf),
     put: (did: Did, space: string, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
       pdsCall(context(), did, (_agent, client) => putRecord(client, space, { collection, rkey }, record), {
         idempotent: true,
@@ -624,17 +622,13 @@ export function createForeignSpaceWrites(pdsCall: PdsCall) {
   };
 }
 
-/** Any record of the member's own in their private space (their follows, friendships, answers), with their own grant. */
+/** A record as the client's own call for the public repo takes it. */
 type PublicRecord = Parameters<Client["putRecord"]>[0];
 
 /** Records in the member's public repo, for the graph's public copies (modules/graph `published`). */
 export function createPublicRecords(pdsCall: PdsCall) {
   const call = <T>(did: Did, op: (client: Client) => Promise<T>) =>
-    pdsCall(context(), did, (_agent, client) => op(client), { idempotent: true }).then((result) =>
-      result.kind === "ok"
-        ? { ok: true as const, value: result.value }
-        : { ok: false as const, failure: failureOf(result) },
-    );
+    pdsCall(context(), did, (_agent, client) => op(client), { idempotent: true }).then(outcomeOf);
   return {
     list: (did: Did, collection: string) =>
       call(did, async (client) => {
@@ -694,75 +688,24 @@ export const createSpaceCheck =
     return asked;
   };
 
+/** How often a change of private records is built anew when another batch lands first, such as a save of the page. */
+const FENCED_TRIES = 5;
+
+/**
+ * The member's own records in their private space. Whoever writes them works under a lease and may lose it with a write
+ * on its way. No single write to a space takes a condition (@atproto/pds 0.6.0: `space.putRecord` and
+ * `space.deleteRecord` have no swap, and actor-store/space/transactor.js says no space lexicon offers one yet), so each
+ * goes in a batch that ends the fence (space-fence.ts). The fence is read first and the lease is asked as the batch leaves: whoever holds the lease next
+ * writes later than that, and what is still on its way is refused from their first batch on.
+ */
 export function createPrivateRecords(pdsCall: PdsCall) {
-  const done = <T>(result: PdsResult<T>) =>
-    result.kind === "ok"
-      ? { ok: true as const, value: result.value }
-      : { ok: false as const, failure: failureOf(result) };
   /** Each of `keys`, null where there is none, over one session and one look for the space. */
   const getAll = (did: Did, keys: readonly (readonly [collection: string, rkey: string])[]) =>
     readAs(pdsCall, did, async (_agent, client) => {
       const space = await privateSpaceOf(client, did);
       if (space === undefined) return keys.map(() => null);
       return Promise.all(keys.map(([collection, rkey]) => recordIn(client, space, { collection, rkey })));
-    }).then((result) => done(result));
-  return {
-    getAll,
-    get: (did: Did, collection: string, rkey: string) =>
-      getAll(did, [[collection, rkey]]).then((read) =>
-        read.ok ? { ok: true as const, value: read.value[0] ?? null } : read,
-      ),
-    list: (did: Did, collection: string) =>
-      pdsCall(
-        context(),
-        did,
-        async (_agent, client) => {
-          const space = await findSpace(client, did);
-          if (space === undefined) return [];
-          const found: { rkey: string; cid: string; value: unknown }[] = [];
-          const pages = spaceRecords(client, space, collection);
-          for await (const page of pages) {
-            for (const { rkey, cid, value } of page) found.push({ rkey: rkey as string, cid: cid as string, value });
-          }
-          return found;
-        },
-        { idempotent: true },
-      ).then((result) => done(result)),
-    put: (did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
-      pdsCall(
-        context(),
-        did,
-        async (_agent, client) => {
-          const space = await ensureSpace(client, did);
-          return String(await putRecord(client, space, { collection, rkey }, record));
-        },
-        { idempotent: true },
-      ).then((result) => done(result)),
-    remove: (did: Did, collection: string, rkey: string) =>
-      pdsCall(
-        context(),
-        did,
-        async (_agent, client) => {
-          const space = await findSpace(client, did);
-          if (space === undefined) return;
-          await deleteRecord(client, space, { collection, rkey });
-        },
-        { idempotent: true },
-      ).then((result) => done(result)),
-  };
-}
-
-/** How often a change of fenced records is built anew when another batch lands first, such as a save of the page. */
-const FENCED_TRIES = 5;
-
-/**
- * `createPrivateRecords` for a writer that works under a lease and may lose it with a write on its way. No single write to
- * a space takes a condition (@atproto/pds 0.6.0: `space.putRecord` and `space.deleteRecord` have no swap, and
- * actor-store/space/transactor.js says no space lexicon offers one yet), so each goes in a batch that ends the fence
- * (space-fence.ts). The fence is read first and the lease is asked as the batch leaves: whoever holds the lease next
- * writes later than that, and what is still on its way is refused from their first batch on.
- */
-export function createFencedRecords(pdsCall: PdsCall) {
+    }).then(outcomeOf);
   /**
    * Ends the fence with `write` in the same batch. Without `write`, and for a delete of what is not there, on its own.
    * `version`: what is removed may only be that; another is left, and answered.
@@ -791,12 +734,30 @@ export function createFencedRecords(pdsCall: PdsCall) {
       },
       { idempotent: true },
     );
-    return result.kind === "ok"
-      ? { ok: true as const, value: result.value }
-      : { ok: false as const, failure: failureOf(result) };
+    return outcomeOf(result);
   };
   return {
-    ...createPrivateRecords(pdsCall),
+    getAll,
+    get: (did: Did, collection: string, rkey: string) =>
+      getAll(did, [[collection, rkey]]).then((read) =>
+        read.ok ? { ok: true as const, value: read.value[0] ?? null } : read,
+      ),
+    list: (did: Did, collection: string) =>
+      pdsCall(
+        context(),
+        did,
+        async (_agent, client) => {
+          const space = await findSpace(client, did);
+          if (space === undefined) return [];
+          const found: { rkey: string; cid: string; value: unknown }[] = [];
+          const pages = spaceRecords(client, space, collection);
+          for await (const page of pages) {
+            for (const { rkey, cid, value } of page) found.push({ rkey: rkey as string, cid: cid as string, value });
+          }
+          return found;
+        },
+        { idempotent: true },
+      ).then(outcomeOf),
     async put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) {
       const kept = await change(did, { op: "put", collection, rkey, record });
       return kept.ok ? { ok: true as const, value: await recordCid(record) } : kept;
@@ -944,7 +905,7 @@ const keysOf = (page: readonly Json[]) => page.map(({ rkey }) => rkey as string)
 
 async function deleteFromSpace(client: Client, space: string, collection: string, page: readonly Json[]) {
   for (const keys of chunks(keysOf(page))) {
-    const writes = keys.map((rkey) => ({ $type: "com.atproto.space.applyWrites#delete", collection, rkey }));
+    const writes = keys.map((rkey) => spaceWrite({ op: "delete", collection, rkey }));
     await applyWrites(client, space, writes);
   }
 }

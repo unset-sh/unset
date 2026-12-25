@@ -1,6 +1,6 @@
-// The page and graph jobs for a member who has moved to another PDS while their old grant is still good, with the grants
-// that ship (atproto-runtime.ts) over real Postgres. Nobody has looked at the member since the move, so only the job
-// can find out. The two PDSs, their authorization servers and the PLC directory are stand-ins, and so is the queue,
+// The page and graph jobs for a member whose grant came to an end while nobody looked at them: they moved to another PDS
+// while their old grant is still good, or their server refuses to renew it. The grants are the ones that ship
+// (atproto-runtime.ts), over real Postgres, and only the job can find out. The two PDSs, their authorization servers and the PLC directory are stand-ins, and so is the queue,
 // which runs what it is asked to at once.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
@@ -23,6 +23,7 @@ import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Jobs } from "../libs/valkey/jobs.ts";
+import { createLogger, type Logger } from "../shared/log/index.ts";
 import { levelFacts } from "./authz.ts";
 import { wireGraphJob } from "./graph-job.ts";
 import { wirePageJob } from "./page-job.ts";
@@ -30,7 +31,7 @@ import { memberGrants, silent } from "./test-member-grants.ts";
 import { wirePublicRepos } from "./public-repos.ts";
 
 const NEW_PDS = "https://new-pds.dev";
-const tls = testCertificate([new URL(NEW_PDS).hostname]);
+const tls = testCertificate([new URL(NEW_PDS).hostname, new URL(PDS).hostname]);
 const page = (visibility: string) => ({
   $type: PAGE_COLLECTION,
   createdAt: "2026-12-22T12:00:00.000Z",
@@ -41,8 +42,10 @@ let postgres: TestPostgres;
 let database: string;
 let signedIn: Awaited<ReturnType<typeof startTestMembers>>;
 let old: TestPds;
-/** The network, on which only the new PDS answers, and to anyone. */
+/** The network, on which the new PDS answers, and to anyone. */
 let network: FakeServer;
+/** Whether the old one does too. Without that it is read with the grant alone. */
+let oldIsPublic: boolean;
 /** The level of the page at the new PDS; undefined while it does not answer. */
 let atNewPds: string | undefined;
 /** Where the PLC directory says the member is; undefined while it does not answer. */
@@ -58,6 +61,13 @@ beforeAll(async () => {
   signedIn = await startTestMembers(postgres, database, "http://127.0.0.1:8080");
   network = await httpsServer(tls, (req, res) => {
     const asked = `https://${req.headers.host}${req.url}`;
+    if (oldIsPublic && asked.startsWith(`${PDS}/xrpc/`)) {
+      void loopbackFetch(`${old.url}${req.url}`).then(async (answer) => {
+        res.writeHead(answer.status, { "content-type": "application/json" });
+        res.end(await answer.text());
+      });
+      return;
+    }
     const found = atNewPds !== undefined && asked.startsWith(`${NEW_PDS}/xrpc/com.atproto.repo.getRecord?`);
     res.writeHead(found ? 200 : 503, { "content-type": "application/json" });
     const uri = `at://${did}/${PAGE_COLLECTION}/self`;
@@ -73,6 +83,7 @@ beforeEach(async () => {
   await postgres.empty(database);
   old = await startTestPds();
   home = PDS;
+  oldIsPublic = false;
   atNewPds = undefined;
   written = [];
 });
@@ -131,8 +142,12 @@ async function signedInMember() {
   );
   await signedIn.signIn(did);
   const grants = await memberGrants({ pool, lockPool }, { answer }, identity);
-  await grants.client.authorize(PDS, { scope: SCOPE });
-  await grants.client.callback(new URLSearchParams({ code: "code", iss: PDS, state: server.lastState }));
+  /** The member agrees at their server, at the first sign-in and when they reconnect. */
+  const connect = async () => {
+    await grants.client.authorize(PDS, { scope: SCOPE });
+    await grants.client.callback(new URLSearchParams({ code: "code", iss: PDS, state: server.lastState }));
+  };
+  await connect();
   const repo = createCardRepo(callsTo(old.url, [{ did, bearer: `Bearer ${did}` }], silent));
   const head = await repo.latestCommit(did);
   if (!head.ok) throw new Error(head.failure);
@@ -158,6 +173,8 @@ async function signedInMember() {
     sessionStore: grants.sessionStore,
     identity,
     pdsCall: grants.pdsCall,
+    server,
+    connect,
   };
 }
 type SignedIn = Awaited<ReturnType<typeof signedInMember>>;
@@ -175,15 +192,14 @@ async function narrowing({ pool }: SignedIn) {
   await sql("UPDATE appview.page_change SET due_at = now()");
 }
 
-async function runPageJob({ identity, ...stores }: SignedIn) {
+async function runPageJob({ identity, ...stores }: SignedIn, log: Logger = silent) {
   const { pool } = stores;
   const levels = createProfileLevels(pool);
   const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
   const job = wirePageJob(
     {
-      log: silent,
+      log,
       ...stores,
-      // The old PDS is not on the network: it is read with the grant alone.
       ...wirePublicRepos(
         createNetGuardWith(
           { internalHosts: [], allowLoopback: false, commit: "a".repeat(40), ca: tls.cert },
@@ -236,6 +252,59 @@ test("while nobody can say where the member is, nothing is written, and the sess
   expect(written).toEqual([]);
   expect(await hold()).toBe("moving");
   expect([await grant(), await queued("appview.page_change")]).toEqual(["1", "1"]);
+});
+
+/** The browsers the member is signed in on. */
+const browsers = () => sql(`SELECT count(*) FROM auth."session" WHERE did = '${did}' AND "expiresAt" > now()`);
+/** The access token the member's grant came with has run out, so the next use of the grant asks their server. */
+async function accessRunsOut({ sessionStore }: SignedIn) {
+  const saved = await sessionStore.get(did);
+  if (saved === undefined) throw new Error("no grant is stored");
+  await sessionStore.set(did, { ...saved, tokenSet: { ...saved.tokenSet, expires_at: "2026-01-01T00:00:00.000Z" } });
+}
+/** One look of the page job at the member's page, and the events it logged. */
+async function looked(member: SignedIn) {
+  const lines: string[] = [];
+  await sql("UPDATE appview.page_change SET due_at = now()");
+  const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: (l) => lines.push(l) });
+  await runPageJob(member, log);
+  return lines.map((line) => (JSON.parse(line) as { event: string }).event);
+}
+
+test("a job that finds a grant its server no longer renews ends it alone, and its work waits for the reconnect", async () => {
+  oldIsPublic = true;
+  const member = await signedInMember();
+  await narrowing(member);
+  await accessRunsOut(member);
+  member.server.refuseRefresh = true;
+  await looked(member);
+  expect([await grant(), await browsers()]).toEqual(["0", "1"]);
+  // That try had begun with the grant it ended; the next one knows that there is none.
+  expect(await looked(member)).toContain("page.sync_waits");
+  expect(written).toEqual([]);
+  expect([await hold(), await queued("appview.page_change"), await browsers()]).toEqual(["moving", "1", "1"]);
+
+  member.server.refuseRefresh = false;
+  await member.connect();
+  expect(await looked(member)).toContain("page.sync_done");
+  expect(written).toContain(PDS);
+  expect([await hold(), await queued("appview.page_change"), await browsers()]).toEqual(["finished", "0", "1"]);
+});
+
+test("a job that finds the grant's server away keeps the grant, and finishes its work once the server is back", async () => {
+  const member = await signedInMember();
+  await narrowing(member);
+  await accessRunsOut(member);
+  const { answer } = member.server;
+  member.server.answer = async (request) =>
+    new URL(request.url).pathname === "/oauth/token" ? new Response(null, { status: 503 }) : answer(request);
+  await looked(member);
+  expect(written).toEqual([]);
+  expect([await grant(), await hold(), await browsers()]).toEqual(["1", "moving", "1"]);
+
+  member.server.answer = answer;
+  expect(await looked(member)).toContain("page.sync_done");
+  expect([await grant(), await hold(), await browsers()]).toEqual(["1", "finished", "1"]);
 });
 
 const level = () => sql(`SELECT visibility || ' ' || verified FROM app.profile_level WHERE did = '${did}'`);

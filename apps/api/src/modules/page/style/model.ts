@@ -17,4 +17,4 @@ export const StyleRefused = {
   503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
 } as const;
 export const StyleFailed = Problem(502, ["failed"]);
-export const StyleConflict = Problem(409, ["conflict"]);
+export const StyleConflict = Problem(409, ["conflict", "no_page"]);

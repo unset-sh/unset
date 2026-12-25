@@ -14,6 +14,7 @@ import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { noted } from "../shared/documents/repo-head.ts";
 import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
 import { createStyles, STYLE_COLLECTION, STYLE_KEY } from "../shared/documents/style.ts";
+import { createVersionedRecord } from "../shared/documents/record-store.ts";
 import { PAGE_COLLECTION, type Visibility } from "../shared/documents/visibility.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -203,8 +204,7 @@ async function member(start: Place, bytes: Uint8Array = WEBP, readers = false) {
     /** The member's look as the settings page reads and saves it, and the record of the page that carries it. */
     styles: createStyles(
       stores.public,
-      createRecordStore(pdsCall, { collection: STYLE_COLLECTION, rkey: STYLE_KEY }),
-      () => NOW,
+      createVersionedRecord(createRecordStore(pdsCall, { collection: STYLE_COLLECTION, rkey: STYLE_KEY })),
     ),
     page: async () => {
       const read = await stores.public.loadPage(did);
@@ -505,6 +505,20 @@ describe("a look saved on a page", () => {
     expect(aside).toBe(2);
     expect(await m.page()).toMatchObject({ style: { typography: "mono" } });
     expect(await m.now()).toMatchObject({ public: FIRST, listed: [1, 0] });
+  });
+
+  test("is refused while there is no page: none is made, and a look in the earlier record stays and still counts", async () => {
+    const m = await member("public");
+    await m.losePage();
+    const earlier = await m.earlierLook({ accent: "rose" });
+    const head = await m.head();
+    const read = await m.styles.get(m.did);
+    if (!read.ok) throw new Error(read.reason);
+    expect(read.style).toMatchObject({ accent: "rose" });
+    expect(await m.styles.edit(m.did, { accent: "blue" }, read.style.cid)).toEqual({ ok: false, reason: "no_page" });
+    expect(await m.head()).toBe(head);
+    expect(await m.repoRecords(PAGE_COLLECTION)).toEqual([]);
+    expect(await m.earlierLook()).toEqual(earlier);
   });
 });
 

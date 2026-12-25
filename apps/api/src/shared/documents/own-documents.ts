@@ -339,7 +339,6 @@ export async function saveOwnedDocuments(
   }
   const { head, page } = read.at;
   const refs = cardRefs(did, page);
-  const listed = new Set(refs.map((ref) => ref.rkey));
   const stored = new Map(refs.map((ref) => [ref.rkey, ref.layout]));
   let steps: Step[] = [];
   const named = new Set<string>();
@@ -456,7 +455,7 @@ export async function saveOwnedDocuments(
       });
       continue;
     }
-    if (!listed.has(draft.rkey)) {
+    if (!stored.has(draft.rkey)) {
       refused.push({ ...ref, code: "not_listed" });
       continue;
     }

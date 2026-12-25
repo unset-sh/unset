@@ -1,10 +1,8 @@
 <script lang="ts">
   import { asOpened } from "#lib/shell/opened-for.ts";
-  import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Plugins: what Core offers and the permissions each asks for, as plain forms. Adding one or granting
   // more first asks the member to confirm: on `stepUp` the page runs that step and sends the form once more.
   import { enhance } from "$app/forms";
-  import { refreshAll } from "$app/navigation";
   import type { SubmitFunction } from "$app/forms";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
   import ConfirmWithoutScript from "#lib/components/confirm/confirm-without-script.svelte";
@@ -45,13 +43,12 @@
       : "It is off, but some of what it stored for you may be left.",
   );
   /** The plugin that stored something before, while its member is asked what happens to it, and what they had ticked. */
-  const asking = $derived(
-    form !== null && "keptFor" in form && typeof form.keptFor === "string"
-      ? { name: form.keptFor, ticked: "ticked" in form && Array.isArray(form.ticked) ? form.ticked : [] }
-      : null,
-  );
+  const asking = $derived(form?.keptFor ?? null);
+  /** The question is for one author's plugin: not for another's of that name, nor once it can't be added. */
+  const isAsked = (plugin: PageProps["data"]["plugins"][number]) =>
+    asking?.name === plugin.name && asking.author === plugin.author && !plugin.switchedOff;
   const isTicked = (plugin: PageProps["data"]["plugins"][number], operation: string) =>
-    asking?.name === plugin.name
+    asking !== null && isAsked(plugin)
       ? asking.ticked.includes(operation)
       : (plugin.installation?.operations.includes(operation) ?? true);
   // A second `stepUp` in a row is shown as the refusal it is, never another prompt.
@@ -62,9 +59,8 @@
     return async ({ result, update }) => {
       if (result.type !== "failure" || result.data?.["stepUp"] !== true || stepping) {
         stepping = false;
-        // Refused, and the plugin is not as this page shows it: its removal was begun.
-        if (result.type === "failure" && result.data?.["changed"] === true) await refreshAll();
-        await update();
+        // Not done, and this page may no longer show how it stands: a removal or a deletion may have begun.
+        await update(result.type === "failure" && result.data?.["changed"] === true ? { refreshAll: true } : {});
         return restore();
       }
       stepping = true;
@@ -109,21 +105,21 @@
         </Field.Field>
       {/each}
     </Field.Set>
-    {#if asking?.name === plugin.name}
+    {#if isAsked(plugin)}
       <input type="hidden" name="adding" value="yes" />
       <p class="text-sm">
         {`${plugin.title} stored something for you before. It can have that back, or start with nothing.`}
       </p>
     {/if}
     <div class="flex flex-wrap gap-2">
-      {#if asking?.name === plugin.name}
+      {#if isAsked(plugin)}
         <Button type="submit" name="kept" value="use">Add and give it back</Button>
         <Button type="submit" name="kept" value="delete" variant="destructive">Delete it, then add</Button>
       {:else}
         <Button
           type="submit"
           name="adding"
-          disabled={plugin.switchedOff && !held}
+          disabled={plugin.switchedOff && !isAccepted(plugin)}
           value={isAccepted(plugin) ? "no" : "yes"}
           >{isAccepted(plugin) ? "Save permissions" : `Add ${plugin.title}`}</Button
         >
@@ -134,8 +130,6 @@
     </div>
   </form>
 {/snippet}
-
-<svelte:head><title>{settingsTitle("/(app)/settings/plugins")}</title></svelte:head>
 
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
 <Card.Root class="w-full" role="region" aria-labelledby="plugins-title">
@@ -166,7 +160,7 @@
           <Alert.Root>
             <Alert.Description>
               {`${plugin.title} is switched off for everyone right now. It does nothing and can't be added.`}
-              {#if plugin.installation && !plugin.unfinished}You can still take back what it may do, or remove it.{/if}
+              {#if isAccepted(plugin)}You can still take back what it may do, or remove it.{/if}
             </Alert.Description>
           </Alert.Root>
         {/if}
@@ -202,7 +196,7 @@
             <Button type="submit" variant="destructive">Try removing {plugin.title} again</Button>
           </form>
           {#if !plugin.switchedOff}
-            <details open={asking?.name === plugin.name} class="rounded-md border p-4">
+            <details open={isAsked(plugin)} class="rounded-md border p-4">
               <summary class="cursor-pointer text-sm font-medium">Add {plugin.title} again instead</summary>
               <p class="text-muted-foreground my-2 text-sm">
                 {data.valuesStay
@@ -280,11 +274,7 @@
       </section>
     {/if}
     {#if plainConfirm !== null}
-      <ConfirmWithoutScript
-        methods={data.confirm}
-        answer={plainConfirm}
-        then="Then save the plugin's permissions again."
-      />
+      <ConfirmWithoutScript methods={data.confirm} answer={plainConfirm} then="Then repeat the action you chose." />
     {/if}
     {#if pluginError !== null}<Alert.Root variant="destructive" tabindex={-1} {@attach focus}
         ><Alert.Description>{pluginError}</Alert.Description></Alert.Root

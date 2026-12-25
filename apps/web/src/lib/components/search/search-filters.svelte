@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { beforeNavigate, afterNavigate } from "$app/navigation";
-  import { navigating } from "$app/state";
+  import { afterNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { untrack } from "svelte";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
@@ -42,7 +41,6 @@
     savedFilters?: SearchFilters;
   } = $props();
   let draft = $state(untrack(() => ({ ...filters })));
-  let editedWhilePending = false;
   let panel = $state<HTMLElement | null>(null);
   const queryTooLong = $derived(queryDraft.length > 256);
   const engines = $derived(
@@ -67,16 +65,8 @@
       sourceOverride,
   );
   const params = (patch: Partial<SearchFilters>) => searchParams(query, category, 1, { ...filters, ...patch });
-  beforeNavigate(() => {
-    editedWhilePending = false;
-  });
-  afterNavigate(() => {
-    if (!editedWhilePending) {
-      draft = { ...filters };
-      selectedSources = filters.engines ?? [...defaultEngines];
-    }
-    panel?.hidePopover();
-  });
+  // Opened again, it starts from the filters of the search shown.
+  afterNavigate(() => panel?.hidePopover());
 </script>
 
 <div class="mt-4 flex max-w-[800px] flex-col gap-3">
@@ -131,9 +121,6 @@
       action={resolve("/(app)/search")}
       class="flex min-h-0 flex-1 flex-col gap-5"
       data-sveltekit-reset="false"
-      oninput={() => {
-        if (navigating.to !== null) editedWhilePending = true;
-      }}
     >
       <input type="hidden" name="q" value={queryDraft} />
       <input type="hidden" name="category" value={category} />

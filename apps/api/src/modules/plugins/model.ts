@@ -73,7 +73,6 @@ export const SettingsBody = closed({
 export const SaveSettingsBody = closed({ version: InstallationVersion, values: SettingValues });
 export const InstallationChanged = Problem(409, ["installation_changed"]);
 export const SettingsRefused = Problem(400, ["invalid_request", "setting_invalid", "settings_too_large"]);
-export const SettingsUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);
 
 /**
  * `author`: the author's DID the member was shown; another author is `author_changed`. `kept`: what to do with what this
@@ -107,8 +106,8 @@ export const Refused = {
 } as const;
 /** Installing or widening a plugin's grants without a fresh confirmation (`PasskeysPort.gate`). */
 export const InstallRefused = Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required"]);
-/** Removing a plugin whose stored values could not be deleted yet; removing it again retries. */
-export const RemoveUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);
+/** The member's data server, which holds what plugins stored, did not do its part; each route says what stands then. */
+export const DataUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);
 export const NotRequested = Problem(400, ["invalid_request", "not_requested"]);
 
 /** What plugins stored in the caller's own data server, by the space it is in; `name` and `author` when the key names one. */
@@ -118,7 +117,6 @@ export const StoredList = closed({
       key: t.String(),
       name: t.Optional(t.String()),
       author: t.Optional(t.String()),
-      installed: t.Boolean(),
       /** A deletion of it began and has not finished: deleting it again finishes. */
       deleting: t.Boolean(),
     }),
@@ -127,4 +125,3 @@ export const StoredList = closed({
   more: t.Boolean(),
 });
 export const StoredParams = closed({ key: t.String({ minLength: 1, maxLength: 512 }) });
-export const StoredUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);

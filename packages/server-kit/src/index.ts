@@ -42,7 +42,7 @@ export {
   type PostgresConfig,
   postgresFields,
 } from "./postgres.ts";
-export { defineLogger, type LogFields, type Logger, type LoggerOptions } from "./logger.ts";
+export { defineLogger, type LogFields, type Logger, type LoggerOptions, methodField } from "./logger.ts";
 export {
   currentRequestId,
   isRequestId,

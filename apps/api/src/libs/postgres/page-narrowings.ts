@@ -114,7 +114,7 @@ export async function recordLevel(
   try {
     return await pool.begin(async (tx) => {
       const db = createDb(tx);
-      await compile(tx, db.execute(holdingAccounts([did])));
+      await db.execute(holdingAccounts([did]));
       if (await isErased(db, [did])) throw new Error("page narrowing: account erased");
       if (!inTime()) throw new NarrowingReplaced();
       return createPageNarrowings(tx).begin(did, ask, over);

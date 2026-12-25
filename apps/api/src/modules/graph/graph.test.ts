@@ -1605,6 +1605,27 @@ describe("blocks and mutes", () => {
     expect(repo.size).toBe(0);
   });
 
+  test("lists turned off are cleared also while what the member ended cannot be read, and that stops one still on", async () => {
+    const { graph, own, repo, ports } = world();
+    const prefer = (publicFollows: boolean, publicFriends: boolean) =>
+      own.set(`${A} sh.unset.preferences self`, { privacy: { publicFollows, publicFriends } });
+    await graph.ask(A, B, "follow");
+    prefer(true, false);
+    await graph.publish(A);
+    expect(repo.size).toBe(1);
+    Object.assign(ports.ended, { of: () => Promise.reject(new Error("the database is away")) });
+    for (const [follows, friends] of [
+      [true, false],
+      [false, true],
+    ] as const) {
+      prefer(follows, friends);
+      expect(await graph.publish(A)).toMatchObject({ ok: false });
+    }
+    prefer(false, false);
+    expect(await graph.publish(A)).toEqual({ ok: true, value: undefined });
+    expect(repo.size).toBe(0);
+  });
+
   test("a public list whose clear failed is cleared on the next reconcile", async () => {
     const { graph, own, repo, ports } = world();
     const prefer = (on: boolean) =>

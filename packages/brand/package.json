@@ -19,7 +19,6 @@
     "./shadcn.css": "./dist/shadcn.css",
     "./recipes.css": "./dist/recipes.css",
     "./meta.json": "./dist/meta.json",
-    "./tokens.json": "./dist/contract.json",
     "./source.json": "./source.json",
     "./syntax/*": "./dist/syntax/*",
     "./fonts/*": "./fonts/*",

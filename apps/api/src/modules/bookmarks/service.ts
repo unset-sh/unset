@@ -1,6 +1,7 @@
 // A member's bookmarks as Lexicon Community's bookmark records (https://tangled.org/lexicon.community/lexicons), kept in
 // their private space: other apps write this record to the public repository, unset never does. Every write to a member's
 // bookmarks runs under one lock, so no other write of unset's comes between what it read and what it does.
+import { isTidString } from "@unset-sh/lexicons";
 import { community } from "@unset-sh/lexicons/community";
 import type { Did } from "../../shared/identity/index.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
@@ -57,9 +58,6 @@ export type BookmarkPorts = {
 export type SaveFailure = StoreFailure | "bookmarks_full" | "invalid";
 export type PluginSaveFailure = StoreFailure | "bookmarks_full" | "rate_limited" | "unavailable" | "denied";
 
-/** A TID (https://atproto.com/specs/tid), the only key the lexicon allows. */
-export const TID = /^[2-7a-j][2-7a-z]{12}$/;
-
 type Held = {
   readonly key: string;
   readonly subject: string;
@@ -74,7 +72,7 @@ const subjectOf = (value: unknown): unknown =>
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const oldestFirst = (a: Pick<Held, "at" | "key">, b: Pick<Held, "at" | "key">) => a.at - b.at || compare(a.key, b.key);
 
-/** The bookmarks among `records`: each target once, as its oldest record. */
+/** The bookmarks among `records`: each target once, as its oldest record, newest first. */
 function oldestOfEach(records: readonly Listed[]): Held[] {
   const seen = Map.groupBy(records, ({ value }) => subjectOf(value));
   const held = records.flatMap(({ rkey, value }): Held[] => {
@@ -85,7 +83,7 @@ function oldestOfEach(records: readonly Listed[]): Held[] {
   });
   const first = new Map<string, Held>();
   for (const record of held.toSorted(oldestFirst)) if (!first.has(record.subject)) first.set(record.subject, record);
-  return [...first.values()].map((record) => ({
+  return [...first.values()].reverse().map((record) => ({
     ...record,
     records: (seen.get(record.subject) ?? []).map(({ rkey, cid }) => ({ key: rkey, version: cid })),
   }));
@@ -112,7 +110,7 @@ export function createBookmarks({ own, now, newKey, pluginLimit, serialize }: Bo
    * for this save: sent again with it, a save whose answer was lost is the same record, even when the first lands late.
    */
   async function save(me: Did, target: Target, key?: string): Promise<Result<SavedBookmark, SaveFailure>> {
-    if (key !== undefined && !TID.test(key)) return { ok: false, failure: "invalid" };
+    if (key !== undefined && !isTidString(key)) return { ok: false, failure: "invalid" };
     return serialize(me, async () => {
       const held = await own.list(me, COMMUNITY_BOOKMARK);
       if (!held.ok) return held;
@@ -162,9 +160,7 @@ export function createBookmarks({ own, now, newKey, pluginLimit, serialize }: Bo
     if (after === null) return { ok: false, failure: "invalid" };
     const held = await own.list(me, COMMUNITY_BOOKMARK);
     if (!held.ok) return held;
-    const left = oldestOfEach(held.value)
-      .filter((bookmark) => after === undefined || oldestFirst(bookmark, after) < 0)
-      .toSorted((a, b) => oldestFirst(b, a));
+    const left = oldestOfEach(held.value).filter((bookmark) => after === undefined || oldestFirst(bookmark, after) < 0);
     const page = left.slice(0, limit);
     const last = page.at(-1);
     return {
@@ -183,8 +179,8 @@ export function createBookmarks({ own, now, newKey, pluginLimit, serialize }: Bo
   ): Promise<Result<readonly SavedBookmark[], StoreFailure>> {
     const held = await own.list(me, COMMUNITY_BOOKMARK);
     if (!held.ok) return held;
-    const all = oldestOfEach(held.value).toSorted((a, b) => oldestFirst(b, a));
-    return { ok: true, value: all.map(shown).filter(({ target }) => wanted(target)) };
+    const all = oldestOfEach(held.value).map(shown);
+    return { ok: true, value: all.filter(({ target }) => wanted(target)) };
   }
 
   /**

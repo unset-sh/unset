@@ -43,8 +43,14 @@ const sql = (text: string) => postgres.sql(database, text);
 const sessions = async (of: Did = did) =>
   (await sql(`SELECT token FROM auth."session" WHERE did = '${of}' ORDER BY token`)).split("\n").filter(Boolean);
 
-/** Stands before each write of a grant, the way a failing or dying Postgres connection would. */
+/** Stands before each write or read of a grant, the way a failing or dying Postgres connection would. */
 type Write = (send: () => Promise<unknown>) => Promise<unknown>;
+
+/** A query with `stand` in its way. Like the driver's own it is sent once awaited, for its rows or for their `values()`. */
+const standing = (stand: Write, query: () => ReturnType<Pool["unsafe"]>) => ({
+  then: (...settled: Parameters<Promise<unknown>["then"]>) => stand(async () => query()).then(...settled),
+  values: () => stand(async () => query().values()),
+});
 
 /** One API process. */
 async function replica(write: Write = (send) => send(), read: Write = (send) => send(), seal = sealer) {
@@ -53,12 +59,26 @@ async function replica(write: Write = (send) => send(), read: Write = (send) => 
     await postgres.connectAs(database, "backend", 2),
   ];
   open.push(pool, lockPool);
+  /** How often a write and a read of a grant came by, so that a test knows its fault was the one that happened. */
+  const met = { writes: 0, reads: 0 };
   const watched = Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => pool(strings, ...values), {
     unsafe: (text: string, params: unknown[]) =>
       /^\s*(insert|update|with).*oauth_session/is.test(text)
-        ? write(async () => pool.unsafe(text, params))
-        : /^\s*select.*oauth_session/is.test(text)
-          ? read(async () => pool.unsafe(text, params))
+        ? standing(
+            (send) => {
+              met.writes += 1;
+              return write(send);
+            },
+            () => pool.unsafe(text, params),
+          )
+        : /^\s*select "sealed".*oauth_session/is.test(text)
+          ? standing(
+              (send) => {
+                met.reads += 1;
+                return read(send);
+              },
+              () => pool.unsafe(text, params),
+            )
           : pool.unsafe(text, params),
     options: pool.options,
   }) as unknown as Pool;
@@ -71,6 +91,7 @@ async function replica(write: Write = (send) => send(), read: Write = (send) => 
     return new URLSearchParams({ code: "code", iss: PDS, state: server.lastState });
   }
   return {
+    met,
     start,
     /** The callback, up to the browser's session row, as the sign-in route runs one. */
     finish: (answer: URLSearchParams, browser: string, nonce = NONCE, addSession: Write = (send) => send()) =>
@@ -192,6 +213,7 @@ describe("a sign-in that is not stored leaves the old one working", () => {
     const api = await signedIn();
     const failing = await replica(() => Promise.reject(new Error("connection closed")));
     expect(await failing.finish(await failing.start(), "second")).toBe("failed");
+    expect(failing.met.writes).toBe(1);
     expect(await api.works()).toBe("ok");
     expect(await sessions()).toEqual(["first"]);
     expect(live(2)).toEqual(["1"]);
@@ -204,6 +226,7 @@ describe("a sign-in that is not stored leaves the old one working", () => {
       throw new Error("connection closed");
     });
     expect(await deaf.finish(await deaf.start(), "second")).toBe("signed in");
+    expect(deaf.met.writes).toBe(1);
     expect(await api.works()).toBe("ok");
     expect(await sessions()).toEqual(["first", "second"]);
     expect(live(2)).toEqual(["2"]);
@@ -297,6 +320,8 @@ describe("a sign-in that gives no session leaves the old one working", () => {
       down ? Promise.reject(new Error("connection closed")) : send(),
     );
     expect(await failing.finish(await failing.start(), "second")).toBe("failed");
+    expect(failing.met.writes).toBe(0);
+    expect(failing.met.reads).toBeGreaterThan(0);
     down = false;
     expect(await api.works()).toBe("ok");
     expect(await sessions()).toEqual(["first"]);
@@ -375,7 +400,10 @@ describe("the old grant is ended last", () => {
       },
       (send) => (down ? Promise.reject(new Error("connection closed")) : send()),
     );
+    const before = blind.met.reads;
     expect(await blind.finish(await blind.start(), "second")).toBe("failed");
+    expect(blind.met.writes).toBe(1);
+    expect(blind.met.reads).toBeGreaterThan(before);
     expect(live(2)).toEqual(["1", "2"]);
     expect(await sessions()).toEqual(["first"]);
     expect(await api.works()).toBe("ok");

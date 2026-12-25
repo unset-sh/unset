@@ -197,7 +197,8 @@ async function carriedImages(stores: Stores, from: keyof Stores, did: Did, value
     // A use of a record that is gone, or that breaks the lexicon, shows nothing wherever the card is.
     if (record === undefined || file === undefined) continue;
     const own = there.records.find((each) => each.rkey === record.rkey);
-    const same = [own, ...there.records].find((each) => each !== undefined && fileOf(each)?.file === file.file);
+    const isSame = (each: ListedRecord) => fileOf(each)?.file === file.file;
+    const same = own !== undefined && isSame(own) ? own : there.records.find(isSame);
     if (same === undefined) missing.push({ uri, record, file: file.file, taken: own !== undefined });
     else moved.set(uri, { uri: imageUri(did, same.rkey), cid: same.cid });
   }
@@ -223,7 +224,7 @@ async function carryPictures(
   if (from === "private" && found.replaced) return { ok: false, reason: "two_versions" };
   const to = from === "public" ? stores.private : stores.public;
   const creates: DocumentWrite[] = [];
-  const free = (uri: string) => ![...found.moved.values()].some((each) => each.uri === uri);
+  const free = (uri: string) => !found.moved.values().some((each) => each.uri === uri);
   for (const { uri, record, file, taken } of found.missing) {
     const bytes = await files.read(from, did, record.rkey, record.cid);
     if (bytes === "unfit" && from === "public") continue;

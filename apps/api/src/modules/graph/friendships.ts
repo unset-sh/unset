@@ -329,12 +329,7 @@ export function createFriendships({
       const jobs = await own.list(me, DELIVERY);
       if (!jobs.ok) return { local: fail(jobs.failure), delivered: false };
       for (const job of jobs.value) {
-        if (
-          field(job.value, "subject") !== did ||
-          field(job.value, "kind") !== "friend-accepted" ||
-          !sameAttempt(job.value, requestId)
-        )
-          continue;
+        if (!isYesTo(job.value, did) || !sameAttempt(job.value, requestId)) continue;
         const removed = await deliveryOver(me, did, job.rkey, at);
         if (!removed.ok) return { local: fail(removed.failure), delivered: false };
       }
@@ -479,9 +474,7 @@ export function createFriendships({
   async function endFriend(me: Did, other: Did, record: unknown, among?: readonly Job[]): Promise<Outcome> {
     const jobs = among === undefined ? await own.list(me, DELIVERY) : { ok: true as const, value: among };
     if (!jobs.ok) return fail(jobs.failure);
-    const accepting = jobs.value.find(
-      (record) => field(record.value, "subject") === other && field(record.value, "kind") === "friend-accepted",
-    );
+    const accepting = jobs.value.find(({ value }) => isYesTo(value, other));
     if (record === undefined && !accepting) return OK;
     // An acceptance begun after the last friendship ended is of a newer one.
     const over = record === undefined || field(record, "state") === "ended";
@@ -1350,12 +1343,7 @@ export function createFriendships({
       // passed over for the notice itself (`withdrawn`). Only an acceptance begun and not yet applied needs the record.
       const jobs = await own.list(me, DELIVERY);
       if (!jobs.ok) return fail(jobs.failure);
-      const accepting = jobs.value.some(
-        ({ value }) =>
-          field(value, "subject") === from &&
-          field(value, "kind") === "friend-accepted" &&
-          sameAttempt(value, requestId),
-      );
+      const accepting = jobs.value.some(({ value }) => isYesTo(value, from) && sameAttempt(value, requestId));
       if (!accepting) return { ok: true, value: false };
     }
     const current = held.value?.value;

@@ -206,7 +206,7 @@ async function signingKeys(redirectUri: string, secret: Secret | undefined): Pro
         const publicJwk = key.publicJwk;
         if (!publicJwk || publicJwk.kty !== "EC" || publicJwk.crv !== "P-256") throw new Error();
         const proof = await key.createJwt({ alg: "ES256" }, {});
-        await (await JoseKey.fromJWK(publicJwk)).verifyJwt(proof);
+        await key.verifyJwt(proof);
         return key;
       }),
     );

@@ -6,6 +6,7 @@ import { bellOf, BELL_LIMIT, notificationsOf } from "#lib/server/bell.ts";
 import { shellFor } from "#lib/shell/nav.ts";
 import { only } from "#lib/server/only.ts";
 import { services } from "#lib/server/compose.ts";
+import { deletionStateOf } from "#lib/server/deletion.ts";
 import { extrasDeadline } from "#lib/server/extras.ts";
 import { chatSetupOf } from "#lib/server/setup.ts";
 import { config } from "#lib/server/runtime.ts";
@@ -34,8 +35,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, request, depends
   const settingUp = shell.chat === null ? Promise.resolve(null) : chatSetupOf(locals, member);
   // The avatar this browser just chose, so the top bar shows it before /avatars/<did>'s five-minute cache runs out.
   // A pending deletion request, or a deletion that has begun, for the banner nothing can dismiss; a read that fails says so rather than showing none.
-  const deletion = services()
-    .accounts.deletionState(member.token, locals.deadline)
+  const deletion = deletionStateOf(locals, member)
     .then((read) => (read.ok ? only(read.state, "request", "begun") : ("unavailable" as const)))
     .catch(() => "unavailable" as const);
   const chosen = cookieValue(request.headers.get("cookie"), "avatar");

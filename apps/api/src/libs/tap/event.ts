@@ -7,7 +7,7 @@
 // visibility among them: the depth is checked before the parse, and what lies below those fields is never parsed. A
 // visibility that cannot be kept, or a main page that cannot be read at all, becomes a level nobody knows, which is the
 // owner's alone, as without any the page would be public.
-import { fromJson } from "@unset-sh/lexicons";
+import { fromJson, isTidString } from "@unset-sh/lexicons";
 import { parseDid } from "../../shared/identity/index.ts";
 import { cutBelow, nestedTooDeep } from "../../utils/json-depth.ts";
 import { PUBLIC_RECORDS } from "./public-records.ts";
@@ -47,7 +47,6 @@ export type TapEvent =
 /** Only unset's own collections are indexed; Tap is filtered to them too (TAP_COLLECTION_FILTERS). */
 const COLLECTION = /^sh\.unset(\.[a-zA-Z][a-zA-Z0-9]{0,62}){1,8}$/;
 const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
-const TID = /^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/;
 const CID = /^b[a-z2-7]{50,100}$/;
 /** The largest message parsed: a record is at most 1 MiB of CBOR in a repo, and its JSON (base64 bytes) plus Tap's envelope a little more. */
 export const MAX_MESSAGE_BYTES = 3 << 19;
@@ -66,7 +65,7 @@ export const isMainPage = (collection: string, rkey: string) => collection === "
 const RECORD_LEVELS = 3;
 
 /** Whether `value` is a repo's revision, a TID (atproto.com/specs/tid). */
-export const isRevision = (value: unknown): value is string => typeof value === "string" && TID.test(value);
+export const isRevision = (value: unknown): value is string => isTidString(value);
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -123,7 +122,7 @@ type RecordKey = Pick<Extract<TapEvent, { type: "record" }>, "did" | "collection
 /** The record `r` names, when each part has the form the index holds. */
 function keyOf(r: Record<string, unknown>): RecordKey | undefined {
   const { did, collection, rkey, rev } = r;
-  return isDid(did) && str(collection, COLLECTION) && str(rkey, RKEY) && str(rev, TID)
+  return isDid(did) && str(collection, COLLECTION) && str(rkey, RKEY) && isRevision(rev)
     ? ({ did, collection, rkey, rev } as RecordKey)
     : undefined;
 }

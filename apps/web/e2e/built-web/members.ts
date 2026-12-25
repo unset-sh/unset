@@ -24,6 +24,8 @@ export async function startMembers() {
     failSignOut: false,
     grantEnded: false,
     setupDone: false,
+    /** What the API answers a member who starts an authenticator app. */
+    authenticator: json({}),
     plugin: { html: "", served: 0, runs: 0, settings: [] as Setting[], values: {} as Record<string, unknown> },
     /** What each member's page holds; the page itself is public. */
     cards: [] as OwnedCard[],
@@ -92,6 +94,9 @@ export async function startMembers() {
         return json({ data: state.senders });
       }
       if (path === "/me/page") return json({ visibility: "public" });
+      if (path === "/me/discoverability") {
+        return json({ searchEngines: false, aiSearch: false });
+      }
       if (path === "/me/style") return json({ accent: "default", typography: "default" });
       if (path === "/me/page/documents") {
         if (method === "GET") return json({ cards: state.cards });
@@ -118,6 +123,7 @@ export async function startMembers() {
       if (path === "/me/confirmation-methods" && state.setupDone) {
         return json({ passkeys: 1, authenticator: false, backupCodes: 0, email: null });
       }
+      if (path === "/me/authenticator-registrations") return state.authenticator;
       // What only this member may see: whom they blocked, and an alert.
       if (path === "/me/hidden") {
         const did = `did:plc:${(member === BEN ? "d" : "c").repeat(24)}`;

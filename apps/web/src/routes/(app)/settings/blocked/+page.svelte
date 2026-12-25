@@ -1,7 +1,6 @@
 <script lang="ts">
   import { asOpened } from "#lib/shell/opened-for.ts";
   import OfficialBadge from "#lib/profile/official-badge.svelte";
-  import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Blocked and muted: the accounts the member blocked or muted, each with a plain form to lift it, so it
   // works with no script. Only the member sees these lists.
   import { enhance } from "$app/forms";
@@ -19,8 +18,6 @@
     { which: "mute", title: "Muted", empty: "You haven't muted anyone.", people: data.muted },
   ] as const);
 </script>
-
-<svelte:head><title>{settingsTitle("/(app)/settings/blocked")}</title></svelte:head>
 
 <Card.Root class="w-full" role="region" aria-labelledby="blocked-title">
   <Card.Header>

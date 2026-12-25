@@ -195,6 +195,46 @@ describe("two members at the same time", () => {
   });
 });
 
+test("the largest search settings are read whole: every source of a full catalog, and both saved lists to remove", async () => {
+  // As long as each may be: 100 characters in the catalog, 100 bytes in what a member saved.
+  const names = (from: number, characters: number) =>
+    Array.from({ length: 500 }, (_, index) => `${"界".repeat(characters)}${String(from + index).padStart(4, "0")}`);
+  const [chosen, on, off] = [names(0, 96), names(1000, 32), names(2000, 32)];
+  special = ({ path }) => {
+    if (path === "/me/preferences") return json({});
+    if (path !== "/search/capabilities") return undefined;
+    const offered = { languages: [], language: false, safeSearch: true, freshness: true, paging: true };
+    return json({
+      ...{ categories: ["web", "news"], media: false, languages: [], freshness: ["anytime"], safeSearch: [1] },
+      defaultSafeSearch: 1,
+      engines: chosen.map((name) => ({
+        ...offered,
+        name,
+        categories: ["web"],
+        defaultEnabled: true,
+        available: true,
+      })),
+    });
+  };
+  const shown = { category: "web", language: "default", freshness: "anytime", safeSearch: "1" };
+  const fields = new URLSearchParams({ ...shown, sourcesPresent: "1" });
+  for (const [name, value] of Object.entries(shown)) fields.append(`${name}Was`, value);
+  for (const name of chosen) fields.append("enabledSources", name);
+  for (const name of [...on, ...off]) fields.append("removeUnavailable", name);
+  for (const name of on) fields.append("enabledEnginesWas", name);
+  for (const name of off) fields.append("disabledEnginesWas", name);
+  const body = fields.toString();
+  expect(body.length).toBeGreaterThan(1024 * 1024);
+  expect(body.length).toBeLessThan(ROUTES["/(app)/settings/search"].maxBody ?? 0);
+  await web.call(`/settings/search?/save&member=${didOf("anna")}`, form(tokenOf("anna"), body));
+  const [saved] = asked("/me/preferences").filter(({ method }) => method === "PATCH");
+  expect(JSON.parse(saved?.body.toString("utf8") ?? "null")).toEqual({
+    searchEnabledEngines: [],
+    searchDisabledEngines: [],
+    was: { searchEnabledEngines: on, searchDisabledEngines: off },
+  });
+});
+
 describe("deadlines and callers who leave", () => {
   /** The API never answers `path`; `hungUp` counts the calls web gave up on. */
   function silent(path: string) {

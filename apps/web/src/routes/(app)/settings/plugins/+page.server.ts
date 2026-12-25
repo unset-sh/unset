@@ -61,7 +61,7 @@ export const actions = {
     const operations = form.getAll("operation").filter((o): o is string => typeof o === "string");
     const author = form.get("author");
     if (typeof name !== "string" || !NAME.test(name) || typeof author !== "string")
-      return fail(400, { pluginError: messageOf("http.bad_request") });
+      return fail(400, { pluginError: messageOf("http.bad_request"), keptFor: null });
     const chosen = form.get("kept");
     const kept: "use" | "delete" | undefined = chosen === "use" || chosen === "delete" ? chosen : undefined;
     const choices = { again: form.get("again") === "yes", ...(kept === undefined ? {} : { kept }) };
@@ -73,8 +73,9 @@ export const actions = {
         pluginError: messageOf(code),
         stepUp: code === "security.passkey_required",
         // Asked beside the plugin, with the permissions as they were ticked.
-        ...(code === "plugins.values_kept" ? { keptFor: name, ticked: operations } : {}),
-        changed: code === "plugins.removal_unfinished",
+        keptFor: code === "plugins.values_kept" ? { name, author, ticked: operations } : null,
+        // Backend may have stored it, or switched the plugin off, before what follows was unavailable.
+        changed: code === "plugins.removal_unfinished" || code === "plugins.unavailable",
       });
     }
     return { done: form.get("adding") === "yes" ? "Added. Open it with its Open button." : "Permissions saved." };
@@ -88,7 +89,7 @@ export const actions = {
       const code = refusalCode(done, cookies);
       return fail(ERROR_CODES[code].status, {
         pluginError: messageOf(code),
-        changed: code === "plugins.not_removed",
+        changed: code === "plugins.not_removed" || code === "plugins.unavailable",
       });
     }
     return { done: "Removed." };
@@ -105,6 +106,8 @@ export const actions = {
       return fail(ERROR_CODES[code].status, {
         pluginError: messageOf(code),
         stepUp: code === "security.passkey_required",
+        // Backend does not say whether the deletion had begun.
+        changed: code === "plugins.stored_unavailable",
       });
     }
     return { done: "Deleted." };

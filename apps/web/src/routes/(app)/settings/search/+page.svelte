@@ -1,6 +1,5 @@
 <script lang="ts">
   import { asOpened } from "#lib/shell/opened-for.ts";
-  import { settingsTitle } from "#lib/shell/settings.ts";
   import { pending } from "#lib/components/pending.ts";
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -41,7 +40,10 @@
   );
   const capabilities = $derived(data.capabilities ?? { categories: [], languages: [], freshness: [], safeSearch: [] });
   let sourceQuery = $state("");
-  const matchesSource = (name: string) => name.toLocaleLowerCase().includes(sourceQuery.trim().toLocaleLowerCase());
+  const sought = $derived(sourceQuery.trim().toLocaleLowerCase());
+  /** By the name shown, or by the search server's own. */
+  const matchesSource = (name: string) =>
+    [name, searchEngineLabel(name)].some((each) => each.toLocaleLowerCase().includes(sought));
   const sourceGroups = $derived(
     Object.entries(SEARCH_CATEGORIES)
       .map(([category, label]) => ({
@@ -62,7 +64,6 @@
   const focus: Attachment<HTMLElement> = (node) => node.focus();
 </script>
 
-<svelte:head><title>{settingsTitle("/(app)/settings/search")}</title></svelte:head>
 <Card.Root>
   <Card.Header>
     <Card.Title><h2>Default filters</h2></Card.Title>
@@ -166,7 +167,7 @@
                 placeholder="Search source names"
               /></Field.Field
             >
-            {#if sourceQuery.trim() && !sourceGroups.some( (group) => group.engines.some( (engine) => matchesSource(engine.name) ) )}<p
+            {#if sought && !sourceGroups.some((group) => group.engines.some((engine) => matchesSource(engine.name)))}<p
                 role="status"
                 class="text-sm text-muted-foreground"
               >
@@ -177,7 +178,7 @@
                 <details
                   class="rounded-md border"
                   hidden={!group.engines.some((engine) => matchesSource(engine.name))}
-                  open={sourceQuery.trim() !== ""}
+                  open={sought !== ""}
                 >
                   <summary class="cursor-pointer px-4 py-3 font-medium"
                     >{group.label} <span class="text-sm text-muted-foreground">({group.engines.length})</span></summary

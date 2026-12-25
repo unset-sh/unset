@@ -6,7 +6,7 @@ import { Elysia } from "elysia";
 import { REASON_TYPE } from "../../shared/reports/report.ts";
 import { ownerOf, reportTarget } from "../../shared/reports/subject.ts";
 import { authz, type AuthzDeps } from "../../shared/http/route-guards.ts";
-import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { ALWAYS, problem, refuseStore } from "../../shared/http/problem.ts";
 import { ReportBody, ReportedBody, ReportRefused, VisitorReportBody, VisitorReportRefused } from "./model.ts";
 import type { RecordVersion, ReportPort, ServiceReportPort } from "./contracts.ts";
 
@@ -66,16 +66,7 @@ export function plugin({ sessions, authorizer, report, serviceReports, recordVer
         const comment = memberComment(target.note, body.details?.trim() || undefined);
         const sent = await report(session.did, target.subject, body.reason, comment);
         if (sent.ok) return status(201, { reported: true as const });
-        switch (sent.failure) {
-          case "session_ended":
-            return status(401, problem(401, "session_ended"));
-          case "scope_missing":
-            return status(403, problem(403, "scope_missing"));
-          case "pds_unreachable":
-            return status(503, problem(503, "pds_unreachable"));
-          default:
-            return status(502, problem(502, "failed"));
-        }
+        return refuseStore(status, sent.failure);
       },
     )
     .post(

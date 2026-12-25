@@ -3,14 +3,7 @@
 // The values outlive the installation, so deleting them is a step of its own, which needs neither the plugin, the
 // catalogue nor the runner.
 import type { AccountUser, Did } from "../../shared/identity/index.ts";
-import {
-  type InstallationStore,
-  localQueue,
-  MAX_DATA_BYTES,
-  type PluginId,
-  SETTINGS_KEY,
-  type ValueStore,
-} from "./broker.ts";
+import { localQueue, MAX_DATA_BYTES, type PluginId, SETTINGS_KEY, type ValueStore } from "./broker.ts";
 
 export type SpaceContents<Fence> = {
   /** What a write names, so that of all writes built on one read a single one lands. */
@@ -130,8 +123,6 @@ export type KeptValues = {
   readonly plugin: PluginId | null;
   /** A deletion of it, or of the whole account, began and has not finished: no plugin has it until it has. */
   readonly deleting: boolean;
-  /** The member has this author's plugin installed now. */
-  readonly installed: boolean;
   /** Each value by its record key, as the data server holds it. */
   readonly values: Readonly<Record<string, unknown>>;
 };
@@ -139,12 +130,11 @@ export type KeptValues = {
 export type SpaceValuePorts<Fence> = {
   readonly spaces: PluginSpaces<Fence>;
   readonly deletions: PluginDeletions;
-  readonly installations: Pick<InstallationStore, "list">;
   /** Counts one write and answers whether it is within VALUE_WRITES_PER_HOUR (libs/valkey). */
   readonly countWrite: (member: Did, writer: Writer) => Promise<boolean>;
 };
 
-export function createSpaceValues<Fence>({ spaces, deletions, installations, countWrite }: SpaceValuePorts<Fence>) {
+export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: SpaceValuePorts<Fence>) {
   // One process's writes for a plugin go one after another, so they do not refuse each other; another process's are
   // what the fence is for.
   const inTurn = localQueue();
@@ -204,27 +194,21 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
      */
     kept: async (member: Did): Promise<{ readonly kept: readonly KeptValues[]; readonly more: boolean }> => {
       const inTime = within(KEPT_MS);
-      const [keys, deleting, mine] = await Promise.all([
-        spaces.keys(member),
-        deletions.keys(member),
-        installations.list(member),
-      ]);
+      const [keys, deleting] = await Promise.all([spaces.keys(member), deletions.keys(member)]);
       const one = async (key: string): Promise<KeptValues> => {
-        const plugin = pluginOf(key);
         const held = await spaces.read(member, key);
         return {
           key,
-          plugin,
+          plugin: pluginOf(key),
           deleting: deleting.has(key) || held?.fence === null,
-          installed: plugin !== null && mine.get(plugin.name)?.author === plugin.author,
           values: Object.fromEntries(held?.values ?? []),
         };
       };
       // A deletion on record may have no space left, and can be finished only from this list: those come first. Then
       // those a plugin can have, so spaces of any other name never crowd one out.
-      const all = [...new Set([...deleting, ...keys])];
-      const rank = (key: string) => (deleting.has(key) ? 0 : pluginOf(key) === null ? 2 : 1);
-      const wanted = all.sort((a, b) => rank(a) - rank(b)).slice(0, MAX_KEPT_SPACES);
+      const ours = keys.filter((key) => pluginOf(key) !== null);
+      const all = [...new Set([...deleting, ...ours, ...keys])];
+      const wanted = all.slice(0, MAX_KEPT_SPACES);
       const found: KeptValues[] = [];
       let bytes = 0;
       for (let from = 0; from < wanted.length && bytes <= MAX_KEPT_BYTES; from += READS_AT_ONCE) {

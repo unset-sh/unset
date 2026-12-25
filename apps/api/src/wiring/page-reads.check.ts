@@ -26,7 +26,7 @@ import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import {
   createPrivateImages,
   createPrivatePages,
-  createFencedRecords,
+  createPrivateRecords,
   createSpaceCardRepo,
   newRecordKey,
 } from "../libs/atproto/pds/space-repo.ts";
@@ -322,7 +322,7 @@ async function world() {
           withAdvisoryLock({ pool: lockPool, log }, LockNamespace.graph, did, work, { keepAlive: true }),
       }),
       bookmarks: createBookmarks({
-        own: createFencedRecords(pdsCall),
+        own: createPrivateRecords(pdsCall),
         now: () => NOW,
         newKey: newRecordKey,
         pluginLimit: () => Promise.resolve("within"),

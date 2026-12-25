@@ -12,12 +12,12 @@ MIT, like the SDK that plugin authors build on it.
 - An operation's lexicon never changes once released: a breaking change is a new NSID beside it.
 - A change to `Manifest` or `parseManifest` changes what released packages rely on: keep it compatible, or raise the
   major `CORE_VERSION`.
-- The lexicons in `packages/lexicons/lexicons/sh/unset/plugin` are the one source of operations, events and grants. `generate.ts` writes
-  `generated.ts` (names, grants, inputs, types) from them; never edit it by hand. A grant is the NSID after `sh.unset.plugin.` in snake case (`event.profileChanged` is `event_profile_changed`).
-  After adding or changing a lexicon, run `bun packages/plugin-contract/generate.ts`; the root check runs it with
-  `--check`. A new operation also needs its consent sentence in `operations.ts`, which the type check demands.
-- Every call has a JSON output, an empty object when it has nothing to say; `generate.ts` refuses one without. Core gives
-  a plugin only an answer that fits it (`isOutput`).
+- A lexicon in `packages/lexicons/lexicons/sh/unset/plugin` says what a call or an event takes and answers. Its row in
+  `operations.ts` offers it to plugins, with the grant it needs and its consent sentence; without a row no plugin can use
+  it, and `operations.test.ts` fails. A grant is the NSID after `sh.unset.plugin.` in snake case
+  (`event.profileChanged` is `event_profile_changed`).
+- Every call has a JSON output, an empty object when it has nothing to say; the type check refuses a row without one.
+  Core gives a plugin only an answer that fits it (`isOutput`).
 - `LIMITS` is what Core allows every plugin; the API reads its limits from it.
 
 ## Completion checks

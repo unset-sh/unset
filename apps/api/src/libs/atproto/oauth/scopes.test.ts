@@ -13,6 +13,7 @@ import {
   PLUGIN_SPACES_SCOPE,
   REPORT_SCOPE,
   GROUP_FOUNDING_SCOPES,
+  maySignInDelete,
   GROUP_MEMBER_SCOPES,
   SCOPE,
   SPACES_SCOPE,
@@ -187,7 +188,7 @@ describe("scopes", () => {
   test("only_the_collections_written_today_webp_and_key_copy_uploads_the_spaces_set_and_the_email_are_asked_for", () => {
     expect(SCOPE).toBe(
       "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card " +
-        "blob:image/webp repo:sh.unset.embed.image repo:sh.unset.actor.style blob:application/json " +
+        "blob:image/webp repo:sh.unset.embed.image repo:sh.unset.actor.style?action=delete blob:application/json " +
         `${GRAPH_DECLARATION_SCOPE} ` +
         `repo:sh.unset.graph.follow repo:sh.unset.graph.friend ${SPACES_SCOPE} ${COMING_SPACE_SCOPES.join(" ")} ` +
         `${PLUGIN_SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
@@ -281,9 +282,11 @@ describe("scopes", () => {
     expect(permissions.allowsRepo({ collection: "sh.unset.embed.image", action: "create" })).toBe(true);
   });
 
-  test("the_style_scope_writes_the_style_record", () => {
-    expect(
-      new ScopePermissions(SCOPE.split(" ")).allowsRepo({ collection: "sh.unset.actor.style", action: "update" }),
-    ).toBe(true);
+  test("the_earlier_look_of_a_member_can_be_deleted_and_no_longer_written", () => {
+    const collection = "sh.unset.actor.style";
+    const permissions = new ScopePermissions(SCOPE.split(" "));
+    expect(maySignInDelete(collection, undefined, SCOPE)).toBe(true);
+    for (const action of ["create", "update"] as const)
+      expect(permissions.allowsRepo({ collection, action })).toBe(false);
   });
 });

@@ -8,6 +8,9 @@ export const closed = <P extends Parameters<typeof t.Object>[0]>(
   options: { readonly minProperties?: number } = {},
 ) => t.Object(properties, { ...options, additionalProperties: false });
 
+/** A TID (atproto.com/specs/tid), as a pattern so the published schema says it: what `isTidString` of @unset-sh/lexicons takes. */
+export const Tid = t.String({ pattern: "^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$" });
+
 /** The body of a route that takes none: a request that sends one is refused before the handler runs. */
 export const NoBody = t.Undefined();
 

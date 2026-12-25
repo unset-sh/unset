@@ -45,7 +45,6 @@ function spaceValues() {
   const values = createSpaceValues({
     ...memory,
     ...memoryDeletions(),
-    installations: { list: async () => new Map() },
     countWrite: async () => {
       await count.before();
       return true;
@@ -295,6 +294,28 @@ describe("/me/plugins", () => {
     expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
     expect(records.size).toBe(0);
   });
+
+  test.each([
+    ["by another author", { author: "did:web:other.example" }],
+    ["whose consent lapsed", { author: AUTHOR, askAgain: true }],
+  ] as const)(
+    "one installed %s is not even narrowed while it is switched off, and can be removed",
+    async (_what, state) => {
+      let off = true;
+      const { call, records } = app({ off: () => off });
+      const held = { enabled: true, operations: ["sh.unset.plugin.profile.read"], ...state } as const;
+      records.set("hello", held);
+      const narrow = () => call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR });
+      const refused = await narrow();
+      expect([refused.status, await refused.json()]).toMatchObject([409, { code: "switched_off" }]);
+      expect(records.get("hello")).toMatchObject(held);
+      off = false;
+      expect((await narrow()).status).toBe(204);
+      off = true;
+      expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
+      expect(records.size).toBe(0);
+    },
+  );
 
   test("an installed plugin's options: read with defaults, set, refused when a value does not fit", async () => {
     const settings = [

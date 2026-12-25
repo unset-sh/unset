@@ -19,12 +19,6 @@ import { createSecurity } from "./security.ts";
 import { createSession } from "./session.ts";
 import { createTrust } from "./trust.ts";
 
-export {
-  type BackendTls,
-  /** @public Retained at the existing entry point for compatibility. */
-  mutualTlsFetch,
-} from "./client.ts";
-
 /** Every call by name, each typed by the route it asks. */
 export type Accounts = ReturnType<typeof createBackendAccounts>;
 

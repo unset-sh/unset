@@ -60,20 +60,3 @@ export const httpKitConfig = {
   /** Rate-limit buckets held at once: about 12 MB at the default; past it, new keys share a strict bucket. */
   RATE_LIMIT_MAX_KEYS: int({ min: 1, max: 1_000_000, default: 100_000 }),
 };
-
-/** What the kit reads from an entrypoint's loaded config: the common keys and its own fragment. */
-export type HttpKitConfig = Readonly<{
-  UNSET_ENV: "dev" | "test" | "prod";
-  UNSET_SERVICE: string;
-  UNSET_COMMIT: string;
-  LISTEN_PORT: number;
-  ORIGIN: string;
-  HTTP_ALLOWED_HOSTS: readonly string[];
-  SHUTDOWN_GRACE_MS: number;
-  REQUEST_DEADLINE_MS: number;
-  TRUSTED_PROXY_MODE: "header" | "socket";
-  TRUSTED_PROXY_HEADER: string;
-  TRUSTED_PROXY_CIDRS: readonly string[];
-  TRUSTED_PROXY_HOPS: number;
-  RATE_LIMIT_MAX_KEYS: number;
-}>;

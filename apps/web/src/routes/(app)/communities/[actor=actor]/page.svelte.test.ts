@@ -164,6 +164,28 @@ test("the Activity tab says when older entries are not shown", () => {
   expect(screen.getByText("Some older activity may not be shown.")).toBeInTheDocument();
 });
 
+test("the Activity tab says one thing, and offers an admin no editing of a page it does not have", () => {
+  const standing = { status: "member", tabs: ["public", "members", "admins"], admits: false };
+  const entries = [{ kind: "joined", did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", at: "2026-12-01T00:00:00.000Z" }];
+  const empty = { entries: [], cursor: null, limited: false };
+  for (const [more, said] of [
+    [{ standing, activity: { ...empty, entries } }, /^joined/],
+    [{ standing, activity: empty }, "Nothing has happened here yet."],
+    [{ standing, activity: null, activityProblem: true }, "This community's activity couldn't be loaded"],
+    [{ standing: { ...standing, status: "none", tabs: ["public"] }, activity: null }, /^Only members of/],
+  ] as const) {
+    const shown = page(GROUP, { shell: { signedIn: true }, tab: "activity", cards: null, ...more });
+    const section = within(screen.getByRole("region", { name: "Pages" }));
+    expect(section.getAllByText(said)).toHaveLength(1);
+    expect(section.queryByText(/can see this page/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Edit page" })).toBeNull();
+    expect(screen.queryAllByRole("link", { name: "Community settings" })).toHaveLength(
+      more.standing.status === "member" ? 1 : 0,
+    );
+    shown.unmount();
+  }
+});
+
 test("the Public tab shows its cards, and the Members tab tells a stranger it is for members", () => {
   const shown = page(GROUP, {
     cards: [{ kind: "text", text: "Welcome, riders." }],
@@ -307,6 +329,23 @@ test("a tab's editor still sends as the admin who opened it once another one has
     expect(named(view.container.querySelector('form[action*="/save"]'))).toBe(ada);
     view.unmount();
   }
+});
+
+test("an edit that names another page than the one shown does not open the Public editor used before", async () => {
+  const standing = { status: "member", tabs: ["public", "members"], admits: false };
+  const editing = [{ kind: "text", text: "Welcome.", rkey: "r", cid: "c" }];
+  const shared = { community: GROUP, tab: "public", standing, cards: [], tabProblem: null, self: null, bookmark: null };
+  const rest = { editProblem: null, members: null, problem: null, shell: { signedIn: true } };
+  Object.assign(state, { url: new URL("?edit", state.url.href) });
+  const view = page(GROUP, { ...shared, editing });
+  const editor = () => view.container.querySelector('form[action*="/save"]');
+  expect(editor()).not.toBeNull();
+  // A reload that could not read them keeps the editor open.
+  await view.rerender({ data: { ...shared, ...rest, editing: null, editsOther: false }, form: null } as never);
+  expect(editor()).not.toBeNull();
+  Object.assign(state, { url: new URL("?tab=staff&edit", state.url.href) });
+  await view.rerender({ data: { ...shared, ...rest, editing: null, editsOther: true }, form: null } as never);
+  expect(editor()).toBeNull();
 });
 
 test("the Public tab's editor names its tab when it saves, as the others do", () => {

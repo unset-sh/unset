@@ -16,7 +16,7 @@ stable IDs, semantic references, theme values, usage and decision status.
 | Previous use | Replacement |
 | --- | --- |
 | `tokens.json` with `color.tokens` | `contract.json` for authored records; `resolved.json` for resolved values |
-| `tokens.json` export | Alias to the **new** contract, not a compatibility conversion |
+| `tokens.json` export | Removed: import `contract.json` |
 | Sheet-only `source.json` | Current build/asset provenance; original manifest retained in `provenance/` |
 | Hand-copied CSS | `tokens.css` and optional `shadcn.css`, `tailwind.css`, `recipes.css` imports |
 | Generic `plum`, `cyan`, `emerald` roles | Semantic links, success, warning, danger and neutral actions |

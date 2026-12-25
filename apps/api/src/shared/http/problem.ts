@@ -1,6 +1,8 @@
 // The one error shape every route answers: an RFC 9457 `application/problem+json` document with `type` about:blank,
 // the status's standard phrase as `title`, and a `code` web branches on. It carries no `detail` or message text.
-import { t } from "elysia";
+import { type ElysiaStatus, t } from "elysia";
+import { unreachable } from "../../utils/unreachable.ts";
+import type { StoreFailure } from "../store-failure.ts";
 
 export const PROBLEM_CONTENT_TYPE = "application/problem+json";
 
@@ -89,3 +91,30 @@ export const ALWAYS = {
 };
 /** The origin gate's refusal (app.ts), which any route can answer. */
 export const UNTRUSTED_ORIGIN = Problem(403, ["untrusted_origin"]);
+
+type Answer<S extends ProblemStatus, C extends StoreFailure> = (
+  code: S,
+  body: ProblemBody<S, C>,
+) => ElysiaStatus<S, ProblemBody<S, C>>;
+
+/** `status` of a route that declares all four answers; with that of any other, the call does not compile. */
+type DeclaresAll = Answer<401, "session_ended"> &
+  Answer<403, "scope_missing"> &
+  Answer<502, "failed"> &
+  Answer<503, "pds_unreachable">;
+
+/** The answer when the caller's own repo or space could not be read or written, by the one status each failure has. */
+export function refuseStore(status: DeclaresAll, failure: StoreFailure) {
+  switch (failure) {
+    case "session_ended":
+      return status(401, problem(401, failure));
+    case "scope_missing":
+      return status(403, problem(403, failure));
+    case "failed":
+      return status(502, problem(502, failure));
+    case "pds_unreachable":
+      return status(503, problem(503, failure));
+    default:
+      return unreachable(failure);
+  }
+}

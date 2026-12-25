@@ -1,31 +1,18 @@
 // The expired-session sweep against the migrated database: grants with no live session are ended, a grant with one
 // stays, and expired rows go.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
-import { createLogger } from "../../shared/log/index.ts";
-import { createPdsCall } from "../atproto/pds/pds-call.ts";
-import { NetGuardError } from "../egress/index.ts";
-import { grantsNotRefreshedSince, grantsOlderThan, grantTried, oauthSessionExists } from "../postgres/oauth-stores.ts";
+import { grantsOlderThan, grantTried } from "../postgres/oauth-stores.ts";
 import type { Pool } from "../postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createAuthDatabase } from "./database.ts";
 import { createLiveSessions } from "./live-sessions.ts";
-import type { LiveGrants } from "./grant-checks.ts";
-import { createSessionSweep } from "./session-sweep.ts";
+import { createSessionSweep, type StoredGrants } from "./session-sweep.ts";
 import { silent } from "../postgres/test-log.ts";
 
-const lines: string[] = [];
-const log = createLogger({
-  service: "backend",
-  commit: "0".repeat(40),
-  env: "test",
-  write: (line) => lines.push(line),
-});
-const noGrantsDue: LiveGrants = {
-  notRefreshedSince: async () => [],
+const storedGrants: StoredGrants = {
   olderThan: (ageS) => grantsOlderThan(backend, ageS),
   tried: (did) => grantTried(backend, did),
-  check: async () => "live",
 };
 const GONE = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BACK = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -62,8 +49,7 @@ beforeAll(async () => {
         if (count === 0) await admin(`DELETE FROM app.oauth_session WHERE did = '${did}'`);
       },
     },
-    noGrantsDue,
-    log,
+    storedGrants,
   );
 });
 
@@ -128,8 +114,7 @@ function startedWhileAway() {
         throw new Error("server away");
       },
     },
-    noGrantsDue,
-    log,
+    storedGrants,
   );
   return { run, reached };
 }
@@ -203,8 +188,7 @@ test("a grant that fails to end does not stop the others, and the run reports it
         if (did === C) throw new Error("db hiccup");
       },
     },
-    noGrantsDue,
-    log,
+    storedGrants,
   );
   await expect(flaky()).rejects.toThrow("1 grants not ended");
   expect(reached.sort()).toEqual([GONE, C, D]);
@@ -230,8 +214,7 @@ test("more grants that never end than a run takes keep no other waiting", async 
         if (never.includes(member)) throw new Error("no answer");
       },
     },
-    noGrantsDue,
-    log,
+    storedGrants,
   );
   // One is missed by chance in a sixth of the runs.
   for (let run = 0; run < 30 && !(reached.has(GONE) && reached.has(unnamed)); run += 1) await stuck().catch(() => 0);
@@ -255,8 +238,7 @@ test("more last sessions than a run takes: their grants come first, never more t
         if (reached.length === 20) stop.abort();
       },
     },
-    noGrantsDue,
-    log,
+    storedGrants,
   );
   await run({ signal: stop.signal });
   expect(reached).toHaveLength(20);
@@ -305,145 +287,4 @@ test("a live session's sign-in address is cleared once it is 30 days old, and a 
   expect(await admin(`SELECT token, "ipAddress" FROM auth."session" WHERE did = '${E}' ORDER BY token`)).toBe(
     "e-old|\ne-young|192.0.2.7",
   );
-});
-
-describe("a live session's grant is checked with its PDS once a day", () => {
-  let grantsDatabase: string;
-  let grantsAuth: ReturnType<typeof createAuthDatabase>;
-  let backend: Pool;
-  const restored: string[] = [];
-  let restore: (did: string) => Promise<void> = async () => undefined;
-  const sql = (text: string) => postgres.sql(grantsDatabase, text);
-  const did = (n: number) =>
-    `did:plc:${[...n.toString(32)]
-      .map((digit) => "abcdefghijklmnopqrstuvwxyz234567"[parseInt(digit, 32)])
-      .join("")
-      .padStart(24, "g")}`;
-
-  const grantSweep = () => {
-    const { checkGrant } = createPdsCall({
-      client: {
-        async restore(sub) {
-          restored.push(sub);
-          await restore(sub);
-          return { fetchHandler: async () => new Response() };
-        },
-      },
-      attempt: (use) => use(),
-      forgetGrant: async (member) => {
-        await backend`DELETE FROM app.oauth_session WHERE did = ${member}`;
-      },
-      tokenSetRemains: (member) => oauthSessionExists(backend, member),
-      log,
-    });
-    return createSessionSweep(
-      grantsAuth,
-      { endIfLast: async () => undefined },
-      {
-        notRefreshedSince: (dids, olderThanS, limit) => grantsNotRefreshedSince(backend, dids, olderThanS, limit),
-        olderThan: async () => [],
-        tried: (did) => grantTried(backend, did),
-        check: checkGrant,
-      },
-      log,
-    );
-  };
-
-  const member = async (id: string, refreshed: string, sessions = 1) => {
-    await sql(`INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at)
-      VALUES ('${id}', 's1.k1.x', 'k1', ${refreshed})`);
-    for (let n = 0; n < sessions; n += 1) {
-      await sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-        SELECT now() + interval '7 days', '${id}-${n}', now(), id, '${id}' FROM auth."user"`);
-    }
-  };
-  const count = async (table: string, id: string) =>
-    Number(await sql(`SELECT count(*) FROM ${table} WHERE did = '${id}'`));
-
-  beforeAll(async () => {
-    grantsDatabase = await postgres.migratedDatabase();
-    grantsAuth = createAuthDatabase({
-      connection: await postgres.connectionAs(grantsDatabase, "backend_auth"),
-      max: 2,
-      connectTimeoutS: 5,
-      log: silent,
-    });
-    backend = await postgres.connectAs(grantsDatabase, "backend");
-  });
-
-  beforeEach(async () => {
-    await postgres.empty(grantsDatabase);
-    await sql(
-      `INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('', '${"1".repeat(64)}@did.invalid', false)`,
-    );
-  });
-
-  afterAll(async () => {
-    await grantsAuth?.close();
-    await backend?.close();
-  });
-
-  test("a grant whose refresh is refused goes at the next sweep, and its browsers stay signed in", async () => {
-    const refusedDid = did(1);
-    await member(refusedDid, "now() - interval '2 days'", 2);
-    restored.length = 0;
-    lines.length = 0;
-    restore = async () => {
-      throw Object.assign(new Error("refresh refused"), { error: "invalid_grant" });
-    };
-    await grantSweep()();
-    expect(restored).toEqual([refusedDid]);
-    expect(await count("app.oauth_session", refusedDid)).toBe(0);
-    expect(await count(`auth."session"`, refusedDid)).toBe(2);
-    const logged = lines.filter((line) => line.includes("session.grant_check"));
-    expect(logged).toHaveLength(1);
-    expect(logged[0]).toContain('"reason":"auth_dead"');
-    expect(logged[0]).not.toContain(refusedDid);
-  });
-
-  test("a live grant keeps its sessions and its row", async () => {
-    const liveDid = did(2);
-    await member(liveDid, "now() - interval '2 days'");
-    restored.length = 0;
-    restore = async () => undefined;
-    await grantSweep()();
-    expect(restored).toEqual([liveDid]);
-    expect(await count("app.oauth_session", liveDid)).toBe(1);
-    expect(await count(`auth."session"`, liveDid)).toBe(1);
-    await sql(`UPDATE app.oauth_session SET updated_at = now() WHERE did = '${liveDid}'`);
-  });
-
-  test("an unreachable PDS ends nothing", async () => {
-    const downDid = did(3);
-    await member(downDid, "now() - interval '2 days'");
-    restored.length = 0;
-    lines.length = 0;
-    restore = async () => {
-      throw new NetGuardError("egress.connect");
-    };
-    await grantSweep()();
-    expect(restored).toEqual([downDid]);
-    expect(await count("app.oauth_session", downDid)).toBe(1);
-    expect(await count(`auth."session"`, downDid)).toBe(1);
-    expect(lines.some((line) => line.includes("session.grant_check") && line.includes('"reason":"unavailable"'))).toBe(
-      true,
-    );
-    await sql(`DELETE FROM app.oauth_session WHERE did = '${downDid}'`);
-  });
-
-  test("one run checks at most 50 DIDs and skips rows refreshed in the last 24 hours", async () => {
-    const stale = Array.from({ length: 51 }, (_, n) => did(100 + n));
-    for (const [n, id] of stale.entries()) await member(id, `now() - interval '2 days' - interval '${n} minutes'`);
-    const fresh = did(200);
-    await member(fresh, "now() - interval '23 hours'");
-    const expiredOnly = did(201);
-    await member(expiredOnly, "now() - interval '2 days'", 0);
-    restored.length = 0;
-    restore = async () => undefined;
-    await grantSweep()();
-    expect(restored).toHaveLength(50);
-    expect(restored).toEqual(stale.slice(1).reverse());
-    expect(restored).not.toContain(fresh);
-    expect(restored).not.toContain(expiredOnly);
-  });
 });

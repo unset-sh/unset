@@ -6,6 +6,7 @@
 // as-group.ts gets for the admin; the host refuses it for anyone with no request waiting (JoinRequestNotFound,
 // group-host v0.13.0 crates/group-host/src/member_writes.rs). So is changing how people join, its config record in its
 // meta space, and its avatar, a picture uploaded as the group that its about record holds.
+import { lexicons } from "@atproto/lex-space";
 import { tabsReadBy } from "../../../modules/communities/tabs.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import { createVersionedRecord } from "../../../shared/documents/record-store.ts";
@@ -380,14 +381,13 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
       if (!session.ok) return session;
       try {
         await applyWrites(memberClient(session.value, group), space, [
-          {
-            $type: "com.atproto.space.applyWrites#create",
-            collection: "org.atgrp.membership",
+          lexicons.com.atproto.space.applyWrites.create.$build({
+            collection: MEMBERSHIP,
             // did_rkey: a did:web's encoded port written plain.
             rkey: requester.replaceAll("%3A", ":"),
             // The host gives everyone the member role whatever else they hold; it is the one new members get.
-            value: { $type: "org.atgrp.membership", roles: ["member"], createdAt: new Date().toISOString() },
-          },
+            value: { $type: MEMBERSHIP, roles: ["member"], createdAt: new Date().toISOString() },
+          }),
         ]);
         return { ok: true, value: null };
       } catch (error) {

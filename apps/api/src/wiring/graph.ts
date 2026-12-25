@@ -4,7 +4,7 @@ import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import {
   createForeignSpaceWrites,
   createMemberLists,
-  createFencedRecords,
+  createPrivateRecords,
   createPublicRecords,
   createSpaceCheck,
   newRecordKey,
@@ -48,7 +48,7 @@ const PORTABLE_FRIENDSHIPS = false;
 
 /** A member's spaces and public repo, as follows and friendships write them. */
 export const memberSpaces = (pdsCall: PdsCall, log: Pick<Logger, "warn">) => ({
-  own: createFencedRecords(pdsCall),
+  own: createPrivateRecords(pdsCall),
   published: createPublicRecords(pdsCall),
   foreign: createForeignSpaceWrites(pdsCall),
   members: createMemberLists(pdsCall, log),
@@ -115,11 +115,12 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     log,
     spaceReader,
   );
+  const members = createMembers(pool);
   const ports: GraphJobPorts = {
     ...spaces,
     reader: spaceReader,
     ended: createAccessEnded(pool),
-    isMember: (did) => createMembers(pool).has(did),
+    isMember: (did) => members.has(did),
     active: warnOnFailure(log, "graph.account_check_failed", createInactiveAccounts(pool).active),
     ...graphNotices({ log, memberUser, identity, settings: notificationSettings, store: notificationStore }),
     pending: warnOnFailure(log, "graph.pending_failed", changed),
@@ -129,7 +130,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     now: () => new Date().toISOString(),
   };
   // One change at a time to whom a member follows, admits or blocks, in every process. Only
-  // the member's own records refuse a write that comes late (`createFencedRecords`), so the lock is one that a paused
+  // the member's own records refuse a write that comes late (`createPrivateRecords`), so the lock is one that a paused
   // process keeps.
   const lease = createPageLease(turns(graphLockPool, LockNamespace.graph, { leaves: 1, removalsLeave: 0 }));
   const leasedCall = underLease(pdsCall, lease);

@@ -146,6 +146,27 @@ describe("a space another app changed", () => {
   });
 });
 
+test("an entry that names none of the member's cards, a second one and a hidden one give nobody a card", async () => {
+  const entry = (address: string, visibility = "followers") => ({ uri: address, visibility });
+  const foreign = entry(`at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/${CARD}/theirs`);
+  const others = [foreign, entry(`at://${DID}/${CARD}`), entry(`at://${DID}/${PAGE}/card`)];
+  const [card, hidden] = [entry(uri("card")), entry(uri("hidden"))];
+  // One with a query is no address a page may name, so it is not even kept.
+  const cards = [card, ...others, entry(`${uri("card")}?a`), entry(uri("card"), "friends"), hidden];
+  const w = world({}, { card: "followers", hidden: "followers" });
+  const source = store({ ...page({}), cards }, records(["card", "hidden"]));
+  const followers = store({ ...page({}), cards: [card, foreign, hidden] }, records(["card", "hidden"]), "followers");
+  const shown = (record: unknown) => ((record as { text: string }).text === "hidden" ? undefined : record);
+  const stores = { private: source.repo, audiences: { ...w.audiences, followers: followers.repo }, shown };
+  expect(await publishAudience(DID, "public", stores)).toBe(true);
+  for (const target of [followers, w.friends, w.chosen]) expect(target.keys()).toEqual(["card"]);
+  // Taking away leaves only the cards that stay; what is written then is the member's own page without the hidden one.
+  const pages = followers.writes
+    .flat()
+    .flatMap((write) => (write.collection === PAGE && "record" in write ? [write.record] : []));
+  expect(pages.map((record) => record.cards)).toEqual([[card], [card, ...others]]);
+});
+
 test("a source that changes while a space is read is published nowhere in its old form", async () => {
   const w = world({ fresh: "friends" }, { old: "friends" });
   const reads: string[] = [];

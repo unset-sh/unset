@@ -14,18 +14,27 @@ const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
 const identity = { signServiceJwt: async () => "unset-jwt" } as unknown as ServiceIdentity;
 const RECORD = { $type: FORM, rules: [{ title: "Be kind" }], questions: ["Why join?"] };
 
-/** The host's index of the Public space: `stored` is its join form, null a space never made. */
+const AT = `${SPACE}/${GROUP}/${FORM}/self`;
+const stored = (value: unknown, of: Record<string, unknown> = {}) => ({
+  uri: AT,
+  repo: GROUP,
+  cid: CID,
+  value,
+  ...of,
+});
+
+/**
+ * The host's index of the Public space, asked for one record by its URI: `answered` is what it gives, null for a space
+ * never made (group-host 0.13.0 answers `NotFound` then, and an empty list for a record that is not there).
+ */
 const index =
-  (stored: unknown, seen: string[] = []) =>
+  (answered: readonly object[] | null, seen: URL[] = [], auth: (string | null)[] = []) =>
   async (input: string | URL | Request, init?: RequestInit) => {
-    seen.push(new Headers(init?.headers).get("authorization") ?? "");
-    if (stored === null) return Response.json({ error: "NotFound" }, { status: 400 });
     const url = new URL(input instanceof Request ? input.url : input);
-    const records =
-      url.searchParams.get("collection") === FORM && stored !== undefined
-        ? [{ uri: `${SPACE}/${GROUP}/${FORM}/self`, repo: GROUP, cid: CID, value: stored }]
-        : [];
-    return Response.json({ records });
+    seen.push(url);
+    auth.push(new Headers(init?.headers).get("authorization"));
+    if (answered === null) return Response.json({ error: "NotFound" }, { status: 400 });
+    return Response.json({ records: answered });
   };
 
 function host(answer: (token: number, nsid: string) => Response = () => Response.json({})) {
@@ -59,19 +68,45 @@ const forms = (fetch: ReturnType<typeof index>, asGroup: ActAsGroup = host().asG
 
 describe("a community's join form on the group host", () => {
   test("anyone reads it from the Public space, as unset; none at all is an empty form", async () => {
-    const seen: string[] = [];
-    expect(await forms(index(RECORD, seen)).read(GROUP)).toEqual({
+    const [seen, auth]: [URL[], (string | null)[]] = [[], []];
+    expect(await forms(index([stored(RECORD)], seen, auth)).read(GROUP)).toEqual({
       ok: true,
       value: { rules: [{ title: "Be kind" }], questions: ["Why join?"] },
     });
-    expect(seen).toEqual(["Bearer unset-jwt"]);
-    expect(await forms(index(undefined)).read(GROUP)).toEqual({ ok: true, value: { rules: [], questions: [] } });
+    expect(auth).toEqual(["Bearer unset-jwt"]);
+    const [asked] = seen;
+    expect(asked?.pathname).toBe("/xrpc/org.atgrp.internal.listSpaceRecords");
+    expect(Object.fromEntries(asked?.searchParams ?? [])).toEqual({
+      group: GROUP,
+      space: SPACE,
+      uri: AT,
+      limit: "100",
+    });
+    expect(await forms(index([])).read(GROUP)).toEqual({ ok: true, value: { rules: [], questions: [] } });
     expect(await forms(index(null)).read(GROUP)).toEqual({ ok: true, value: { rules: [], questions: [] } });
+  });
+
+  test("only the group's own form is read, and an answer that cannot be told is a failure, not an empty form", async () => {
+    const others = [stored(RECORD, { repo: ME }), stored(RECORD, { uri: `${AT}2` })];
+    expect(await forms(index(others)).read(GROUP)).toEqual({ ok: true, value: { rules: [], questions: [] } });
+    const cases: [Response, string][] = [
+      [Response.json({ error: "NotAuthorized" }, { status: 401 }), "forbidden"],
+      [Response.json({}, { status: 503 }), "host_unreachable"],
+      [Response.json({}), "failed"],
+      [Response.json({ records: [{ uri: AT }] }), "failed"],
+    ];
+    for (const [response, failure] of cases) {
+      const { asGroup, calls } = host();
+      const down = forms(async () => response.clone(), asGroup);
+      expect(await down.read(GROUP)).toEqual({ ok: false, failure } as never);
+      expect(await down.write(ME, GROUP, RECORD)).toEqual({ ok: false, failure } as never);
+      expect(calls).toEqual([]);
+    }
   });
 
   test("an admin's save puts the record in the Public space as the group", async () => {
     const { asGroup, calls } = host();
-    expect(await forms(index(undefined), asGroup).write(ME, GROUP, RECORD)).toEqual({ ok: true, value: null });
+    expect(await forms(index([]), asGroup).write(ME, GROUP, RECORD)).toEqual({ ok: true, value: null });
     expect(calls).toEqual([
       [1, "com.atproto.space.putRecord", { space: SPACE, repo: GROUP, collection: FORM, rkey: "self", record: RECORD }],
     ]);
@@ -92,20 +127,18 @@ describe("a community's join form on the group host", () => {
   });
 
   test("a member whose roles may not write there is forbidden, and the policy is left alone", async () => {
-    expect(
-      await forms(index(undefined), async () => ({ ok: false, failure: "forbidden" })).write(ME, GROUP, RECORD),
-    ).toEqual({
+    expect(await forms(index([]), async () => ({ ok: false, failure: "forbidden" })).write(ME, GROUP, RECORD)).toEqual({
       ok: false,
       failure: "forbidden",
     });
     const { asGroup, calls } = host(() => Response.json({ error: "NotAuthorized" }, { status: 403 }));
-    expect(await forms(index(undefined), asGroup).write(ME, GROUP, RECORD)).toEqual({
+    expect(await forms(index([]), asGroup).write(ME, GROUP, RECORD)).toEqual({
       ok: false,
       failure: "forbidden",
     });
     expect(calls.map(([, nsid]) => nsid)).toEqual(["com.atproto.space.putRecord"]);
     const down = host(() => Response.json({}, { status: 503 }));
-    expect(await forms(index(undefined), down.asGroup).write(ME, GROUP, RECORD)).toEqual({
+    expect(await forms(index([]), down.asGroup).write(ME, GROUP, RECORD)).toEqual({
       ok: false,
       failure: "host_unreachable",
     });

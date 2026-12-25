@@ -1,10 +1,17 @@
 // The notification settings form in the DOM: which senders can go back to the default, and what it says of a choice the
 // member's own server has not taken yet.
 import { render, screen } from "@testing-library/svelte";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { partOf } from "#lib/notifications/settings-form.ts";
 import { policyOf } from "#lib/server/http/routes.ts";
 import Page from "./+page.svelte";
+
+const PAGE = "https://unset.example/settings/notifications";
+const state = vi.hoisted(() => ({ page: { url: new URL("https://unset.example/"), data: {} } }));
+vi.mock("$app/state", () => state);
+beforeEach(() => {
+  state.page.url = new URL(PAGE);
+});
 
 type Props = Parameters<typeof Page>[1];
 const show = (sources: readonly object[], old = false, form: object | null = null) =>
@@ -70,4 +77,22 @@ test("a page of senders with the longest names, every box and reset ticked, fits
   expect(bytes).toBeGreaterThan(25_000);
   // Room left for a field or two more, so that adding one is seen here before a member meets it.
   expect(bytes).toBeLessThan(maxBody - 1024);
+});
+
+const failedAt = (at: string | null) => {
+  if (at !== null) state.page.url = new URL(`?at=${encodeURIComponent(at)}`, PAGE);
+  const data = { sources: null, part: null, old: false, error: "Not now.", signInAgain: false };
+  render(Page, { props: { data, form: null } as unknown as Props });
+  return screen.getByRole<HTMLAnchorElement>("link", { name: "Try again" });
+};
+
+test("trying again after a later part did not load opens that part", () => {
+  const at = "community:did:web:riders.example%3A8443&x=1";
+  const retry = failedAt(at);
+  expect(retry).toHaveAttribute("href", `/settings/notifications?at=${encodeURIComponent(at)}`);
+  expect([...new URL(retry.href).searchParams]).toEqual([["at", at]]);
+});
+
+test("trying again with no part asked for opens the first", () => {
+  expect(failedAt(null)).toHaveAttribute("href", "/settings/notifications");
 });

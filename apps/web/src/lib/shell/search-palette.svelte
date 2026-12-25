@@ -10,6 +10,7 @@
   import { asOpened } from "#lib/shell/opened-for.ts";
   import { hasName, profileName } from "#lib/profile/path.ts";
   import OfficialBadge from "#lib/profile/official-badge.svelte";
+  import PageActionItem from "#lib/shell/page-action-item.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import Command from "@unset-sh/ui/components/ui/command/command.svelte";
@@ -33,7 +34,7 @@
     parseSearch,
     PEOPLE_MIN_CHARS,
     PEOPLE_PAUSE_MS,
-    PERSON_VALUE,
+    personValue,
     WEB_VALUE,
     webWords,
   } from "#lib/shell/commands.ts";
@@ -45,7 +46,7 @@
   import { resolve } from "$app/paths";
   import { staticRoute } from "#lib/static-route.ts";
   import { Command as CommandPrimitive } from "bits-ui";
-  import { tick } from "svelte";
+  import { getAbortSignal, tick } from "svelte";
   import type { SubmitFunction } from "$app/forms";
 
   let {
@@ -77,23 +78,26 @@
   const webPage = $derived(`${resolve("/(app)/search")}?${new URLSearchParams({ q: words })}`);
   const peoplePage = $derived(`${resolve("/(app)/explore")}?${new URLSearchParams({ q: words })}`);
 
-  // Each change of words cancels the search waiting or running for the old ones, so only a pause sends one.
+  // Each change of words, and closing, cancels the search waiting or running for the old ones, so only a pause in an open
+  // palette sends one.
   $effect(() => {
     const query = words;
-    if (query.length < PEOPLE_MIN_CHARS) return;
-    const controller = new AbortController();
+    if (!open || query.length < PEOPLE_MIN_CHARS) return;
+    const signal = getAbortSignal();
     const lookUp = async () => {
       try {
         // A gate's redirect is not followed: the palette says so and the member stays where they are.
         const response = await fetch(`/search/people?${new URLSearchParams({ q: query })}`, {
-          signal: controller.signal,
+          signal,
           redirect: "manual",
         });
+        signal.throwIfAborted();
         if (response.type === "opaqueredirect") {
           found = { words: query, error: T.peopleNeedsAccount };
           return;
         }
         const text = await response.text();
+        signal.throwIfAborted();
         let body: { results?: Person[]; error?: string } = {};
         try {
           body = JSON.parse(text) as typeof body;
@@ -105,15 +109,18 @@
           ? { words: query, people: body.results }
           : { words: query, error: messageForString(body.error ?? "people.unavailable") };
       } catch {
-        if (!controller.signal.aborted) found = { words: query, error: messageForString("people.unavailable") };
+        if (!signal.aborted) found = { words: query, error: messageForString("people.unavailable") };
       }
     };
     const timer = setTimeout(() => void lookUp(), PEOPLE_PAUSE_MS);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
+    return () => clearTimeout(timer);
   });
+
+  /**
+   * Takes an element out of the page with the block that made it. Bits UI ranks by moving groups and rows to the end of
+   * their list (bits-ui 2.20.6 command.svelte.js `#sort`), out of the range of siblings Svelte removes a block by.
+   */
+  const leavesWithBlock = (moved: Element) => () => moved.remove();
 
   let bar = $state<HTMLElement | null>(null);
   let barInput = $state<HTMLInputElement | null>(null);
@@ -197,9 +204,7 @@
       <Icon name={command.icon} />{command.label}
     </CommandLinkItem>
   {:else if "run" in command}
-    <CommandItem value={command.label} keywords={command.keywords ?? []} onSelect={() => runOnPage(command)}>
-      <Icon name={command.icon} />{command.label}
-    </CommandItem>
+    <PageActionItem {command} onSelect={() => runOnPage(command)} />
   {:else}
     <CommandItem value={command.label} keywords={command.keywords ?? []} onSelect={() => run(command)}>
       <Icon name={command.icon} />{command.label}
@@ -228,7 +233,7 @@
       {/each}
       {#if words !== ""}
         {#if groups.length > 0}<CommandSeparator />{/if}
-        <CommandPrimitive.Group class="cn-command-group" value="people">
+        <CommandPrimitive.Group class="cn-command-group" value="people" {@attach leavesWithBlock}>
           <CommandPrimitive.GroupHeading class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
             {T.people}
           </CommandPrimitive.GroupHeading>
@@ -237,39 +242,46 @@
             <CommandLinkItem value="{WEB_VALUE}people" href={peoplePage} onSelect={close}>
               <Icon name="profile" />{T.findPeople(words)}
             </CommandLinkItem>
-            {#if live !== null && "people" in live}
-              {#each live.people as person (person.did)}
+            <!-- Drawn until the next answer, though only the words they were found for show them: Bits UI ranks a group by
+              the last score of every row it had, so a row has to be scored as no match before it goes. -->
+            {#if found !== null && "people" in found}
+              {@const foundFor = found.words}
+              {#each found.people as person (personValue(foundFor, person.did))}
                 {@const actor = person.handle ?? person.did}
-                <CommandLinkItem
-                  value="{PERSON_VALUE}{person.did}"
-                  keywords={[person.displayName, person.handle].filter((name) => name !== undefined)}
-                  href={resolve("/(app)/@[actor=actor]", { actor })}
-                  onSelect={close}
-                >
-                  <span class="relative flex size-6 shrink-0 overflow-hidden rounded-full">
-                    <MemberAvatar did={person.did} size={24} avatar={person.avatar ?? null} class="size-6" />
-                  </span>
-                  <span class="flex min-w-0 flex-col">
-                    <span class="flex min-w-0 items-center gap-1"
-                      ><span dir="auto" class="truncate">{profileName(person)}</span><OfficialBadge
-                        did={person.did}
-                      /></span
-                    >
-                    {#if (person.handle ?? person.lastHandle) !== undefined && hasName(person)}
-                      <span class="truncate text-xs text-muted-foreground">@{person.handle ?? person.lastHandle}</span>
-                    {/if}
-                  </span>
-                </CommandLinkItem>
+                <div class="contents" {@attach leavesWithBlock}>
+                  <CommandLinkItem
+                    value={personValue(foundFor, person.did)}
+                    keywords={[person.displayName, person.handle].filter((name) => name !== undefined)}
+                    href={resolve("/(app)/@[actor=actor]", { actor })}
+                    onSelect={close}
+                  >
+                    <span class="relative flex size-6 shrink-0 overflow-hidden rounded-full">
+                      <MemberAvatar did={person.did} size={24} avatar={person.avatar ?? null} class="size-6" />
+                    </span>
+                    <span class="flex min-w-0 flex-col">
+                      <span class="flex min-w-0 items-center gap-1"
+                        ><span dir="auto" class="truncate">{profileName(person)}</span><OfficialBadge
+                          did={person.did}
+                        /></span
+                      >
+                      {#if (person.handle ?? person.lastHandle) !== undefined && hasName(person)}
+                        <span class="truncate text-xs text-muted-foreground">@{person.handle ?? person.lastHandle}</span
+                        >
+                      {/if}
+                    </span>
+                  </CommandLinkItem>
+                </div>
               {/each}
-            {:else if live !== null}
-              <p class="px-2 py-1.5 text-sm text-muted-foreground">{live.error}</p>
+            {/if}
+            {#if live !== null}
+              {#if "error" in live}<p class="px-2 py-1.5 text-sm text-muted-foreground">{live.error}</p>{/if}
             {:else if words.length >= PEOPLE_MIN_CHARS}
               <p class="px-2 py-1.5 text-sm text-muted-foreground">{T.peopleSearching}</p>
             {/if}
           </CommandPrimitive.GroupItems>
         </CommandPrimitive.Group>
         <CommandSeparator />
-        <CommandPrimitive.Group class="cn-command-group" value="web">
+        <CommandPrimitive.Group class="cn-command-group" value="web" {@attach leavesWithBlock}>
           <CommandPrimitive.GroupHeading class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
             {T.web}
           </CommandPrimitive.GroupHeading>

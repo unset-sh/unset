@@ -1,4 +1,4 @@
-// accounts.ts `mutualTlsFetch`: web reaches backend over mutual TLS with its client certificate, and refuses a backend
+// client.ts `mutualTlsFetch`: web reaches backend over mutual TLS with its client certificate, and refuses a backend
 // whose certificate its CA did not sign. The fixture server requires client certificates; the test certificates are
 // made with OpenSSL in a temporary folder and deleted afterwards.
 import { testPki } from "@unset-sh/server-kit/test-pki";

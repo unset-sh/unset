@@ -59,7 +59,6 @@ describe("the build context", () => {
       "!packages/lexicons/scripts/sort-generated.ts",
       "!packages/picture-metadata/src/",
       "!packages/plugin-contract/index.ts",
-      "!packages/plugin-contract/generated.ts",
       "!packages/plugin-contract/manifest.ts",
       "!packages/plugin-contract/operations.ts",
       "!packages/plugin-contract/settings.ts",

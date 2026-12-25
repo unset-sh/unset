@@ -6,7 +6,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import type { CardRepo } from "../../shared/documents/card-repo.ts";
 import { heldPage, type Narrowings } from "../../shared/documents/narrowing.ts";
 import type { DocumentWrite } from "../../shared/documents/page-commit.ts";
-import { CARD_COLLECTION, cardRef, parsedPage } from "../../shared/documents/public-page.ts";
+import { CARD_COLLECTION, cardKey, parsedPage } from "../../shared/documents/public-page.ts";
 import { gonePictures, withoutGone } from "../../shared/documents/card-pictures.ts";
 import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, type Visibility } from "../../shared/documents/visibility.ts";
 
@@ -16,12 +16,7 @@ type Entry = Readonly<Record<string, unknown>>;
 
 const entriesOf = (page: unknown): readonly Entry[] => parsedPage(page)?.cards ?? [];
 const keysOf = (did: Did, entries: readonly Entry[]) =>
-  new Set(
-    entries.flatMap((entry) => {
-      const ref = typeof entry.uri === "string" ? cardRef(did, entry.uri) : undefined;
-      return ref === undefined ? [] : [ref.rkey];
-    }),
-  );
+  new Set(entries.map((entry) => cardKey(did, entry)).filter((key) => key !== undefined));
 
 /** The keys of the copies `target` holds, asked of the space itself: another app may have changed what the page names. */
 async function heldCopies(target: CardRepo, did: Did): Promise<ReadonlySet<string> | undefined> {
@@ -89,16 +84,19 @@ export async function publishAudience(
   for (const entry of named) {
     const level = cardVisibility(visibility, entry.visibility);
     if (level === "public" || !AUDIENCES.some((audience) => audienceIncludes(audience, level))) continue;
-    const ref = typeof entry.uri === "string" ? cardRef(did, entry.uri) : undefined;
-    if (ref === undefined || sourceCards.has(ref.rkey)) continue;
-    if (!privateCards.has(ref.rkey)) return false;
-    const card = privateCards.get(ref.rkey);
+    const rkey = cardKey(did, entry);
+    if (rkey === undefined || sourceCards.has(rkey)) continue;
+    if (!privateCards.has(rkey)) return false;
+    const card = privateCards.get(rkey);
     const value = stores.shown === undefined ? card : stores.shown(card);
-    if (value === undefined) unshown.add(ref.rkey);
-    else sourceCards.set(ref.rkey, value as Readonly<Record<string, unknown>>);
+    if (value === undefined) unshown.add(rkey);
+    else sourceCards.set(rkey, value as Readonly<Record<string, unknown>>);
   }
   const mayOpen = stores.mayOpen ?? (() => Promise.resolve(true));
-  const all = named.filter((entry) => keysOf(did, [entry]).isDisjointFrom(unshown));
+  const all = named.filter((entry) => {
+    const rkey = cardKey(did, entry);
+    return rkey === undefined || !unshown.has(rkey);
+  });
   const current = async () => {
     const head = await stores.private.latestCommit(did);
     return (
@@ -134,8 +132,8 @@ export async function publishAudience(
               record: {
                 ...(held.value as Entry),
                 cards: heldEntries.filter((entry) => {
-                  const ref = typeof entry.uri === "string" ? cardRef(did, entry.uri) : undefined;
-                  return ref !== undefined && desired.has(ref.rkey);
+                  const rkey = cardKey(did, entry);
+                  return rkey !== undefined && desired.has(rkey);
                 }),
               },
             }

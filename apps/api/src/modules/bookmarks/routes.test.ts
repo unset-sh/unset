@@ -1,6 +1,7 @@
 // The bookmark routes over members' private spaces held in memory: saving and its retry, the filters, listing with who
 // holds what was saved, removing, and the refusals. wiring/bookmarks.check.ts asks a real PDS.
 import { describe, expect, test } from "bun:test";
+import { isTidString } from "@unset-sh/lexicons";
 import { createBookmarks } from "./service.ts";
 import { memoryRecords } from "./test-records.ts";
 import type { Did } from "../../shared/identity/index.ts";
@@ -225,6 +226,12 @@ describe("bookmark routes", () => {
     expect((await api.save(CARD, "self")).status).toBe(422);
     expect((await api.call("POST", "/me/bookmarks", { subject: CARD })).status).toBe(422);
     expect(api.records.size).toBe(0);
+  });
+
+  test("takes the same keys as the protocol's own check", async () => {
+    const near = ["jzzzzzzzzzzzz", "kzzzzzzzzzzzz", "3lzy2ji4nxx2", "3lzy2ji4nxx2kk", "3lzy2ji4nxx21", "3LZY2JI4NXX2K"];
+    for (const key of ["3lzy2ji4nxx2k", "2222222222222", "3lzy-2ji-4nxx-2k", "3lzy2ji4nxx2k\n", ...near])
+      expect((await app().save(CARD, key)).status !== 422, key).toBe(isTidString(key));
   });
 
   test("no session is 401, a denial 403, no decision 503", async () => {

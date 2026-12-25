@@ -1,9 +1,9 @@
-// GET and POST /setup/passkey: the member's first passkey, through Settings › Security's own start and add. Once the
-// API has verified and kept it, the page says so and offers the next step left.
+// GET and POST /setup/passkey: the member's first passkey, added as in Settings › Security. Once the API has verified
+// and kept it, the page says so and offers the next step left.
 import { messageOf } from "#lib/errors/index.ts";
+import { addPasskey, startPasskey } from "#lib/server/passkey-form.ts";
 import { savedSetup } from "#lib/server/setup.ts";
 import { after } from "#lib/setup/steps.ts";
-import { actions as security } from "../../(app)/settings/security/+page.server.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
@@ -14,5 +14,4 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   return { added: read.saved.passkey, next: after(read.saved), skip, error: null };
 };
 
-// Settings › Security's own start and add, run for this route; they read only the request, locals and cookies.
-export const actions = { start: security.start, add: security.add } satisfies Actions;
+export const actions = { start: startPasskey, add: addPasskey } satisfies Actions;

@@ -9,5 +9,5 @@
     "paths": { "@unset-sh/lexicons": ["../lexicons/dist/index.d.ts"] }
   },
   "include": ["*.ts"],
-  "exclude": ["*.test.ts", "generate.ts", "validate.ts", "dist"]
+  "exclude": ["*.test.ts", "dist"]
 }

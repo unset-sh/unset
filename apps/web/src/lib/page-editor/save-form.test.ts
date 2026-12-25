@@ -1,3 +1,4 @@
+import { isValidTid } from "@atproto/syntax";
 import { describe, expect, test } from "vitest";
 import { draftsOfForm, opOf } from "./save-form.ts";
 
@@ -70,6 +71,20 @@ describe("the key of a new card", () => {
     uneven.delete("key");
     uneven.append("key", KEY);
     expect(draftsOfForm(uneven)).toBeNull();
+  });
+
+  // The form checks a pattern of its own: this module is in the editor too, and the package would go to the browser.
+  test("is what the protocol's own check takes", () => {
+    const near = [
+      "jzzzzzzzzzzzz",
+      "kzzzzzzzzzzzz",
+      "3jzfcijpj2z2",
+      "3jzfcijpj2z2kk",
+      "3jzfcijpj2z21",
+      KEY.toUpperCase(),
+    ];
+    for (const key of [KEY, "2222222222222", "3jzf-cij-pj2z-2k", `${KEY}\n`, ...near])
+      expect(draftsOfForm(form({ rkey: "", cid: "", key, text: "New" })) !== null, key).toBe(isValidTid(key));
   });
 });
 

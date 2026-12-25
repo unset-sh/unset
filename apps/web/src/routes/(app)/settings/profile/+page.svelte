@@ -1,6 +1,5 @@
 <script lang="ts">
   import { asOpened } from "#lib/shell/opened-for.ts";
-  import { settingsTitle } from "#lib/shell/settings.ts";
   // The member's profile, with no script: who they are, and a form to change their display name and description.
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
@@ -68,8 +67,6 @@
   }
   $effect(() => (edited ? offerSave(saveNow) : undefined));
 </script>
-
-<svelte:head><title>{settingsTitle("/(app)/settings/profile")}</title></svelte:head>
 
 <LeaveUnsaved {unsaved} />
 

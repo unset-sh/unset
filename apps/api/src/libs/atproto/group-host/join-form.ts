@@ -1,6 +1,7 @@
 // A community's join form (sh.unset.community.joinForm/self) in its Public space, the one the tabs use (tabs.ts). Anyone
-// may read that space, so unset reads it as itself. An admin's save is a putRecord as the group, with a token as-group.ts
-// gets for them. One the space's policy refuses is refused, and the policy stays as it is (tab-policy.ts).
+// may read that space, so unset reads it as itself: that one record, by its URI. An admin's save is a putRecord as the
+// group, with a token as-group.ts gets for them. One the space's policy refuses is refused, and the policy stays as it is
+// (tab-policy.ts).
 import {
   JOIN_FORM_COLLECTION,
   JOIN_FORM_KEY,
@@ -15,9 +16,9 @@ import { memberClient } from "../pds/repo-client.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import type { ActAsGroup, GroupSession } from "./as-group.ts";
-import { answerDeadline, LIST_RECORDS } from "./space-index.ts";
+import { answerDeadline, LIST_RECORDS, readIndex } from "./space-index.ts";
 import { tabPolicy } from "./tab-policy.ts";
-import { readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
+import { TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
 
 const AUTH_TTL_S = 60;
 
@@ -45,33 +46,39 @@ const failureOf = (error: unknown): MemberFailure => {
 export function createJoinForms(options: JoinFormsOptions) {
   const hostFetch = boundAtprotoFetch(options.fetch);
 
-  const records = async (group: Did) => {
+  /** The form as stored, undefined for none; `exists` is false when the Public space was never made. */
+  const stored = async (group: Did) => {
     let bearer: string;
     try {
       bearer = await options.identity.signServiceJwt({ aud: options.did, lxm: LIST_RECORDS, ttlS: AUTH_TTL_S });
     } catch {
       return { ok: false as const, failure: "failed" as const };
     }
-    return readTab({ fetch: hostFetch, url: options.url, bearer, deadline: answerDeadline() }, group, "public", [
-      JOIN_FORM_COLLECTION,
-    ]);
+    const space = tabSpace(group, "public");
+    const uri = `${space}/${group}/${JOIN_FORM_COLLECTION}/${JOIN_FORM_KEY}`;
+    let value: unknown;
+    const index = { fetch: hostFetch, url: options.url, bearer, deadline: answerDeadline() };
+    const failure = await readIndex(index, { group, space, uri }, (records) => {
+      value ??= records.find((record) => record.repo === group && record.uri === uri)?.value;
+    });
+    if (failure !== undefined && failure !== "no_space") return { ok: false as const, failure };
+    return { ok: true as const, exists: failure === undefined, value };
   };
 
   return {
     async read(group: Did): Promise<MemberResult<JoinForm>> {
-      const listed = await records(group);
-      if (!listed.ok) return listed;
-      return { ok: true, value: readJoinForm(listed.records.get(`${JOIN_FORM_COLLECTION}/${JOIN_FORM_KEY}`)?.value) };
+      const form = await stored(group);
+      return form.ok ? { ok: true, value: readJoinForm(form.value) } : form;
     },
 
     async write(member: Did, group: Did, record: Record<string, unknown>): Promise<MemberResult<null>> {
       const space = tabSpace(group, "public");
-      const [listed, first] = await Promise.all([records(group), options.asGroup(member, group, space)]);
-      if (!listed.ok) return listed;
+      const [before, first] = await Promise.all([stored(group), options.asGroup(member, group, space)]);
+      if (!before.ok) return before;
       if (!first.ok) return first;
       let session: GroupSession = first.value;
       try {
-        if (!listed.exists) {
+        if (!before.exists) {
           await createSpace(memberClient(session, group), {
             spaceType: TAB_SPACE_TYPE,
             skey: "public",

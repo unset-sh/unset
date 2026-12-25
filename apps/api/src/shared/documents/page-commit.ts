@@ -2,7 +2,7 @@
 // unchanged records left out. The order rule for page entries is in docs/domains.md.
 import { isDeepStrictEqual } from "node:util";
 import { sh } from "@unset-sh/lexicons";
-import { CARD_COLLECTION, type CardLayout, cardRef, entriesFit, PAGE_CARDS, parsedPage } from "./public-page.ts";
+import { CARD_COLLECTION, cardKey, type CardLayout, entriesFit, PAGE_CARDS, parsedPage } from "./public-page.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
 import type { PROFILE_COLLECTION } from "../records/profile.ts";
 
@@ -88,11 +88,11 @@ function nextPage(
   if (existing !== null && parsedPage(existing) === undefined) return { ok: false, code: "page_invalid" };
   const { $type: _type, ...kept } = existing === null ? {} : (existing as Record<string, unknown>);
   const stored: readonly unknown[] = Array.isArray(kept.cards) ? kept.cards : [];
-  const remaining = stored.filter((entry) => !deleted.has(rkeyOf(did, entry) ?? ""));
+  const remaining = stored.filter((entry) => !deleted.has(cardKey(did, entry) ?? ""));
   // Each named stored card's place: its first entry, in page order.
   const first = new Map<string, number>();
   remaining.forEach((entry, index) => {
-    const rkey = rkeyOf(did, entry);
+    const rkey = cardKey(did, entry);
     if (rkey !== undefined && !first.has(rkey)) first.set(rkey, index);
   });
   const slots = places
@@ -119,12 +119,6 @@ function nextPage(
   const record = { ...kept, $type: PAGE_COLLECTION, cards, createdAt };
   if (!entriesFit(cards.length, changed)) return { ok: false, code: "page_invalid" };
   return { ok: true, op: existing === null ? "create" : "update", record };
-}
-
-function rkeyOf(did: string, entry: unknown): string | undefined {
-  if (typeof entry !== "object" || entry === null) return undefined;
-  const uri = (entry as { uri?: unknown }).uri;
-  return typeof uri === "string" ? cardRef(did, uri)?.rkey : undefined;
 }
 
 /** The entry with the place's layout. The same object when nothing changes, so an unchanged page is not rewritten. */

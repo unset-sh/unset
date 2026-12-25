@@ -3,16 +3,16 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { asUser } from "../../shared/identity/test-user.ts";
-import { type HeldInstallation, MAX_DATA_BYTES } from "./broker.ts";
+import { MAX_DATA_BYTES } from "./broker.ts";
 import { createSpaceValues, MAX_KEPT_SPACES, pluginOf, spaceKeyOf, type Writer } from "./space-values.ts";
-import { heldAs, memoryDeletions, memorySpaces } from "./test-ports.ts";
+import { memoryDeletions, memorySpaces } from "./test-ports.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const NOTES = { author: "did:web:example.com", name: "notes" };
 const NOTES_KEY = "notes:did:web:example.com";
 const always = () => Promise.resolve(true);
 
-function setup(installed: readonly (typeof NOTES)[] = []) {
+function setup() {
   const memory = memorySpaces();
   const { deletions, marked } = memoryDeletions();
   const counted: Writer[] = [];
@@ -20,17 +20,6 @@ function setup(installed: readonly (typeof NOTES)[] = []) {
   const values = createSpaceValues({
     spaces: memory.spaces,
     deletions,
-    installations: {
-      list: () =>
-        Promise.resolve(
-          new Map(
-            installed.map(({ name, author }) => [
-              name,
-              heldAs({ enabled: true, operations: [], author }) as HeldInstallation,
-            ]),
-          ),
-        ),
-    },
     countWrite: (_member, writer) => {
       counted.push(writer);
       limit[writer] -= 1;
@@ -143,29 +132,28 @@ describe("a write", () => {
 
 describe("what is kept", () => {
   test("is listed for removed plugins and for a space no plugin of ours has, which is given to none", async () => {
-    const { store, spaces, kept } = setup([NOTES]);
+    const { store, spaces, kept } = setup();
     await store.write(ME, NOTES, "k", { n: 1 }, always);
     await store.write(ME, { ...NOTES, name: "gone" }, "k", { n: 2 }, always);
     const { fence } = await spaces.open(ME, "Odd key");
     await spaces.change(ME, "Odd key", fence, [{ op: "put", rkey: "x", value: { n: 1 }, held: false }]);
     await spaces.open(ME, "empty:did:web:example.com");
     expect((await kept(ME)).kept).toEqual([
-      { key: NOTES_KEY, plugin: NOTES, deleting: false, installed: true, values: { "k.k": { n: 1 } } },
+      { key: NOTES_KEY, plugin: NOTES, deleting: false, values: { "k.k": { n: 1 } } },
       {
         key: "gone:did:web:example.com",
         plugin: { ...NOTES, name: "gone" },
         deleting: false,
-        installed: false,
         values: { "k.k": { n: 2 } },
       },
-      { key: "Odd key", plugin: null, deleting: false, installed: false, values: { x: { n: 1 } } },
+      { key: "Odd key", plugin: null, deleting: false, values: { x: { n: 1 } } },
     ]);
   });
 
   describe("on a data server that lists more spaces than plugins could have", () => {
     const [odd, ours] = [(n: number) => `Odd ${n}`, (n: number) => `p${n}:did:web:example.com`];
     const listed = (keys: readonly string[], value: object = { n: 1 }) => {
-      const { spaces, kept } = setup();
+      const { spaces, deletions, kept } = setup();
       const reading = { now: 0, most: 0, all: [] as string[] };
       Object.assign(spaces, {
         keys: () => Promise.resolve(keys),
@@ -177,7 +165,7 @@ describe("what is kept", () => {
           return { fence: 1, values: new Map([["k.a", value]]) };
         },
       });
-      return { kept, reading };
+      return { kept, reading, deletions };
     };
     const many = (name: (n: number) => string, count: number) => Array.from({ length: count }, (_, n) => name(n));
 
@@ -190,6 +178,15 @@ describe("what is kept", () => {
       expect(reading.most).toBeLessThanOrEqual(4);
       // Those of plugins are never the ones left out for others.
       expect(found.kept.slice(0, 10).map(({ key }) => key)).toEqual(many(ours, 10));
+    });
+
+    test("unfinished deletions come first, then those of plugins, then the others, each once and in their order", async () => {
+      const { kept, deletions } = listed([odd(1), ours(1), odd(2), ours(2), ours(3), ours(1)]);
+      await deletions.begin(asUser(ME), odd(2));
+      await deletions.begin(asUser(ME), ours(3));
+      const found = await kept(ME);
+      expect(found.kept.map(({ key }) => key)).toEqual([odd(2), ours(3), ours(1), ours(2), odd(1)]);
+      expect(found.more).toBe(false);
     });
 
     test("exactly the most are all of them", async () => {
@@ -286,7 +283,7 @@ describe("a deletion", () => {
         const { held, kept, stateOf, marked, store, spaces, under, delete: remove } = await emptied(how);
         expect(await stateOf(ME, NOTES)).toBe("deleting");
         expect(await kept(ME)).toEqual({
-          kept: [{ key: NOTES_KEY, plugin: NOTES, deleting: true, installed: false, values: {} }],
+          kept: [{ key: NOTES_KEY, plugin: NOTES, deleting: true, values: {} }],
           more: false,
         });
         expect(await remove(asUser(ME), NOTES_KEY)).toBe("deleted");

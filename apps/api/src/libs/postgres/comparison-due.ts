@@ -108,8 +108,9 @@ export function createComparisonDue(pool: Pool) {
     async settle(did: string, version: string | undefined, limit: Limit, more = false): Promise<void> {
       if (version === undefined) return;
       await transactionWithin(db, limit, async (tx) => {
-        await tx.execute(sql`
-          DELETE FROM appview.comparison_due WHERE did = ${did} AND version = ${version} AND NOT ${more}::boolean
+        if (!more)
+          await tx.execute(sql`
+          DELETE FROM appview.comparison_due WHERE did = ${did} AND version = ${version}
             AND NOT EXISTS (SELECT 1 FROM appview.record r WHERE r.did = ${did} AND r.unconfirmed)`);
         await tx.execute(sql`
           UPDATE appview.comparison_due SET attempts = 0,

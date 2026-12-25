@@ -1,13 +1,13 @@
 // The bookmark routes' request and response schemas.
 import { t } from "elysia";
-import { RECORD_LIMIT, TID } from "./service.ts";
+import { RECORD_LIMIT } from "./service.ts";
 import { Problem } from "../../shared/http/problem.ts";
-import { closed, HandleNames } from "../../shared/http/schema.ts";
+import { closed, HandleNames, Tid } from "../../shared/http/schema.ts";
 
 /** An address as saved; targets.ts says which can be. */
 const Subject = t.String({ minLength: 8, maxLength: 2048 });
 
-export const SaveBody = closed({ subject: Subject, key: t.String({ pattern: TID.source }) });
+export const SaveBody = closed({ subject: Subject, key: Tid });
 /** A record of the member's and the version they were shown; any key, as another app may have made it. */
 const SeenRecord = closed({
   key: t.String({ pattern: "^[A-Za-z0-9._:~-]{1,512}$" }),

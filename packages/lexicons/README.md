@@ -28,7 +28,8 @@ type Profile = sh.unset.actor.profile.Main;
 - `types/`: git-ignored declarations for `src/`, which other workspaces type-check against, written by `tsc -p tsconfig.types.json`. The generated
   sources assume `exactOptionalPropertyTypes` is off, which every workspace here turns on; declarations carry the same
   types without the failing call.
-- `src/index.ts`: the entry point, plus `fromJson` for records that arrive as JSON and `toJson` for the way back.
+- `src/index.ts`: the entry point, plus `fromJson` for records that arrive as JSON, `toJson` for the way back and
+  the protocol's own checks of a handle's and a TID's syntax.
 
 No other package imports `@atproto/lex-*` (the root `.dependency-cruiser.cjs`). The API alone adds the official client,
 `@atproto/lex-client`, in `apps/api/src/libs/atproto/`.

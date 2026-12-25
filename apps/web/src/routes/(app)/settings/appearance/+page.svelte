@@ -1,6 +1,5 @@
 <script lang="ts">
   import { asOpened } from "#lib/shell/opened-for.ts";
-  import { settingsTitle } from "#lib/shell/settings.ts";
   import { pending } from "#lib/components/pending.ts";
   // Settings › Appearance: the theme and the page's look, each a form saved on its own. With no script each is a plain
   // post, and the page it reloads is drawn in the new theme by the server. With script a save stays on the page, so the
@@ -35,9 +34,10 @@
     attempted?: Partial<PageStyle>;
     current?: OwnStyle;
     opened?: OwnStyle;
+    noPage?: boolean;
   };
   /** What a form says of its last save. A page that loaded with it moves focus there; one said in place does not. */
-  type Said = { error?: string; saved?: string; newer?: PageStyle | undefined; loaded?: boolean };
+  type Said = { error?: string; saved?: string; newer?: PageStyle | undefined; noPage?: boolean; loaded?: boolean };
   const NOT_THROUGH = "That didn't go through. Try again in a moment. Your choices are still here.";
 
   const themeSaid = (answer: Answer): Said =>
@@ -48,7 +48,7 @@
         : {};
   const lookSaid = (answer: Answer): Said =>
     answer.styleError !== undefined
-      ? { error: answer.styleError, newer: answer.current }
+      ? { error: answer.styleError, newer: answer.current, noPage: answer.noPage === true }
       : answer.styleSaved !== undefined
         ? { saved: answer.unchanged ? "No changes." : "Saved. Your page shows it now." }
         : {};
@@ -145,8 +145,6 @@
   /** An option is its radio's own label, so the radio, the words and the space around them all choose it. */
   const OPTION = "cursor-pointer has-checked:border-ring has-checked:bg-accent *:data-[slot=field]:p-4";
 </script>
-
-<svelte:head><title>{settingsTitle("/(app)/settings/appearance")}</title></svelte:head>
 
 <Card.Root class="w-full" role="region" aria-labelledby="appearance-title">
   <Card.Header>
@@ -298,6 +296,20 @@
         {#if lookNote.error}<Alert.Root variant="destructive" tabindex={-1} {@attach lookNote.loaded && focus}
             ><Alert.Description>
               <p>{lookNote.error}</p>
+              <!-- A page that is gone, or whose level was chosen before it was made, takes no card until that is chosen
+                again, and the save cannot tell which it is without another read. So both ways are named. -->
+              {#if lookNote.noPage}
+                {#if data.ownActor}<p>
+                    <a href={resolve("/(app)/me/@[actor=actor]", { actor: data.ownActor })} target="_blank"
+                      >Add a first card (opens in a new tab)</a
+                    >
+                  </p>{/if}
+                <p>
+                  <a href={resolve("/(app)/settings/privacy")} target="_blank"
+                    >Choose who can see your page (opens in a new tab)</a
+                  >
+                </p>
+              {/if}
               {#if lookNote.newer}<p>
                   {`Your page now has the colour ${labelOf(ACCENTS, lookNote.newer.accent)} and the typeface ${labelOf(TYPOGRAPHY, lookNote.newer.typography)}.`}
                 </p>

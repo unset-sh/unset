@@ -264,8 +264,6 @@
         "apps/api/src/libs/atproto/oauth/scopes.ts",
         "apps/api/src/libs/atproto/oauth/saved-session.test.ts",
         "apps/api/src/libs/atproto/oauth/view-session.ts",
-        "apps/api/src/libs/atproto/oauth/revoke-timeout.ts",
-        "apps/api/src/libs/atproto/oauth/revoke-timeout.test.ts",
         "apps/api/src/libs/atproto/pds/private-space-check.ts",
         "apps/api/src/libs/atproto/pds/private-space-check.test.ts",
         "apps/api/src/libs/postgres/replaced-grants.ts"
@@ -831,7 +829,6 @@
       "purpose": "Explain how the settings area is laid out and how the privacy and appearance screens read and change a member's choices: form actions, validation feedback, authorization failures and saved or pending state from the actual components.",
       "parent": "web-composition",
       "files": [
-        "apps/web/src/lib/components/settings/settings-frame.svelte",
         "apps/web/src/lib/shell/settings.ts",
         "apps/web/src/routes/(app)/settings/+layout.svelte",
         "apps/web/src/routes/(app)/settings/+page.server.ts",

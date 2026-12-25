@@ -1990,19 +1990,50 @@ describe("deleting the account", () => {
     });
   });
 
-  test("the retry never erases a member who signed up again after a finished erasure", async () => {
-    const token = await signIn(DID_C);
-    const userId = await userIdOf(DID_C);
-    // Left by a copy that died before it could forget the erasure; what its start signed out is long gone.
-    await admin(
-      `SET session_replication_role = replica;
-       INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+  describe("an erasure from before the account's id was kept with it", () => {
+    /** The trigger that writes the id is off, as it was then. */
+    const without = (kind: string, since: string) =>
+      admin(
+        `SET session_replication_role = replica;
+         INSERT INTO app.erasure_pending (did, since, next_at, kind)
+         SELECT '${DID_C}', ${since}, now() - interval '1 hour', '${kind}' FROM auth."user" WHERE id = (SELECT "userId" FROM auth.account WHERE "accountId" = '${DID_C}')`,
+      );
+
+    // It is about this account, or about the one before it: two clocks wrote the times, so they do not say.
+    test.each([
+      ["after", `"createdAt" + interval '10 minutes'`],
+      ["before", `"createdAt" - interval '10 minutes'`],
+    ])(
+      "a deletion that seems asked for %s they signed up erases nobody, and stays to be looked at",
+      async (_, since) => {
+        const from = lines.length;
+        await signIn(DID_C);
+        const userId = await userIdOf(DID_C);
+        await without("deletion", since);
+        expect(await retryErasures()).toBe(0);
+        expect(await userIdOf(DID_C)).toBe(userId);
+        expect(await admin(`SELECT attempts, next_at > now() FROM app.erasure_pending WHERE did = '${DID_C}'`)).toBe(
+          "1|t",
+        );
+        const logged = lines.slice(from).filter((line) => line.includes("account.erasure_retry_failed"));
+        expect(logged.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["account"]);
+        expect(logged.join()).not.toContain(DID_C);
+        await admin(`DELETE FROM app.erasure_pending WHERE did = '${DID_C}'`);
+        await signOutEverywhere(DID_C);
+      },
     );
-    expect(await retryErasures()).toBe(0);
-    expect(await whoami(token)).toBe(DID_C);
-    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
-    expect(await pendingRow(DID_C)).toBe("0");
-    await signOutEverywhere(DID_C);
+
+    test("one of an abandoned sign-up goes by whether they still are one", async () => {
+      await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      await without("abandoned", `"createdAt" + interval '10 minutes'`);
+      expect(await retryErasures()).toBe(0);
+      expect([await userIdOf(DID_C), await pendingRow(DID_C)]).toEqual([userId, "0"]);
+      await admin(`UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" = '${userId}'`);
+      await without("abandoned", `"createdAt" - interval '10 minutes'`);
+      expect(await retryErasures()).toBe(1);
+      expect(await userIdOf(DID_C)).toBe("");
+    });
   });
 
   test("finished erasures leave the queue, so one stopped later is still reached", async () => {

@@ -3,6 +3,7 @@
 import {
   BodyTooLargeError,
   MAX_REQUEST_BODY_BYTES,
+  methodField,
   NO_BODY_BYTES,
   onProcessEvents,
   probeAnswer,
@@ -24,10 +25,6 @@ import { PROBLEM_CONTENT_TYPE, problem } from "./shared/http/problem.ts";
 import type { Readiness } from "./shared/http/health/service.ts";
 import { createPlaces } from "./shared/http/places.ts";
 import { createUploadPlaces } from "./shared/http/upload-places.ts";
-
-const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const);
-type Method = typeof METHODS extends Set<infer M> ? M : never;
-const isMethod = (value: string): value is Method => (METHODS as Set<string>).has(value);
 
 const UPLOAD = "POST /me/images";
 
@@ -154,7 +151,7 @@ export function createServer(deps: InternalApiDeps, log: Logger, limits?: { wait
       const steps = stepsField();
       log.info("http.request", {
         route: templates.has(template) ? template : "/*",
-        ...(isMethod(request.method) ? { method: request.method } : {}),
+        ...methodField(request.method),
         status: typeof set.status === "number" ? set.status : 200,
         ...(begun === undefined ? {} : { ms: Math.round(performance.now() - begun) }),
         ...(steps === undefined ? {} : { steps }),

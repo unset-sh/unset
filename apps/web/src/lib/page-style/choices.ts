@@ -1,4 +1,4 @@
-// The looks a member can give their page (sh.unset.actor.style); brand's recipes draw each one from its data attributes.
+// The looks a member can give their page (the `style` of sh.unset.actor.page); brand's recipes draw each one from its data attributes.
 export const ACCENTS = [
   { value: "default", label: "unset teal" },
   { value: "blue", label: "Blue" },
@@ -35,6 +35,6 @@ export const isTypography = (value: unknown): value is Typography =>
 
 /** The attributes brand's recipes read, on the element that holds the page. */
 export const styleAttributes = (style: PageStyle | null | undefined) => ({
-  "data-page-accent": style?.accent ?? "default",
-  "data-page-type": style?.typography ?? "default",
+  "data-page-accent": style?.accent ?? DEFAULT_STYLE.accent,
+  "data-page-type": style?.typography ?? DEFAULT_STYLE.typography,
 });

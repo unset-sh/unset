@@ -2,12 +2,12 @@
 // one thing the Better Auth `atproto` plugin (src/libs/auth/) knows of the OAuth client, so the plugin holds no
 // @atproto type and this file holds no Better Auth one.
 import { createHash, timingSafeEqual } from "node:crypto";
+import { untilAbort } from "@unset-sh/server-kit";
 import { type Did, identityErrorIn, parseDid, parseHandle } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import type { createOAuthClient, NewGrant, SavedSession } from "./oauth-client.ts";
 import type { Admission, Replaceable } from "../../postgres/oauth-stores.ts";
 import type { ReplacedGrant, ReplacedGrantStore } from "../../postgres/replaced-grants.ts";
-import { withRevokeTimeout } from "./revoke-timeout.ts";
 import type { Retired } from "./sign-in-lock.ts";
 import {
   type AuthorizeFailure,
@@ -218,7 +218,7 @@ export function createGrant(options: GrantOptions): Grant {
   async function endOne(old: ReplacedGrant<SavedSession>, deadline: AbortSignal): Promise<boolean> {
     try {
       const limit = AbortSignal.any([deadline, AbortSignal.timeout(END_OLD_MS)]);
-      await withRevokeTimeout(options.endSaved(old.did, await old.open()), limit);
+      await untilAbort(options.endSaved(old.did, await old.open()), limit);
       await options.replaced.ended(old.id);
       return true;
     } catch (cause) {

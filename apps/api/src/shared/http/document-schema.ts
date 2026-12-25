@@ -5,7 +5,7 @@ import { SURFACES } from "../records/card-kinds.ts";
 import type { OwnedSave } from "../documents/own-documents.ts";
 import { CONTENT_FIELD } from "../documents/save-content.ts";
 import { VISIBILITIES } from "../documents/visibility.ts";
-import { closed, Layout } from "./schema.ts";
+import { closed, Layout, Tid } from "./schema.ts";
 import {
   articleFields,
   cardSchema,
@@ -23,7 +23,7 @@ export const Rkey = t.String({ minLength: 1, maxLength: 512, pattern: "^[A-Za-z0
 /** An rkey, or empty when the editor is creating a card and has no key yet. */
 const RkeyOrNew = t.String({ maxLength: 512, pattern: "^[A-Za-z0-9._:~-]*$" });
 /** The key the editor chose for a card it creates: a TID, as sh.unset.card's record key is (atproto.com/specs/tid). */
-const NewKey = t.Optional(t.String({ pattern: "^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$" }));
+const NewKey = t.Optional(Tid);
 export const Cid = t.String({ minLength: 1, maxLength: 256 });
 export const CidOrNew = t.String({ maxLength: 256 });
 const Index = t.Number({ minimum: 0, maximum: 99 });

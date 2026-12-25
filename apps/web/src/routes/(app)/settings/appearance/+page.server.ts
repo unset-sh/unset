@@ -1,5 +1,5 @@
 // GET and POST /settings/appearance: the member's theme, kept in this browser's `__Host-theme` cookie, which the gate
-// applies to every page rendered for them (hooks.server.ts `themed`), and their page's look (sh.unset.actor.style),
+// applies to every page rendered for them (hooks.server.ts `themed`), and their page's look (the page record's `style`),
 // kept in their repo through the API so it travels with the account. Plain forms, so both work with no script. A refused
 // look comes back as it was chosen (`attempted`), over what the page has now.
 import { fail } from "@sveltejs/kit";
@@ -61,6 +61,7 @@ export const actions = {
         isAccent(was.accent) && isTypography(was.typography)
           ? { opened: { accent: was.accent, typography: was.typography, cid } }
           : {};
+      if (saved.code === "style.no_page") return fail(409, { ...refused, ...opened, noPage: true });
       if (saved.code !== "style.conflict") return fail(400, { ...refused, ...opened });
       const now = await services()
         .accounts.style(memberOf(locals).token, locals.deadline)

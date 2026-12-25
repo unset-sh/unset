@@ -1,8 +1,6 @@
-// What a plugin may ask its member to grant: the Core operations it calls, and the events Core runs it for, each a
-// lexicon in packages/lexicons/lexicons/sh/unset/plugin. generated.ts holds what the lexicons decide (names, grants, inputs, types);
-// this file adds the sentence the member is asked to agree to.
+// What a plugin may ask its member to grant: the Core operations it calls, and the events Core runs it for. Each is a
+// lexicon in packages/lexicons/lexicons/sh/unset/plugin, and a plugin can use it only once it has a row here.
 import { sh } from "@unset-sh/lexicons";
-import { CALLS, EVENTS, GRANTS, type OperationTypes } from "./generated.ts";
 
 const lex = sh.unset.plugin;
 
@@ -25,17 +23,60 @@ export const LIMITS = {
   bookmarksPerHour: 30,
 } as const;
 
-const OPERATIONS = { ...CALLS, ...EVENTS } as const;
+/** Reads a value as a lexicon describes it. */
+type Schema = { parse(value: unknown): unknown };
+/** The permission a call or an event needs, the sentence the member agrees to, and what its lexicon says it takes. */
+type Granted = { readonly grant: string; readonly consent: string; readonly input: Schema };
 
-const CONSENT: Readonly<Record<keyof typeof OPERATIONS, string>> = {
-  [lex.profile.read.$nsid]: "Read profiles you can see, your own included",
-  [lex.storage.read.$nsid]: "Read what it stored for you",
-  [lex.storage.write.$nsid]: "Store data for you",
-  [lex.settings.read.$nsid]: "Read the options you set for it",
-  [lex.notify.$nsid]: "Send you notifications",
-  [lex.bookmark.add.$nsid]: "Save things to your bookmarks",
-  [lex.event.profileChanged.$nsid]: "Run when you change your profile",
-};
+const CALLS = {
+  [lex.bookmark.add.$nsid]: {
+    grant: "bookmark_add",
+    consent: "Save things to your bookmarks",
+    input: lex.bookmark.add.$input.schema,
+    output: lex.bookmark.add.$output.schema,
+  },
+  [lex.notify.$nsid]: {
+    grant: "notify",
+    consent: "Send you notifications",
+    input: lex.notify.$input.schema,
+    output: lex.notify.$output.schema,
+  },
+  [lex.profile.read.$nsid]: {
+    grant: "profile_read",
+    consent: "Read profiles you can see, your own included",
+    input: lex.profile.read.$params,
+    output: lex.profile.read.$output.schema,
+  },
+  [lex.settings.read.$nsid]: {
+    grant: "settings_read",
+    consent: "Read the options you set for it",
+    input: lex.settings.read.$params,
+    output: lex.settings.read.$output.schema,
+  },
+  [lex.storage.read.$nsid]: {
+    grant: "storage_read",
+    consent: "Read what it stored for you",
+    input: lex.storage.read.$params,
+    output: lex.storage.read.$output.schema,
+  },
+  [lex.storage.write.$nsid]: {
+    grant: "storage_write",
+    consent: "Store data for you",
+    input: lex.storage.write.$input.schema,
+    output: lex.storage.write.$output.schema,
+  },
+} as const satisfies Readonly<Record<string, Granted & { readonly output: Schema }>>;
+
+const EVENTS = {
+  [lex.event.profileChanged.$nsid]: {
+    grant: "event_profile_changed",
+    consent: "Run when you change your profile",
+    input: lex.event.profileChanged.main,
+  },
+} as const satisfies Readonly<Record<string, Granted>>;
+
+/** Exported for the test that holds each row to its lexicon; index.ts does not offer it. */
+export const OPERATIONS = { ...CALLS, ...EVENTS } as const;
 
 export type EventName = keyof typeof EVENTS;
 export const isEvent = (name: unknown): name is EventName => typeof name === "string" && Object.hasOwn(EVENTS, name);
@@ -43,8 +84,25 @@ export const isEvent = (name: unknown): name is EventName => typeof name === "st
 type Operations = typeof OPERATIONS;
 export type OperationName = keyof Operations;
 export type GrantOf<O extends OperationName> = Operations[O]["grant"];
-export type Grant = (typeof GRANTS)[number];
-export { GRANTS, type OperationTypes };
+export type Grant = GrantOf<OperationName>;
+
+export const GRANTS = [
+  "bookmark_add",
+  "event_profile_changed",
+  "notify",
+  "profile_read",
+  "settings_read",
+  "storage_read",
+  "storage_write",
+] as const satisfies readonly Grant[];
+
+/** What each call takes and answers, and what each event brings. */
+export type OperationTypes = {
+  [O in OperationName]: {
+    input: ReturnType<Operations[O]["input"]["parse"]>;
+    output: Operations[O] extends { readonly output: infer S extends Schema } ? ReturnType<S["parse"]> : never;
+  };
+};
 
 export type Input<O extends OperationName> = OperationTypes[O]["input"];
 export type Output<O extends OperationName> = OperationTypes[O]["output"];
@@ -58,7 +116,7 @@ export const isOperation = (name: unknown): name is OperationName =>
 export const grantOf = <O extends OperationName>(operation: O): GrantOf<O> => OPERATIONS[operation].grant;
 
 /** What the member is asked to agree to for an operation, in their words. */
-export const consentOf = (operation: OperationName): string => CONSENT[operation];
+export const consentOf = (operation: OperationName): string => OPERATIONS[operation].consent;
 
 /** A stored value's key, as the storage lexicons describe it; their schemas hold only its length. */
 const STORAGE_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -78,20 +136,21 @@ const shaped = (value: string | undefined, shape: RegExp) => value === undefined
 export const parseInput = <O extends OperationName>(operation: O, input: unknown): Input<O> | null => {
   const result = OPERATIONS[operation].input.safeParse(input ?? {});
   if (!result.success) return null;
+  const value = result.value as Input<O>;
   if (operation === lex.storage.read.$nsid || operation === lex.storage.write.$nsid)
-    return STORAGE_KEY.test((result.value as { key: string }).key) ? result.value : null;
+    return STORAGE_KEY.test((value as { key: string }).key) ? value : null;
   if (operation === lex.notify.$nsid) {
-    const notice = result.value as Input<typeof lex.notify.$nsid>;
+    const notice = value as Input<typeof lex.notify.$nsid>;
     const fits =
       PLAIN.test(notice.text) &&
       shaped(notice.topic, PLAIN) &&
       shaped(notice.href, PLACE_HREF) &&
       shaped(notice.dedupeKey, NOTICE_KEY);
-    return fits ? result.value : null;
+    return fits ? value : null;
   }
   if (operation === lex.bookmark.add.$nsid)
-    return SAVED_URI.test((result.value as Input<typeof lex.bookmark.add.$nsid>).subject) ? result.value : null;
-  return result.value;
+    return SAVED_URI.test((value as Input<typeof lex.bookmark.add.$nsid>).subject) ? value : null;
+  return value;
 };
 
 /** Whether `value` is what the operation's lexicon says a success answers; an event answers nothing. */

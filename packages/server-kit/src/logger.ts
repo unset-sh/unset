@@ -49,7 +49,14 @@ export type LogFields<Code extends string = string> = Partial<{
   kid: string;
 }>;
 
-export type HttpMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
+const HTTP_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const;
+type HttpMethod = (typeof HTTP_METHODS)[number];
+
+/** A request's method as the log field, left out when it is none the field allows. */
+export const methodField = (method = ""): Pick<LogFields, "method"> => {
+  const known = HTTP_METHODS.find((each) => each === method);
+  return known === undefined ? {} : { method: known };
+};
 
 const ALLOWED: ReadonlySet<string> = new Set([
   "code",
