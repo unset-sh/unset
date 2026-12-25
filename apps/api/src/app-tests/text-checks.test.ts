@@ -115,6 +115,7 @@ const NOT_SHOWN: Readonly<Record<string, string>> = {
   "POST /me/agent-consents": "an app's request, by its codes",
   "POST /me/bookmarks": "the address of what is saved, for the member alone",
   "POST /me/bookmarks/removals": "the addresses of the member's own bookmarks",
+  "POST /me/inbox/answers": "which request the member was shown, compared with the one that waits",
   "POST /me/link-previews": "an address to look up; the card made of it is checked when it is saved",
   "POST /me/plugins/:name/invoke": "a plugin's input; no plugin operation shows anyone else its words",
   "POST /reports": "a report, for the moderators",
