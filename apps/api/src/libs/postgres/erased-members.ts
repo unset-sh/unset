@@ -43,7 +43,6 @@ export async function recordErased(tx: Tx, did: Did): Promise<void> {
 
 type Pending = {
   readonly id: ErasureId;
-  readonly since: Date;
   readonly attempts: number;
   readonly kind: ErasureKind;
   readonly userId: string | null;
@@ -150,7 +149,7 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
           did,
           async () => {
             const [row] = await db.execute<Pending>(sql`
-              SELECT since::text AS id, since, attempts, kind, user_id AS "userId" FROM app.erasure_pending
+              SELECT since::text AS id, attempts, kind, user_id AS "userId" FROM app.erasure_pending
                WHERE did = ${did} AND next_at <= ${at}`);
             if (row === undefined) return "skipped";
             const held = AbortSignal.any([signInLost, erasureLost.signal]);
