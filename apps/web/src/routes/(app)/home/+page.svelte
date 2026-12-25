@@ -163,11 +163,9 @@
     {/if}
     {#if news !== null}
       <section aria-labelledby="since" class="flex flex-col gap-3">
-        <h2 id="since" class="text-lg font-medium">
-          {news.state === "caught-up" ? "You’re caught up" : "Since your last visit"}
-        </h2>
-        {#if news.state === "caught-up"}
-          <p class="text-muted-foreground">Nothing new since you last looked. Enjoy the quiet, or make something.</p>
+        <h2 id="since" class="text-lg font-medium">{news.title}</h2>
+        {#if news.lines.length === 0}
+          <p class="text-muted-foreground">None of your recent notifications are unread.</p>
         {:else}
           <ul class="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
             {#each news.lines as line (line.key)}
@@ -188,10 +186,8 @@
               </li>
             {/each}
           </ul>
-          {#if news.more}
-            <a data-role="text-link" class="self-start" href={resolve("/(app)/notifications")}>See everything new →</a>
-          {/if}
         {/if}
+        <a data-role="text-link" class="self-start" href={resolve("/(app)/notifications")}>View all notifications</a>
       </section>
     {/if}
     {#if data.breakUntil !== null}
