@@ -22,7 +22,7 @@ import {
   publicPage,
   type PublicRecordRead,
 } from "../../shared/documents/public-page.ts";
-import { chosenAvatar, PROFILE_COLLECTION, readField } from "../../shared/records/profile.ts";
+import { chosenAvatar, PROFILE_COLLECTION, profileIn, readField } from "../../shared/records/profile.ts";
 import { type MemberStyle, publicStyle, STYLE_COLLECTION } from "../../shared/documents/style.ts";
 import { type Did, type HandleNames, identityErrorIn, publicNamesOf } from "../../shared/identity/index.ts";
 import {
@@ -234,7 +234,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const records = recordReader(did, standing, () => options.identity.pdsOf(did));
       const profile = await records.read(PROFILE_COLLECTION, MAIN_PAGE);
       if (records.hidden() || !profile.ok) return undefined;
-      return readField("displayName", profile.value)?.trim() || undefined;
+      return readField("displayName", profileIn(profile.value))?.trim() || undefined;
     },
 
     /**
@@ -356,9 +356,10 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         const { ok: page } = await record(PAGE_COLLECTION, MAIN_PAGE);
         return { ok: false, reason: "no_profile", did: resolved.did, ...names, ...(page ? { page } : {}) };
       }
-      const displayName = readField("displayName", member.profile);
-      const description = readField("description", member.profile);
-      const chosen = chosenAvatar(member.profile);
+      const shown = profileIn(member.profile);
+      const displayName = readField("displayName", shown);
+      const description = readField("description", shown);
+      const chosen = chosenAvatar(shown);
       const hidden = chosen !== undefined && isAvatarGone(pictures, chosen, member.profileHad);
       const avatar = hidden ? undefined : chosen;
       const held = heldLevels(narrowings);

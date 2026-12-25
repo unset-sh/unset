@@ -7,7 +7,7 @@ import { LARGEST_PICTURE_BYTES } from "@unset-sh/server-kit";
 import { IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
 import { isRecordFile, parseImageRecord } from "../../shared/records/image.ts";
 import type { FoundPictureScreen } from "../../modules/image/contracts.ts";
-import { chosenAvatar, PROFILE_COLLECTION } from "../../shared/records/profile.ts";
+import { chosenAvatar, PROFILE_COLLECTION, profileIn } from "../../shared/records/profile.ts";
 import { MAIN_PAGE } from "../../shared/documents/visibility.ts";
 import { parseDid } from "../../shared/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
@@ -104,7 +104,7 @@ export function createPublicImages(options: PublicImageOptions) {
       if (!(service instanceof URL)) return service;
       const stored = await readPublicRecord(fetch, service, did, PROFILE_COLLECTION, MAIN_PAGE);
       if (!stored.ok) return stored;
-      const cid = chosenAvatar(stored.value);
+      const cid = chosenAvatar(profileIn(stored.value));
       if (cid === undefined || (expected !== undefined && cid !== expected)) return { ok: false, reason: "not_found" };
       const file = await readPublicBlob(fileFetch, service, did, cid);
       if (!file.ok) return file;

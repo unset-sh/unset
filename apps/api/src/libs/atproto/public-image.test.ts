@@ -218,6 +218,18 @@ describe("an avatar read", () => {
     expect(await images.readAvatar(DID, PNG_CID)).toEqual({ ok: false, reason: "failed" });
   });
 
+  test("a_record_of_another_type_in_the_profile's_place_names_no_avatar", async () => {
+    const other = fetchOf({ ...profile, $type: "sh.unset.actor.page" });
+    const images = createPublicImages({
+      fetch: other,
+      fileFetch: other,
+      identity,
+      avatar: () => expect.unreachable(),
+    });
+    for (const expected of [undefined, PNG_CID])
+      expect(await images.readAvatar(DID, expected)).toEqual({ ok: false, reason: "not_found" });
+  });
+
   test("a_stored_generated_avatar_is_no_chosen_picture", async () => {
     const generatedAvatar = { scheme: "ascii-framed-v1", circleDark: profile.avatar };
     const old = fetchOf({ ...profile, generatedAvatar });

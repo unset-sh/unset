@@ -307,6 +307,12 @@ describe("an account without a profile", () => {
   const HANDLE = "ada.unset.sh";
   const PROFILE = { "sh.unset.actor.profile": { displayName: "Ada" } };
   const PAGE = { "sh.unset.actor.page": { cards: [], visibility: "public" } };
+  const AVATAR = {
+    $type: "blob",
+    ref: { $link: "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy" },
+    mimeType: "image/webp",
+    size: 10,
+  };
   const reader = (
     records: Record<string, unknown>,
     standing: Standing = "active",
@@ -337,10 +343,12 @@ describe("an account without a profile", () => {
   });
 
   test.each([
-    ["another type", { $type: "sh.unset.actor.page", displayName: "Ada", description: 7 }, { displayName: "Ada" }],
+    ["another type", { $type: "sh.unset.actor.page", displayName: "Ada", description: "Hi", avatar: AVATAR }, {}],
     ["fields of a wrong type", { $type: "sh.unset.actor.profile", displayName: ["Ada"], avatar: "x" }, {}],
-    ["text over its limit", { displayName: "a".repeat(5000), description: "Hi" }, { description: "Hi" }],
-    ["no fields at all", {}, {}],
+    ["one field of a wrong type", { $type: "sh.unset.actor.profile", displayName: "Ada", description: 7 }, { displayName: "Ada" }],
+    ["no type, and text over its limit", { displayName: "a".repeat(5000), description: "Hi" }, { description: "Hi" }],
+    ["no type and no fields", {}, {}],
+    ["no type, and an avatar", { avatar: AVATAR }, { avatar: AVATAR.ref.$link }],
   ])("is not one whose profile has %s: a member, without what cannot be used", async (_what, value, shown) => {
     const cid = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
     const live = (collection: string) =>
@@ -351,6 +359,7 @@ describe("an account without a profile", () => {
     for (const from of [reader({ "sh.unset.actor.profile": value }), reader({}, "active", live)]) {
       const read = await from.profiles.read(DID);
       expect(read.ok && read.profile).toEqual({ did: DID, handle: HANDLE, ...shown });
+      expect(await from.profiles.displayName(DID)).toBe("displayName" in shown ? shown.displayName : undefined);
       expect(await from.profiles.hasProfile(DID)).toBe("yes");
     }
   });
