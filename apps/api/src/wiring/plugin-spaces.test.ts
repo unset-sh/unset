@@ -46,6 +46,8 @@ function pluginData({
   const records = new Map<string, unknown>(unfenced ? [] : [[`${FENCE}/first`, { $type: FENCE }]]);
   for (const key of [...named, ...unnamed]) records.set(`${VALUE}/${key}`, { $type: VALUE, value: { key } });
   for (const [key, record] of Object.entries(others)) records.set(`${VALUE}/${key}`, record);
+  /** Set, the list of fence records leaves out those `cut` says yes to, and ends as `ending` says. */
+  const fence: { cut?: (rkey: string) => boolean } = {};
   const fetchHandler = (path: string, init: RequestInit): Promise<Response> => {
     const { pathname, searchParams } = new URL(path, "https://pds.example");
     switch (pathname.slice("/xrpc/com.atproto.space.".length)) {
@@ -56,18 +58,20 @@ function pluginData({
             cursor: spaces === undefined ? undefined : ending(searchParams.get("cursor")),
           }),
         );
+      case "getSpace":
+        return Promise.resolve(Response.json({ space: SPACE, policy: { $type: "com.atproto.personalspace.policy" } }));
       case "listRecords": {
         const collection = searchParams.get("collection") as string;
         const cursor = searchParams.get("cursor");
         const listed = [...records].flatMap(([at, value]) => {
           const [type, rkey] = at.split("/") as [string, string];
-          return type === collection && !unnamed.includes(rkey) ? [{ collection, rkey, cid: CID, value }] : [];
+          const isLeftOut = type === FENCE ? fence.cut?.(rkey) === true : unnamed.includes(rkey);
+          return type === collection && !isLeftOut ? [{ collection, rkey, cid: CID, value }] : [];
         });
-        const next = collection === VALUE && spaces === undefined ? ending(cursor) : undefined;
+        const isUnclear = collection === FENCE ? fence.cut !== undefined : spaces === undefined;
+        const next = isUnclear ? ending(cursor) : undefined;
         return Promise.resolve(Response.json({ records: cursor === null ? listed : [], cursor: next }));
       }
-      case "getSpace":
-        return Promise.resolve(Response.json({ space: SPACE, policy: { $type: "com.atproto.personalspace.policy" } }));
       case "getRecord": {
         const at = `${searchParams.get("collection")}/${searchParams.get("rkey")}`;
         if (!records.has(at)) return Promise.resolve(Response.json({ error: "RecordNotFound" }, { status: 400 }));
@@ -77,6 +81,13 @@ function pluginData({
         const { writes } = JSON.parse(init.body as string) as {
           writes: { $type: string; collection: string; rkey: string; value?: unknown }[];
         };
+        // The whole batch, as a PDS does.
+        if (
+          writes.some(
+            ({ $type, collection, rkey }) => $type.endsWith("#delete") && !records.has(`${collection}/${rkey}`),
+          )
+        )
+          return Promise.resolve(Response.json({ error: "RecordNotFound" }, { status: 400 }));
         for (const { $type, collection, rkey, value } of writes)
           if ($type.endsWith("#delete")) records.delete(`${collection}/${rkey}`);
           else records.set(`${collection}/${rkey}`, value);
@@ -95,8 +106,9 @@ function pluginData({
     spaceOpen: () => Promise.resolve(),
   });
   const { marked, deletions } = memoryDeletions();
+  const plugins = createPluginSpaces(pdsCall);
   const values = createSpaceValues({
-    spaces: createPluginSpaces(pdsCall),
+    spaces: plugins,
     deletions,
     countWrite: () => Promise.resolve(true),
   });
@@ -104,6 +116,8 @@ function pluginData({
     marked,
     deletions,
     values,
+    fence,
+    plugins,
     left: () => [...records.keys()].filter((at) => at.startsWith(VALUE)).map((at) => at.slice(VALUE.length + 1)),
     record: (rkey: string) => records.get(`${VALUE}/${rkey}`),
     exported: () => pluginSpacesOf(values.kept, DID),
@@ -203,6 +217,34 @@ describe("a plugin's stored values", () => {
         const held = pluginData({ named: ["k.a"], ending, spaces });
         await expect(held.values.listed(DID)).rejects.toThrow("plugin space: transient");
         expect(await held.exported()).toEqual(NOT_ALL);
+      },
+    );
+
+    test.each([
+      ["all of them", () => true],
+      ["the newest", (rkey: string) => rkey !== "first"],
+    ])(
+      "a write under way is not said to have ended where the fence's own list does, without %s",
+      async (_left, cut) => {
+        const { plugins, values, fence } = pluginData({
+          // One is enough for the list of values, which then need not end.
+          named: ["k.a"],
+          ending: (cursor) => (fence.cut ? ending(cursor) : undefined),
+        });
+        const put = { op: "put", rkey: "k.late", value: {}, held: false } as const;
+        const { fence: made } = await plugins.open(DID, KEY);
+        expect(await plugins.change(DID, KEY, made, [])).toBe("made");
+        const late = await plugins.open(DID, KEY);
+        fence.cut = cut;
+        const said = await values.endWrites(DID, NOTES).then(
+          () => "ended",
+          () => "not known",
+        );
+        delete fence.cut;
+        // It was not ended, so nobody may have been told that it was.
+        expect([said, await plugins.change(DID, KEY, late.fence, [put])]).toEqual(["not known", "made"]);
+        await values.endWrites(DID, NOTES);
+        expect(await plugins.change(DID, KEY, late.fence, [put])).toBe("superseded");
       },
     );
 
