@@ -296,10 +296,11 @@ member removes the plugin or their account ends. With it on:
 - Another app can write a record there without the value it has to hold. A plugin that reads or writes under that key is
   answered `unavailable`, and the record is not written over; its other keys work. The data export says that some of that
   plugin's are missing, and deleting what the plugin stored takes that record too.
-- The data export has each such space. When one cannot be read it says the plugin spaces are unavailable. Settings and
-  the export read at most 100 spaces (`MAX_KEPT_SPACES`), four at a time: unfinished deletions first, then those that can
-  be a plugin's. When there is more, as when another app made thousands, both show what was read and say that it is not
-  all. The export also stops, and says so, after about 16 MB.
+- The data export has each such space. When one cannot be read it says the plugin spaces are unavailable. Both
+  Settings and the export read four spaces at a time: unfinished deletions first, then those that can be a plugin's.
+  Settings shows 100 (`MAX_KEPT_SPACES`) and goes on with the next part. The export reads at most 1,000
+  (`MAX_EXPORTED_SPACES`), and begins no other after 14 seconds or about 16 MB. When there is more, as when another app
+  made thousands, it has what was read and says that it is not all.
 
 `apps/api/src/wiring/plugin-spaces.check.ts` (`bun run check:pds`) holds this to a real data server.
 

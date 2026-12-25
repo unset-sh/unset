@@ -4,7 +4,14 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { asUser } from "../../shared/identity/test-user.ts";
 import { MAX_DATA_BYTES } from "./broker.ts";
-import { createSpaceValues, MAX_KEPT_SPACES, pluginOf, spaceKeyOf, type Writer } from "./space-values.ts";
+import {
+  createSpaceValues,
+  MAX_EXPORTED_SPACES,
+  MAX_KEPT_SPACES,
+  pluginOf,
+  spaceKeyOf,
+  type Writer,
+} from "./space-values.ts";
 import { memoryDeletions, memorySpaces } from "./test-ports.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -173,8 +180,8 @@ describe("what is kept", () => {
       const { kept, reading } = listed([...many(odd, 9_990), ...many(ours, 10)]);
       const found = await kept(ME);
       expect(found.more).toBe(true);
-      expect(found.kept).toHaveLength(MAX_KEPT_SPACES);
-      expect(reading.all).toHaveLength(MAX_KEPT_SPACES);
+      expect(found.kept).toHaveLength(MAX_EXPORTED_SPACES);
+      expect(reading.all).toHaveLength(MAX_EXPORTED_SPACES);
       expect(reading.most).toBeLessThanOrEqual(4);
       // Those of plugins are never the ones left out for others.
       expect(found.kept.slice(0, 10).map(({ key }) => key)).toEqual(many(ours, 10));
@@ -190,8 +197,8 @@ describe("what is kept", () => {
     });
 
     test("exactly the most are all of them", async () => {
-      const { kept } = listed(many(ours, MAX_KEPT_SPACES));
-      expect(await kept(ME)).toMatchObject({ more: false, kept: { length: MAX_KEPT_SPACES } });
+      const { kept } = listed(many(ours, MAX_EXPORTED_SPACES));
+      expect(await kept(ME)).toMatchObject({ more: false, kept: { length: MAX_EXPORTED_SPACES } });
     });
 
     test("no more is read once what was read fills the memory it may take", async () => {
@@ -206,15 +213,45 @@ describe("what is kept", () => {
       expect(reading.all).toHaveLength(4);
     });
 
-    test("it throws, and answers no part, when they are not read in time", async () => {
+    test("none is begun after 14 seconds, and it says that there are more", async () => {
       const { kept, reading } = listed(many(ours, 50));
-      const clock = spyOn(performance, "now").mockImplementation(() => reading.all.length * 2_000);
+      // Four take 7 seconds.
+      const clock = spyOn(performance, "now").mockImplementation(() => reading.all.length * 1_750);
       try {
-        expect(await kept(ME).catch((error: Error) => error.message)).toContain("not all read in time");
+        expect(await kept(ME)).toMatchObject({ more: true, kept: { length: 8 } });
       } finally {
         clock.mockRestore();
       }
-      expect(reading.all.length).toBeLessThan(20);
+      expect(reading.all).toHaveLength(8);
+    });
+
+    test("all of them are all, however long the last took", async () => {
+      const { kept, reading } = listed(many(ours, 4));
+      const clock = spyOn(performance, "now").mockImplementation(() => reading.all.length * 7_000);
+      try {
+        expect(await kept(ME)).toMatchObject({ more: false, kept: { length: 4 } });
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    test("the list in Settings throws, and answers no part, when they are not looked at in time", async () => {
+      const { spaces, listed: inSettings } = setup();
+      let looked = 0;
+      Object.assign(spaces, {
+        keys: () => Promise.resolve(many(ours, 50)),
+        readKeys: () => {
+          looked += 1;
+          return Promise.resolve({ fence: 1, keys: new Set(["k.a"]) });
+        },
+      });
+      const clock = spyOn(performance, "now").mockImplementation(() => looked * 2_000);
+      try {
+        expect(await inSettings(ME).catch((error: Error) => error.message)).toContain("not all read in time");
+      } finally {
+        clock.mockRestore();
+      }
+      expect(looked).toBeLessThan(20);
     });
   });
 
@@ -249,8 +286,7 @@ describe("what is kept", () => {
     test("one behind as many emptied ones is reached", async () => {
       const { parts, kept } = await withSpaces([...many(MAX_KEPT_SPACES), last], [last]);
       expect(await parts()).toEqual([[], [last]]);
-      // The export has no way on, and says that something is missing.
-      expect(await kept(ME)).toEqual({ kept: [], more: true });
+      expect(await kept(ME)).toMatchObject({ kept: [{ key: last }], more: false });
     });
 
     test("each is in one part, whatever order the data server names them in, and no part looks at more than the most", async () => {
@@ -414,7 +450,7 @@ describe("a deletion", () => {
 
     test("is listed before the spaces of a data server that has more than are read", async () => {
       const { spaces, kept } = await emptied("no space");
-      for (let n = 0; n < MAX_KEPT_SPACES; n += 1) {
+      for (let n = 0; n < MAX_EXPORTED_SPACES; n += 1) {
         const key = `feed-${n}:did:web:example.com`;
         const { fence } = await spaces.open(ME, key);
         await spaces.change(ME, key, fence, [{ op: "put", rkey: "k.k", value: { n }, held: false }]);

@@ -81,15 +81,18 @@ export type Writer = "member" | "plugins";
 export const VALUE_WRITES_PER_HOUR: Readonly<Record<Writer, number>> = { plugins: 100, member: 50 };
 
 /**
- * What `kept` and one part of `listed` read of one member's spaces: another app with the grant can have made thousands,
- * and the answers are held in memory together. Far more than plugins could be installed.
+ * What one part of `listed` and all of `kept` read of one member's spaces: another app with the grant can have made
+ * thousands, and the answers are held in memory together. Far more than plugins could be installed.
  */
 export const MAX_KEPT_SPACES = 100;
+export const MAX_EXPORTED_SPACES = 1000;
 const MAX_KEPT_BYTES = 16 * 1024 * 1024;
 const READS_AT_ONCE = 4;
 const FIRST_DELETIONS = MAX_KEPT_SPACES - READS_AT_ONCE;
 /** After this no further space is read: web waits half a minute for an answer. */
 const KEPT_MS = 20_000;
+/** After this `kept` begins no further space, so the last ones, 15 seconds at most, end within web's half minute. */
+const EXPORT_MS = 14_000;
 
 /** Deletes in one batch at most; the batch holds the fence's own writes as well (com.atproto.space.applyWrites takes 200). */
 const DELETES_PER_BATCH = 190;
@@ -210,7 +213,11 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
   const eachSpace = async <Found extends { readonly fence: Fence | null | undefined; readonly empty: boolean }>(
     member: Did,
     look: (key: string) => Promise<Found>,
-    { after, full = () => false }: { readonly after?: string | undefined; readonly full?: () => boolean } = {},
+    {
+      after,
+      most = MAX_KEPT_SPACES,
+      full = () => false,
+    }: { readonly after?: string | undefined; readonly most?: number; readonly full?: () => boolean } = {},
   ) => {
     const inTime = within(KEPT_MS);
     const [keys, deleting] = await Promise.all([spaces.keys(member), deletions.keys(member)]);
@@ -227,7 +234,7 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
     // Some places are left for the order itself, or a part of deletions alone would have no key to go on after.
     const first = after === undefined ? inOrder.filter((key) => deleting.has(key)).slice(0, FIRST_DELETIONS) : [];
     const all = [...new Set([...first, ...inOrder.filter((key) => !passed(key))])];
-    const wanted = all.slice(0, MAX_KEPT_SPACES);
+    const wanted = all.slice(0, most);
     const looked: Awaited<ReturnType<typeof one>>[] = [];
     for (let from = 0; from < wanted.length && !full(); from += READS_AT_ONCE) {
       if (!(await inTime())) throw new Error("plugin space: not all read in time");
@@ -260,9 +267,10 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
 
     /**
      * What plugins stored for the member, installed or not. `more`: there are more spaces, or more in them, than are read
-     * at once, so this is not all of it. Throws when a space could not be read, or not in time.
+     * for one export or in the time it has, so this is not all of it. Throws when a space could not be read.
      */
     kept: async (member: Did): Promise<{ readonly kept: readonly KeptValues[]; readonly more: boolean }> => {
+      const until = performance.now() + EXPORT_MS;
       let bytes = 0;
       const { found, more } = await eachSpace(
         member,
@@ -275,7 +283,7 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
           const whole = there.length === named.length;
           return { values, ...(whole ? {} : { whole }), fence: read?.fence, empty: named.length === 0 };
         },
-        { full: () => bytes > MAX_KEPT_BYTES },
+        { most: MAX_EXPORTED_SPACES, full: () => bytes > MAX_KEPT_BYTES || performance.now() >= until },
       );
       return { kept: found, more };
     },
