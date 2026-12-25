@@ -1258,6 +1258,10 @@ describe("signing in", () => {
 
   test("refusals_go_back_to_the_form_with_their_text", async () => {
     const browser = await atTheForm();
+    const before = state.started.length;
+    const kelvin = await browser.call("/login", { form: { handle: "\u212Aate.example.com" } });
+    expect(kelvin.headers.location).toBe("/login?error=login.handle_invalid");
+    expect(state.started.length).toBe(before);
     const typo = await browser.call("/login", { form: { handle: "not a handle" } });
     expect(typo.headers.location).toBe("/login?error=login.handle_invalid");
     const gone = await browser.call("/login", { form: { handle: "gone.example.com" } });

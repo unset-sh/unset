@@ -51,6 +51,8 @@ test("only typed text loses a leading @ and its capitals", async () => {
   expect(typedHandle("@@alice.example.com")).toBeNull();
   expect(await segment("@alice.example.com")).toBe(false);
   expect(await segment("Alice.Example.com")).toBe(true);
+  // The Kelvin sign lowercases to an ASCII k: taken, it would sign in as another handle than the one typed.
+  expect(typedHandle("\u212Aate.example.com")).toBeNull();
   expect(await segment("\u212Aate.example.com")).toBe(false);
   expect(typedHandle("alice.local")).toBe("alice.local");
 });
