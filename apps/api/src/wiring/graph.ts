@@ -80,6 +80,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
           new URL(config.WEB_ORIGIN).origin,
         );
   const graphDue = createGraphDue(pool);
+  const knownAccounts = createKnownAccounts(pool);
   let prompt: GraphJob["prompt"] = () => Promise.resolve();
   /** Has the member visited now: remembered first, then the job is told. */
   const changed = async (did: Did): Promise<void> => {
@@ -124,7 +125,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     reader: spaceReader,
     ended: createAccessEnded(pool),
     hasProfile: (did) => publicProfiles.hasProfile(did),
-    knownHere: (did) => createKnownAccounts(pool).knownHere(did),
+    knownHere: (did) => knownAccounts.knownHere(did),
     active: warnOnFailure(log, "graph.account_check_failed", createInactiveAccounts(pool).active),
     ...graphNotices({ log, memberUser, identity, settings: notificationSettings, store: notificationStore }),
     pending: warnOnFailure(log, "graph.pending_failed", changed),
