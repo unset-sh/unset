@@ -3,10 +3,10 @@
   import { asOpened } from "#lib/shell/opened-for.ts";
   import { SHELL_TEXT } from "#lib/shell/nav.ts";
   import { settingsTitle } from "#lib/shell/settings.ts";
-  // Settings › Account: the member's identity, a link to their sign-in server, signing out and deleting the unset.sh
-  // account. Both are plain forms; with script, Delete stays off until the typed handle (or DID) matches and asks once
-  // more in a dialog. On `stepUp` the page runs the confirm step and sends the same form once more; without script
-  // the step shows as plain forms.
+  // Settings › Account: the member's identity, a link to their sign-in server, a copy of their data, signing out and
+  // deleting the unset.sh account. Those three are plain forms, and a download starts only when its button is pressed.
+  // With script, Delete stays off until the typed handle (or DID) matches and asks once more in a dialog. On `stepUp`
+  // the page runs the confirm step and sends the same form once more; without script the step shows as plain forms.
   import { onMount } from "svelte";
   import { enhance } from "$app/forms";
   import { refreshAll } from "$app/navigation";
@@ -25,6 +25,7 @@
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
+  import SignInAgain from "#lib/components/sign-in-again/sign-in-again.svelte";
   import NewMemberLimits from "#lib/components/settings/new-member-limits.svelte";
   import DeletionRequest from "#lib/components/settings/deletion-request.svelte";
   import type { PageProps } from "./$types";
@@ -49,21 +50,12 @@
   const matches = $derived(data.account !== null && confirmsDeletion(typed, data.account));
   /** Delete waits for the typed text only once script runs; without it the server checks the text alone. */
   let scripted = $state(false);
-  let exportPrompt = $state<string | null>(null);
-  let exportStarted = $state(false);
   onMount(() => {
     scripted = true;
-    if (data.exportStepUp) void confirmExport();
   });
-  async function confirmExport() {
-    const problem = (await confirmDialog?.ask()) ?? null;
-    if (problem !== null) {
-      exportPrompt = problem;
-      return;
-    }
-    exportStarted = true;
-    window.location.assign("/settings/account/export");
-  }
+  /** What the download's confirm step answered: null once confirmed, else why not; undefined until it is asked. */
+  let exportAnswer = $state<string | null>();
+  const EXPORT_CONFIRMED = "You can now download your unset data once.";
   /** The plain confirm forms' answer: after a refusal that asked for a confirmation, or one of their own posts. */
   const plainConfirm = $derived(
     form !== null && (form.stepUp === true || "sent" in form || "checked" in form || "error" in form)
@@ -198,27 +190,38 @@
         Everything unset itself keeps about you as one file: your sign-ins and the address each came from, passkeys,
         notifications, settings, plugins and chat. Secrets such as sign-in codes are never in it.
       </p>
-      <p role="status" class="m-0 text-sm">{exportStarted ? "Your download is starting." : ""}</p>
+      <p role="status" class="m-0 text-sm">
+        {exportAnswer === null ? `Confirmed for the next five minutes. ${EXPORT_CONFIRMED}` : ""}
+      </p>
     </div>
-    <Button variant="outline" class="shrink-0" href="/settings/account/export" data-sveltekit-reload
-      ><Icon name="download" size={16} />Download your unset data</Button
-    >
+    <form method="POST" autocomplete="off" action={asOpened("/settings/account/export")} class="shrink-0">
+      <Button type="submit" variant="outline"><Icon name="download" size={16} />Download your unset data</Button>
+    </form>
   </Card.Content>
-  {#if data.exportError !== null && !exportStarted && !(data.exportStepUp && plainConfirm?.checked)}
+  {#if data.exportError !== null && exportAnswer !== null && !(data.exportStepUp && plainConfirm?.checked)}
     <Card.Content>
       <Alert.Root variant="destructive"
-        ><Alert.Description>{exportPrompt ?? data.exportError}</Alert.Description></Alert.Root
+        ><Alert.Description>{exportAnswer ?? data.exportError}</Alert.Description></Alert.Root
       >
     </Card.Content>
   {/if}
-  {#if data.exportStepUp && !scripted}
+  {#if data.exportSignInAgain}
+    <Card.Content><SignInAgain next="/settings/account" /></Card.Content>
+  {/if}
+  {#if data.exportStepUp}
     <Card.Content>
-      <ConfirmWithoutScript
-        methods={data.confirm}
-        answer={plainConfirm}
-        then="Download your unset data again."
-        query="export_error=export.passkey_required"
-      />
+      {#if scripted && !plainConfirm?.checked}
+        <Button variant="outline" onclick={async () => (exportAnswer = await confirmDialog?.ask())}
+          >Confirm it's you</Button
+        >
+      {:else}
+        <ConfirmWithoutScript
+          methods={data.confirm}
+          answer={plainConfirm}
+          then={EXPORT_CONFIRMED}
+          query="export_error=export.passkey_required"
+        />
+      {/if}
     </Card.Content>
   {/if}
   {#if data.server !== null && data.account !== null}

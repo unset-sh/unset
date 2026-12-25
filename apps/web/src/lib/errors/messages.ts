@@ -225,10 +225,11 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "account.records_refused":
     "Your account provider does not let unset delete everything it saved there. Your unset account is still here. Sign out and in again, which may give unset the permission it lacks. Or delete your unset account and leave what unset saved: it then stays in your account.",
   "account.delete_failed": "Your account could not be deleted just now. Try again.",
-  "export.sign_in_again": "To download your data, sign out and sign in again, then download it straight away.",
+  "export.sign_in_again":
+    "To download your data, unset needs a fresh sign-in. Sign in again, then download it straight away.",
   "export.forbidden": "Your account is not allowed to download its data.",
   "export.passkey_required": "Confirm it's you, then download your data again.",
-  "export.unavailable": "Your data could not be gathered right now. Nothing is missing from your account. Try again.",
+  "export.unavailable": "Your data could not be gathered right now, so there is no file. Try again.",
   "notifications.forbidden": "Your account is not allowed to see its notifications.",
   "notifications.unavailable": "Your notifications could not be read or changed right now. Try again.",
   "notifications.settings_conflict":

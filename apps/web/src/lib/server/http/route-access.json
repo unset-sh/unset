@@ -204,8 +204,9 @@
     "session": "onboarding"
   },
   "/(app)/settings/account/export": {
-    "group": "static",
+    "group": "public",
     "limit": "default",
+    "maxBody": 1024,
     "session": "required"
   },
   "/(app)/settings/appearance": {

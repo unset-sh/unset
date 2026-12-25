@@ -238,10 +238,12 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     deadlineMs: 90_000,
     session: "onboarding",
   },
-  // The member's data export as a file: a read with no body.
+  // The member's data export as a file. POST only, from their own window's empty form, so no link, preview or reload
+  // starts one. The answer runs no script.
   "/(app)/settings/account/export": {
-    group: "static",
+    group: "public",
     limit: "default",
+    maxBody: 1024,
     session: "required",
   },
   // The member's theme (a cookie in this browser) and their page's look (one small record). Both forms are a few short

@@ -1,67 +1,145 @@
-import { describe, expect, test, vi } from "vitest";
-import { AppError } from "#lib/errors/index.ts";
-import { GET } from "./+server.ts";
-const { exportData } = vi.hoisted(() => ({ exportData: vi.fn() }));
-vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts: { exportData } }) }));
-const event = (signedIn: boolean, site?: string) =>
-  ({
-    request: new Request("https://unset.test/settings/account/export", {
-      headers: site === undefined ? {} : { "sec-fetch-site": site },
-    }),
-    locals: { member: signedIn ? { token: "session-token" } : undefined, deadline: AbortSignal.timeout(5000) },
-    cookies: { delete: vi.fn(), set: vi.fn() },
-  }) as unknown as Parameters<typeof GET>[0];
+// The private export's address on the built server, with a stand-in API that keeps one confirmation and gives one
+// export for it. With no build this file fails, it never skips.
+import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
+import { naming } from "#lib/shell/opened-for.ts";
+import { type ApiAnswer, json, ORIGIN, problem, startApi, startWeb } from "../../../../../test/built-web.ts";
 
-describe("data export download", () => {
-  test("a visitor gets nothing and backend is not asked", async () => {
-    exportData.mockClear();
-    expect((await GET(event(false))).status).toBe(401);
-    expect(exportData).not.toHaveBeenCalled();
-  });
+const ADA = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const BEN = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+const TOKENS: Record<string, string> = {
+  [`${"a".repeat(32)}.${"s".repeat(43)}=`]: ADA,
+  [`${"b".repeat(32)}.${"s".repeat(43)}=`]: BEN,
+};
+const cookieOf = (did: string) => `__Host-sid=${Object.keys(TOKENS).find((token) => TOKENS[token] === did) ?? ""}`;
+const EXPORT = "/settings/account/export";
+const HELD = {
+  account: { did: ADA },
+  signIns: [{ browser: "Firefox på Linux", address: "192.0.2.7" }],
+};
 
-  test("a member downloads their export as a file no cache keeps", async () => {
-    const data = { account: { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" }, signIns: [{ address: "192.0.2.7" }] };
-    exportData.mockResolvedValueOnce({ ok: true, data });
-    const response = await GET(event(true));
-    expect(exportData).toHaveBeenLastCalledWith("session-token", expect.any(AbortSignal));
-    expect(response.headers.get("content-disposition")).toMatch(
-      /^attachment; filename="unset-data-\d{4}-\d\d-\d\d\.json"$/,
-    );
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(await response.json()).toEqual(data);
-  });
+let confirmations = 0;
+/** Every call to the API about the export, in order. */
+let asked: string[] = [];
+const once = (): ApiAnswer | Promise<ApiAnswer> =>
+  confirmations-- > 0 ? json(HELD) : problem(403, "passkey_required");
+let exporting = once;
+let api: Awaited<ReturnType<typeof startApi>>;
+let web: Awaited<ReturnType<typeof startWeb>>;
 
-  test("only a page of ours starts an export: anything else lands on Settings › Account and nothing is asked", async () => {
-    exportData.mockClear();
-    for (const site of ["cross-site", "same-site", "none"])
-      await expect(GET(event(true, site))).rejects.toMatchObject({
-        status: 303,
-        location: "/settings/account#your-data",
-      });
-    expect(exportData).not.toHaveBeenCalled();
-    for (const site of ["same-origin", undefined]) {
-      exportData.mockResolvedValueOnce({ ok: true, data: {} });
-      expect((await GET(event(true, site))).status).toBe(200);
+beforeAll(async () => {
+  api = await startApi(({ method, path, token }) => {
+    if (path === "/me/export") {
+      asked.push(method);
+      return exporting();
     }
+    const did = TOKENS[token ?? ""];
+    if (path !== "/me/session") return problem(503, "authorization_unavailable");
+    if (did === undefined) return problem(401, "no_session");
+    const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+    return json({ did, expiresAt, email: "confirmed", legal: AGREED_VERSIONS });
   });
+  web = await startWeb({ BACKEND_URL: api.url });
+}, 30_000);
+afterAll(async () => {
+  await web.stop();
+  api.stop();
+});
+beforeEach(() => {
+  confirmations = 1;
+  asked = [];
+  exporting = once;
+});
 
-  test("a refusal goes back to Settings › Account to say why, never as a file", async () => {
-    exportData.mockResolvedValueOnce({ ok: false, code: "export.sign_in_again" });
-    await expect(GET(event(true))).rejects.toMatchObject({
-      status: 303,
-      location: "/settings/account?export_error=export.sign_in_again#your-data",
-    });
+/** The form a window drawn for `window` sends, in a browser signed in as `member`, or as nobody. */
+const submit = (member: string | null, window = member, headers: Record<string, string> = {}) =>
+  web.call(naming(EXPORT, window), {
+    method: "POST",
+    headers: {
+      origin: ORIGIN,
+      "content-type": "application/x-www-form-urlencoded",
+      "content-length": "0",
+      ...(member === null ? {} : { cookie: cookieOf(member) }),
+      ...headers,
+    },
   });
+const refusedAs = (code: string) => `/settings/account?export_error=${code}#your-data`;
 
-  test("an export backend never answered goes back to say so, and a redirect or an unknown error is left as it is", async () => {
-    exportData.mockRejectedValueOnce(new AppError("service.unavailable"));
-    await expect(GET(event(true))).rejects.toMatchObject({
-      status: 303,
-      location: "/settings/account?export_error=service.unavailable#your-data",
+test("a member's own form gets everything as a dated file no cache keeps", async () => {
+  const { status, headers, bytes } = await submit(ADA);
+  expect(status).toBe(200);
+  expect(headers["content-type"]).toBe("application/json; charset=utf-8");
+  expect(headers["content-disposition"]).toMatch(/^attachment; filename="unset-data-\d{4}-\d\d-\d\d\.json"$/);
+  expect(headers["cache-control"]).toBe("private, no-store");
+  expect(JSON.parse(bytes.toString("utf8"))).toEqual(HELD);
+});
+
+test.each(["GET", "HEAD"])("%s asks the API for nothing and leaves the confirmation", async (method) => {
+  for (const address of [EXPORT, naming(EXPORT, ADA)]) {
+    const { status, headers } = await web.call(address, {
+      method,
+      headers: { cookie: cookieOf(ADA) },
     });
-    for (const cause of [{ status: 303, location: "/login" }, new TypeError("broken")]) {
-      exportData.mockRejectedValueOnce(cause);
-      await expect(GET(event(true))).rejects.toBe(cause);
-    }
-  });
+    expect([status, headers["content-disposition"], asked]).toEqual([405, undefined, []]);
+  }
+  expect((await submit(ADA)).status).toBe(200);
+});
+
+test("two submits at once get one file between them, and neither is sent twice", async () => {
+  const answers = await Promise.all([submit(ADA), submit(ADA)]);
+  expect(answers.map(({ status }) => status).sort()).toEqual([200, 303]);
+  expect(answers.find(({ status }) => status === 303)?.headers.location).toBe(refusedAs("export.passkey_required"));
+  expect(asked).toEqual(["POST", "POST"]);
+});
+
+test("a window of another account, another site's form and a visitor's get nothing and ask for nothing", async () => {
+  const stale = await submit(BEN, ADA);
+  expect([stale.status, stale.headers["content-disposition"]]).toEqual([409, undefined]);
+  expect(stale.body).toContain("This browser is signed in to another account now");
+  expect((await submit(ADA, ADA, { origin: "https://evil.example" })).status).toBe(403);
+  const visitor = await submit(null, ADA);
+  expect([visitor.status, visitor.headers.location]).toEqual([303, "/login"]);
+  expect(asked).toEqual([]);
+});
+
+test.each([
+  ["an old sign-in", () => problem(403, "sign_in_again"), "export.sign_in_again"],
+  ["no fresh confirmation", () => problem(403, "passkey_required"), "export.passkey_required"],
+  ["a member who may not", () => problem(403, "forbidden"), "export.forbidden"],
+  ["a store that is away", () => problem(503, "failed"), "export.unavailable"],
+  ["an answer nobody planned", () => json({ odd: true }, 500), "export.unavailable"],
+  ["an answer that is lost", () => Promise.reject(new Error("hung up")), "export.unavailable"],
+])("%s goes back to Your data to say so, never as a file, and is asked once", async (_what, refuse, code) => {
+  exporting = refuse;
+  const { status, headers, body } = await submit(ADA);
+  expect([status, headers.location, headers["content-disposition"], body]).toEqual([
+    303,
+    refusedAs(code),
+    undefined,
+    "",
+  ]);
+  expect(asked).toEqual(["POST"]);
+});
+
+test("the page a refusal comes back to says what to do, and opening it again starts nothing", async () => {
+  const open = (code: string) =>
+    web.call(`/settings/account?export_error=${code}`, { headers: { cookie: cookieOf(ADA) } });
+  for (let times = 0; times < 2; times += 1) {
+    expect((await open("export.passkey_required")).body).toContain("Confirm it's you, then download your data again.");
+    const old = (await open("export.sign_in_again")).body;
+    expect(old).toContain("To download your data, unset needs a fresh sign-in.");
+    expect(old).toContain('name="next" value="/settings/account"');
+  }
+  const both = (await open("export.passkey_required&export_error=export.sign_in_again")).body;
+  expect(both).toContain("Download your unset data");
+  expect(both).not.toContain("Confirm it's you, then download your data again.");
+  expect(both).not.toContain("To download your data, unset needs a fresh sign-in.");
+  expect(asked).toEqual([]);
+});
+
+test("a session that ends on the way goes to sign in, and its cookie goes", async () => {
+  exporting = () => problem(401, "no_session");
+  const { status, headers } = await submit(ADA);
+  expect([status, headers.location]).toEqual([303, "/login?error=login.session_ended"]);
+  expect(headers["set-cookie"]?.join()).toMatch(/__Host-sid=;.*Max-Age=0/);
 });

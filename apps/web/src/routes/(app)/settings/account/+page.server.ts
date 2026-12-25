@@ -42,7 +42,8 @@ const trustOf = (trust: Trust) =>
   trust.limited ? only(trust, "limited", "reason", "liftsAt", "waysNeeded", "ways", "today") : only(trust, "limited");
 
 export const load: PageServerLoad = async ({ locals, cookies, url }) => {
-  const asked = url.searchParams.get("export_error");
+  const given = url.searchParams.getAll("export_error");
+  const asked = given.length === 1 ? given[0] : undefined;
   const exportError = EXPORT_ERRORS.has(asked as ErrorCode) ? messageOf(asked as ErrorCode) : null;
   const member = memberOf(locals);
   const [account, confirm, server, trust, deletion] = await Promise.all([
@@ -69,6 +70,7 @@ export const load: PageServerLoad = async ({ locals, cookies, url }) => {
     now: new Date().toISOString(),
     exportError,
     exportStepUp: asked === "export.passkey_required",
+    exportSignInAgain: asked === "export.sign_in_again",
   };
 };
 
