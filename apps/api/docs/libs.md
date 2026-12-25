@@ -68,8 +68,10 @@ So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the 
 library takes around every token read, from first use until the scope ends. Inside a scope, the library's lock calls
 for that account reuse what the scope holds, so one scope uses one lock and one lock-pool client however often the
 library asks (a second client from the same bounded pool could wait on itself). A delete inside a sign-in waits for the
-scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
-once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout.
+scope to end and is dropped when a store follows it, so the old set is replaced in place. Every OAuth lock stays held
+until its work ends rather than lapsing with the lock's usual idle timeout: a refresh waits on the authorization
+server, and the library does not abort that refresh, so a lapsed lock would let a second process spend the same
+refresh token and the grant would be revoked.
 
 ## Founding a community (`libs/atproto/group-host/provision.ts`)
 

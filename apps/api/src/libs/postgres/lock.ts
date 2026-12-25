@@ -101,12 +101,17 @@ export async function withAdvisoryLock<T>(
 }
 
 /**
- * The OAuth client's `requestLock` (the library's `RuntimeLock`); `keepAlive` holds it until `fn` ends, and `onLost`
- * hears of a lock that went with its connection first.
+ * The OAuth client's `requestLock` (the library's `RuntimeLock`). Refresh and sign-in wait on the authorization
+ * server, so the lock stays held until `fn` ends rather than lapsing with the idle timeout. `onLost` hears of a
+ * lock that went with its connection first.
  */
-export function createRequestLock(lock: LockPool, options: { keepAlive?: boolean } = {}) {
+export function createRequestLock(
+  lock: LockPool,
+  options: { keepAlive?: boolean; waitMs?: number; holdMs?: number } = {},
+) {
   return <T>(name: string, fn: () => T | PromiseLike<T>, onLost?: () => void): Promise<T> =>
     withAdvisoryLock(lock, LockNamespace.oauth, name, async () => fn(), {
+      keepAlive: true,
       ...options,
       ...(onLost === undefined ? {} : { onLost }),
     });

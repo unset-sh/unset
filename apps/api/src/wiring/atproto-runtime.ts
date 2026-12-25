@@ -49,7 +49,7 @@ export async function createAtprotoRuntime(
   const stateStore = createOAuthStateStore<SavedState>({ pool, sealer, log });
   // The library reaches the token sets and its lock through the sign-in lock, so a sign-in replaces an account's token
   // set in place and a last sign-out cannot race it (sign-in-lock.ts).
-  const requestLock = createRequestLock({ pool: lockPool, log });
+  const requestLock = createRequestLock({ pool: lockPool, log }, { keepAlive: true });
   const exclusiveLock = createRequestLock({ pool: lockPool, log }, { keepAlive: true });
   const signInLock = createSignInLock({
     store: { ...sessionStore, get: (did, read) => timedStep("token-read", () => sessionStore.get(did, read)) },
@@ -67,7 +67,7 @@ export async function createAtprotoRuntime(
     stateStore,
     sessionStore: signInLock.tokenSets,
     requestLock: signInLock.requestLock,
-    groupLock: createRequestLock({ pool: groupLockPool, log }),
+    groupLock: createRequestLock({ pool: groupLockPool, log }, { keepAlive: true }),
     fetch: (input, init) => timedStep("pds-fetch", () => oauthFetch(input, init)),
     network,
     resolveDid,
