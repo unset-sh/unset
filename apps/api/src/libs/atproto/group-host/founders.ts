@@ -15,7 +15,7 @@ const PAGE = 100;
 /** Pages read in one go. Only foundings under way and what is left of others are on the list, so it is short. */
 const MOST_PAGES = 10;
 
-/** The host lists more founders than are read in one go, so who is further down is not known. */
+/** The host lists more founders than are read in one go, or no way to the rest, so who is further down is not known. */
 export class FounderListCut extends Error {
   override readonly name = "FounderListCut";
   constructor() {
@@ -61,7 +61,9 @@ export function createGroupFounders(options: GroupFoundersOptions) {
         if (member === null || admittedBy !== options.identity.did || typeof admittedAt !== "string") continue;
         yield { member, at: Date.parse(admittedAt) };
       }
-      if (typeof page.cursor !== "string" || page.cursor === cursor) return;
+      if (typeof page.cursor !== "string") return;
+      // Back to the page just read: the rest cannot be, which is not that there is none.
+      if (page.cursor === cursor) break;
       cursor = page.cursor;
     }
     throw new FounderListCut();

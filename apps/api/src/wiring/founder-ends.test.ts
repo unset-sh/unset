@@ -16,8 +16,8 @@ const founder = (letter: string, minutes: number, admittedBy: string | undefined
   ...(admittedBy === undefined ? {} : { admittedBy }),
 });
 
-/** A host with these founders, a page of two at a time. */
-function host(listed: Entry[], refuses: string[] = []) {
+/** A host with these founders, a page of two at a time; one that `loops` names the same next page for ever. */
+function host(listed: Entry[], refuses: string[] = [], loops = false) {
   const [logged, ended]: [unknown[], string[]] = [[], []];
   const log = {
     info: (event: string, fields: unknown) => void logged.push([event, fields]),
@@ -37,6 +37,7 @@ function host(listed: Entry[], refuses: string[] = []) {
         ended.push(did);
         return Response.json({});
       }
+      if (loops) return Response.json({ founders: listed, cursor: "here" });
       const from = Number(url.searchParams.get("cursor") ?? 0);
       const more = from + 2 < listed.length;
       return Response.json({
@@ -88,5 +89,13 @@ describe("founders a founding left on the group host", () => {
       ["community.founder_kept", { status: 502 }],
       ["community.founder_ended", { count: 1 }],
     ]);
+  });
+
+  test("a list that leads back to itself is not taken as read to its end", async () => {
+    const { founders, run, ended, logged } = host([founder("a", 60), founder("c", 60)], [], true);
+    await run();
+    expect(new Set(ended)).toEqual(new Set([person("a"), person("c")]));
+    expect(logged[0]).toEqual(["community.founder_kept", { kind: "FounderListCut" }]);
+    await expect(founders.admits(person("b") as Did)).rejects.toThrow("too long");
   });
 });
