@@ -67,8 +67,15 @@
   const chosen = $derived(inbox?.entries.find((entry) => entry.id === data.chosen) ?? null);
   const chosenRequest = $derived(requests.find((request) => `${request.kind}:${request.did}` === data.request) ?? null);
   const open = $derived(chosen !== null || chosenRequest !== null);
+  // A request's name is only unique for its sender, so both say which one it is.
   // A failed answer to the request on screen is shown beside it, not again at the top.
-  const answerFailed = $derived(!!form && "request" in form && form.request === chosenRequest?.request);
+  const answerFailed = $derived(
+    !!form &&
+      "request" in form &&
+      "did" in form &&
+      form.did === chosenRequest?.did &&
+      form.request === chosenRequest?.request,
+  );
   const newest = $derived(entries[0]);
   let now = $state(Date.now());
   $effect(() => {
@@ -460,7 +467,10 @@
 
 {#snippet requestDetail(request: NonNullable<typeof chosenRequest>)}
   {@const name = actorName(request)}
-  {@const answered = form && "answered" in form && form.answered?.request === request.request ? form.answered : null}
+  {@const answered =
+    form && "answered" in form && form.answered?.did === request.did && form.answered.request === request.request
+      ? form.answered
+      : null}
   {@render back()}
   <p class="font-mono text-xs tracking-wider text-muted-foreground uppercase">Friend request</p>
   <div class="mt-3 flex items-center gap-3">

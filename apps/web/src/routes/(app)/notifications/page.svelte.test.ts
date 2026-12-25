@@ -122,6 +122,7 @@ test("a no to a friend says they are friends already, and leads to ending that",
 test("a failed answer is shown once, beside the request", () => {
   const form = {
     error: "The service is unavailable.",
+    did: DID,
     request: REQUEST,
   };
   render(Page, { props: { data, form } as unknown as Props });
@@ -139,12 +140,29 @@ test("the form names the request on screen, and an outcome or failure of another
   await show({ answered: { did: DID, request: REQUEST, approved: true } });
   expect(statusOf(container)).toHaveTextContent(/^\s*$/);
   expect(screen.getByRole("button", { name: "Accept request" })).toBeInTheDocument();
-  await show({ error: "The service is unavailable.", request: REQUEST });
+  await show({ error: "The service is unavailable.", did: DID, request: REQUEST });
   expect(screen.queryByText(/Couldn’t answer the request/)).not.toBeInTheDocument();
   await show({ error: "That request has changed or is gone, so nothing was done.", changed: true });
   expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(screen.getByRole("alert")).toHaveTextContent("That request has changed or is gone, so nothing was done.");
   expect(container.querySelector('form[action*="?/answer"] input[name="request"]')).toHaveValue("id:3lzy2ji4nxx2m");
+});
+
+test("two people's requests may have the same name: an outcome or failure shows on the right person's only", async () => {
+  const BEA = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const requests = [data.requests[0], { ...data.requests[0], did: BEA, handle: "bea.example.com" }];
+  const show = (did: string, form: object) =>
+    ({ data: { ...data, requests, request: `friend:${did}` }, form }) as unknown as Props;
+  const failed = { error: "The service is unavailable.", did: DID, request: REQUEST };
+  const { container, rerender } = render(Page, { props: show(BEA, failed) });
+  expect(screen.queryByText(/Couldn’t answer the request/)).not.toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("The service is unavailable.");
+  await rerender(show(BEA, { answered: { did: DID, request: REQUEST, approved: true } }));
+  expect(statusOf(container)).toHaveTextContent(/^\s*$/);
+  await rerender(show(DID, failed));
+  expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t answer the request.");
+  await rerender(show(DID, { answered: { did: DID, request: REQUEST, approved: true } }));
+  expect(statusOf(container)).toHaveTextContent("Request accepted");
 });
 
 test.each([

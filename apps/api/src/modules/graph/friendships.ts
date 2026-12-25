@@ -996,6 +996,9 @@ export function createFriendships({
     const jobs = listed.value.filter(({ value }) => field(value, "subject") === other);
     const left = await readRequest(reader, me, other);
     const shown = ended.record?.request;
+    // Only reading it tells whether a request without an id is still the one that was shown.
+    if (!left.ok && left.reason === "unavailable" && shown !== undefined && idShown(shown) === undefined)
+      return fail("pds_unreachable");
     const lies = left.ok && shown !== undefined && shownAs(left) === shown;
     const isToAnother = ({ value }: Job) => shown !== undefined && !isYesToShown(value, shown);
     const approvals = jobs.filter(
@@ -1106,10 +1109,7 @@ export function createFriendships({
     };
   }
 
-  /**
-   * A no to the one request `shown`, also while `left`, what `other` left in the inbox, cannot be read. One that has only
-   * a version is then answered by its time, as any without an id is.
-   */
+  /** A no to the one request `shown`; one that has an id also while `left`, what `other` left in the inbox, cannot be read. */
   async function noToShown(
     me: Did,
     other: Did,
@@ -1139,6 +1139,12 @@ export function createFriendships({
     if (!jobs.ok) return fail(jobs.failure);
     const yes = jobs.value.find(({ value }) => isYesTo(value, other));
     return { ok: true, value: yes === undefined ? null : { yes: yes.value } };
+  }
+
+  /** Whether the request `other` left in `me`'s inbox is the one `shown`; false as well when that cannot be read. */
+  async function isThere(me: Did, other: Did, shown: string): Promise<Outcome<boolean>> {
+    const left = await readRequest(reader, me, other);
+    return { ok: true, value: left.ok && shownAs(left) === shown };
   }
 
   /** Marks the request `other` left in `me`'s inbox as answered, with a no. */
@@ -1552,6 +1558,7 @@ export function createFriendships({
     carryOver,
     sendRequest,
     approving,
+    isThere,
     settleRequest,
   };
 }

@@ -138,6 +138,11 @@ test("an answer to a request that is not the one that waits says so, and one tha
   expect(answer).toHaveBeenCalledTimes(1);
 });
 
+test("a failed answer says whose request it was to, as a name is only unique for its sender", async () => {
+  answer.mockResolvedValue({ ok: false, code: "service.unavailable", sessionEnded: false });
+  expect(await answerTo({ request: REQUEST })).toMatchObject({ data: { did: "did:plc:bea", request: REQUEST } });
+});
+
 test("a no to somebody who is a friend by now says so, and not that it was declined", async () => {
   answer.mockResolvedValue({ ok: false, code: "graph.already_friends" });
   expect(await answerTo({ request: REQUEST, answer: "deny" })).toMatchObject({

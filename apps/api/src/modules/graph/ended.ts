@@ -102,7 +102,7 @@ export const shownAs = ({
 };
 /** The id in the name `shown`; undefined where it is a version. */
 export const idShown = (shown: string): string | undefined => (shown.startsWith("id:") ? shown.slice(3) : undefined);
-/** Whether `yes`, a delivery of the member's, is to the request `shown`. One that keeps no id may be to any without one. */
+/** Whether `yes`, a delivery of the member's, is to the request `shown`. One that keeps no id counts for any without one. */
 export const isYesToShown = (yes: unknown, shown: string): boolean => {
   const name = shownAs({ value: { requestId: field(yes, "responseTo") ?? field(yes, "requestId") } });
   return name === undefined ? idShown(shown) === undefined : name === shown;

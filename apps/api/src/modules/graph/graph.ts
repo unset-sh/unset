@@ -18,7 +18,7 @@ import { createBlocks } from "./blocks.ts";
 import { createChosen } from "./chosen.ts";
 import { createContext, type Watch } from "./context.ts";
 import type { EndedAction } from "./contracts.ts";
-import { DONE, isYesToShown } from "./ended.ts";
+import { DONE, idShown, isYesToShown } from "./ended.ts";
 import { createFollows } from "./follows.ts";
 import { createFriendships, type Missing } from "./friendships.ts";
 import { createInbox, endingsIn, type Fetched, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
@@ -26,6 +26,7 @@ import { readPlace } from "./place.ts";
 import { createPublisher } from "./publish.ts";
 import { createRemovals, type Removed } from "./removals.ts";
 import {
+  CHANGED,
   fail,
   idOf,
   INBOX,
@@ -233,9 +234,10 @@ export function createGraph(ports: GraphPorts) {
   } as const;
   const decline = removals.decline(endingWith);
   const approving = reading(friendships.approving);
+  const isThere = reading(friendships.isThere);
   /**
    * Answers the friend request the member was `shown`, as the inbox names it, and no other one of `other`'s
-   * (`friendship_changed`). A no holds in any case: `waiting` when the member's server is still to be told.
+   * (`friendship_changed`). A no to one with an id holds in any case: `waiting` when the member's server is still to be told.
    */
   const answer = async (
     me: Did,
@@ -244,6 +246,12 @@ export function createGraph(ports: GraphPorts) {
     shown: string,
   ): Promise<Outcome<Removed | undefined, Failure | Changed>> => {
     if (approved) return answers.yes(me, other, true, shown);
+    // Only reading a request without an id tells whether it is still the one that was shown, and a yes to one does not say
+    // which it is to. What cannot be known changes nothing; once it is read here, a yes from before is this no's to take back.
+    if (idShown(shown) === undefined) {
+      const there = await isThere(me, other, shown);
+      if (!there.ok || !there.value) return CHANGED;
+    }
     const isToAnother = (yes: { readonly yes: unknown } | null) => yes === null || !isYesToShown(yes.yes, shown);
     // Before the lock: the graph job may hold it, about to finish the yes that this takes back.
     let yes = await approving(me, other);

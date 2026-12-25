@@ -35,6 +35,13 @@ function away({ ports }: World): () => void {
   Object.assign(ports.reader, { read: none, list: none });
   return () => void Object.assign(ports.reader, reader);
 }
+/** Nor is A's own server reached. */
+function ownAway({ ports }: World): () => void {
+  const own = { ...ports.own };
+  const none = () => Promise.resolve(AWAY);
+  Object.assign(ports.own, { get: none, getAll: none, list: none, put: none, remove: none, refuseLate: none });
+  return () => void Object.assign(ports.own, own);
+}
 /** A yes of A's to `name` that puts B on no list, which the graph job has to finish. */
 async function yesThatFails(w: World, name: string) {
   const members = { ...w.ports.members };
@@ -111,11 +118,9 @@ describe.each([
     const { w, first } = await asked();
     await askAnew(w);
     const second = await waiting(w);
-    const own = { ...w.ports.own };
-    const none = () => Promise.resolve(AWAY);
-    Object.assign(w.ports.own, { get: none, getAll: none, list: none, put: none, remove: none, refuseLate: none });
+    const back = ownAway(w);
     expect(await createGraph(w.ports).answer(A, B, false, first)).toEqual({ ok: true, value: { waiting: true } });
-    Object.assign(w.ports.own, own);
+    back();
     expect(await shown(w)).toBe(second);
     await w.graph.reconcile(A);
     expect(await shown(w)).toBe(second);
@@ -222,6 +227,83 @@ describe.each([
     expect(second).not.toBe(first);
     for (const approved of [true, false]) expect(await w.graph.answer(A, B, approved, first)).toEqual(CHANGED);
     expect(await shown(w)).toBe(second);
+    expect(await w.graph.answer(A, B, true, second)).toEqual(DONE);
+    expect(friends(w)).toEqual([B]);
+  });
+
+  test.each([
+    ["the other person's server is away", (w: World) => away(w)],
+    ["the member's own server is away", (w: World) => ownAway(w)],
+    ["both can be read", () => () => undefined],
+  ])(
+    "a no to a request without an id leaves a yes on its way to the one that replaced it, when %s",
+    async (_what, cut) => {
+      const w = world(true, portable);
+      const leave = (createdAt: string) =>
+        w.spaces.set(`${inboxOf(A)} ${B} ${FRIEND_REQUEST} self`, { $type: FRIEND_REQUEST, subject: A, createdAt });
+      leave("2026-12-01T00:00:00.000Z");
+      const first = await waiting(w);
+      leave("2026-12-01T00:00:01.000Z");
+      await yesThatFails(w, await waiting(w));
+      const before = [new Map(w.own), await w.ports.ended.between(A, B)];
+      const back = cut(w);
+      expect(await createGraph(w.ports).answer(A, B, false, first)).toEqual(CHANGED);
+      back();
+      expect([w.own, await w.ports.ended.between(A, B)]).toEqual(before);
+      await w.graph.reconcile(A);
+      expect(friends(w)).toEqual([B]);
+    },
+  );
+
+  test("a no to a request without an id, which cannot be read now, is refused, and goes through once it can", async () => {
+    const w = world(true, portable);
+    const request = { $type: FRIEND_REQUEST, subject: A, createdAt: "2026-12-01T00:00:00.000Z" };
+    w.spaces.set(`${inboxOf(A)} ${B} ${FRIEND_REQUEST} self`, request);
+    const first = await waiting(w);
+    const back = away(w);
+    expect(await createGraph(w.ports).answer(A, B, false, first)).toEqual(CHANGED);
+    back();
+    expect(await shown(w)).toBe(first);
+    expect(await w.graph.answer(A, B, false, first)).toEqual(DONE);
+    expect(await shown(w)).toBeUndefined();
+  });
+
+  test("a no takes back a yes on its way to the same request without an id", async () => {
+    const w = world(true, portable);
+    const request = { $type: FRIEND_REQUEST, subject: A, createdAt: "2026-12-01T00:00:00.000Z" };
+    w.spaces.set(`${inboxOf(A)} ${B} ${FRIEND_REQUEST} self`, request);
+    const first = await waiting(w);
+    await yesThatFails(w, first);
+    expect((await w.graph.answer(A, B, false, first)).ok).toBe(true);
+    await w.graph.reconcile(A);
+    expect(underWay(w.own, A)).toEqual([]);
+    expect(friends(w)).toEqual([]);
+    expect(await shown(w)).toBeUndefined();
+  });
+
+  test.each([
+    ["takes back a yes from before it", true],
+    ["says nothing about the new one", false],
+  ])("a no that waits, to a request without an id that is replaced meanwhile, %s", async (_what, approved) => {
+    const w = world(true, portable);
+    const leave = (createdAt: string) =>
+      w.spaces.set(`${inboxOf(A)} ${B} ${FRIEND_REQUEST} self`, { $type: FRIEND_REQUEST, subject: A, createdAt });
+    leave("2026-12-01T00:00:00.000Z");
+    const first = await waiting(w);
+    if (approved) await yesThatFails(w, first);
+    const ownBack = ownAway(w);
+    expect(await createGraph(w.ports).answer(A, B, false, first)).toEqual({ ok: true, value: { waiting: true } });
+    const back = away(w);
+    ownBack();
+    await w.graph.reconcile(A);
+    leave("2026-12-01T00:00:01.000Z");
+    await w.graph.reconcile(A);
+    back();
+    await w.graph.reconcile(A);
+    expect(friends(w)).toEqual([]);
+    if (approved) return;
+    const second = await waiting(w);
+    expect(second).not.toBe(first);
     expect(await w.graph.answer(A, B, true, second)).toEqual(DONE);
     expect(friends(w)).toEqual([B]);
   });

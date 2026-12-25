@@ -678,6 +678,7 @@
       "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.delivery\",\"k6\",{\"$type\":\"sh.unset.graph.delivery\",\"subject\":\"did:plc:cccccccccccccccccccccccc\",\"kind\":\"friend-declined\",\"createdAt\":\"2026-12-02T00:00:32Z\"}]",
       "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.delivery\",\"k6\",{\"$type\":\"sh.unset.graph.delivery\",\"subject\":\"did:plc:cccccccccccccccccccccccc\",\"kind\":\"friend-notice\",\"createdAt\":\"2026-12-02T00:00:32Z\"}]",
       "reader.list [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.inbox/self\",\"did:plc:cccccccccccccccccccccccc\",\"sh.unset.graph.notice\"]",
+      "reader.read [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.inbox/self\",\"did:plc:cccccccccccccccccccccccc\",\"sh.unset.graph.friendRequest\",\"self\",null]",
       "reader.read [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.inbox/self\",\"did:plc:cccccccccccccccccccccccc\",\"sh.unset.graph.friendRequest\",\"self\",null]"
     ],
     "stored": {

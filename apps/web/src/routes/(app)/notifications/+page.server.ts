@@ -86,7 +86,7 @@ export const actions = {
         answered: { did, request: shownRequest, approved: false, friends: true },
       });
     if (!answered.ok)
-      return fail(ERROR_CODES[answered.code].status, { error: shown(answered, cookies), request: shownRequest });
+      return fail(ERROR_CODES[answered.code].status, { error: shown(answered, cookies), did, request: shownRequest });
     return { answered: { did, request: shownRequest, approved, ...(answered.waiting && { waiting: true }) } };
   },
   /** The bell opened: mark what it showed seen, and stay on the page the member is on. */
