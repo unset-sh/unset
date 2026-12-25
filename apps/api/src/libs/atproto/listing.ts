@@ -114,14 +114,15 @@ export async function* pagesOf(
     const answer = await askPage(ask, cursor);
     const entries: unknown = answer.entries;
     if (!Array.isArray(entries)) throw new Error("The answer holds no list");
-    if (clearEnd && answer.cursor === "") throw new UnclearEndError("The listing gave an empty cursor");
     const next = cursorOf(answer.cursor);
     left.records -= entries.length;
     if (left.records < 0) throw new Error("The listing is longer than this read allows");
     const usable = (entry: unknown): entry is Json =>
       typeof entry === "object" && entry !== null && names(entry as Json);
     if (!entries.every(usable)) throw new Error("The listing holds an entry that names nothing");
+    // First, so a caller that has enough by then may stop, whatever the end is.
     yield entries;
+    if (clearEnd && answer.cursor === "") throw new UnclearEndError("The listing gave an empty cursor");
     if (next === undefined || (!clearEnd && entries.length === 0 && next === cursor)) return;
     if (seen.has(next)) throw new UnclearEndError("The listing repeated a cursor");
     seen.add(next);

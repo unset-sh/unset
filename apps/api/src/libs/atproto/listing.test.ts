@@ -472,7 +472,7 @@ describe("erasing what a member wrote", () => {
     readonly second?: string;
     /** Runs once, after the first page of the public cards was answered. */
     readonly meanwhile?: (kept: Map<string, string[]>) => void;
-    /** Runs once, as it is first asked what is still there. */
+    /** Runs once, as it is asked a second time what is in the first space: after the deletes there. */
     readonly late?: (kept: Map<string, string[]>) => void;
   };
   const DEEP: unknown = JSON.parse("[".repeat(5_000) + "]".repeat(5_000));
@@ -491,7 +491,8 @@ describe("erasing what a member wrote", () => {
     for (const did of PEOPLE) kept.set(noticesTo(did), ["n1"]);
     for (const [at, rkeys] of Object.entries(more)) kept.set(at, [...rkeys]);
     const world = { calls: Number.POSITIVE_INFINITY, asked: 0, inboxes: [] as string[], listed: [] as string[] };
-    let { meanwhile, late } = behaviour;
+    let { meanwhile } = behaviour;
+    let looks = 0;
     const lists = new Set([`${FOLLOWERS} members`]);
     const page = (at: string, query: URLSearchParams) => {
       const all = (kept.get(at) ?? []).toSorted();
@@ -554,8 +555,7 @@ describe("erasing what a member wrote", () => {
         }
         case "space.listRecords": {
           if (query.get("collection") === null) {
-            late?.(kept);
-            late = undefined;
+            if ((looks += 1) === 2) behaviour.late?.(kept);
             const there = [...kept].filter(([at]) => at.startsWith(`${query.get("space")} `) && !lists.has(at));
             const records = there.flatMap(([at, rkeys]) =>
               rkeys.map((rkey) => ({ collection: at.slice(at.indexOf(" ") + 1), rkey, cid: CID })),

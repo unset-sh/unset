@@ -191,8 +191,8 @@ export const spaceRecords = (
     clearEnd,
   );
 
-/** Every page of a member space's list. */
-export const spaceMembers = (client: Client, space: string, left?: Allowance) =>
+/** Every page of a member space's list; `clearEnd` as for `pagesOf`. */
+export const spaceMembers = (client: Client, space: string, left?: Allowance, clearEnd = false) =>
   pages(
     client,
     "members",
@@ -203,6 +203,7 @@ export const spaceMembers = (client: Client, space: string, left?: Allowance) =>
       return reading.xrpc(memberspace.listMembers, { ...UNCHECKED, params });
     },
     left,
+    clearEnd,
   );
 
 /** Every page of `collection` in the member's public repo; `clearEnd` as for `pagesOf`. */
@@ -218,10 +219,13 @@ export async function* publicRecords(client: Client, collection: string, left?: 
   }
 }
 
-/** Every key of `collection`. */
+/**
+ * Every key of `collection`. It throws where the list does not say that it ended: only space-fence.ts asks, and a fence
+ * record that is not named is one a late batch still passes.
+ */
 export async function recordKeys(client: Client, space: string, collection: string): Promise<string[]> {
   const keys: string[] = [];
-  for await (const page of spaceRecords(client, space, collection, undefined, true))
+  for await (const page of spaceRecords(client, space, collection, undefined, true, true))
     keys.push(...page.map(({ rkey }) => rkey as string));
   return keys;
 }
@@ -278,7 +282,7 @@ const isSpaceOf = (did: Did, type: ListedSpaceType, space: unknown): space is Sp
  * and the authority (an unfiltered listing needs a wildcard). One without a usable address throws: taken for "none", it
  * would have a second one made.
  */
-const spacePages = (client: Client, did: Did, type: ListedSpaceType) =>
+const spacePages = (client: Client, did: Did, type: ListedSpaceType, clearEnd = false) =>
   pages(
     client,
     "spaces",
@@ -288,6 +292,7 @@ const spacePages = (client: Client, did: Did, type: ListedSpaceType) =>
       return reading.xrpc(spaces.listSpaces, { ...UNCHECKED, params });
     },
     listingAllowance(),
+    clearEnd,
   );
 
 /**
@@ -313,10 +318,13 @@ export async function findSpace(
 export const usedOf = (did: Did, type: SpaceType, all: readonly string[]): string | undefined =>
   all.find((space) => space === `at:space/${did}/${type}/self`) ?? all[0];
 
-/** Every space of `type` the member has. Unset makes one of each; another app with the grant may have made more. */
+/**
+ * Every space of `type` the member has. Unset makes one of each; another app with the grant may have made more. It throws
+ * where the list does not say that it ended, as a deletion or an export is whole by what is not listed.
+ */
 export async function allSpaces(client: Client, did: Did, type: ListedSpaceType): Promise<string[]> {
   const found: string[] = [];
-  for await (const page of spacePages(client, did, type)) found.push(...page.map(({ space }) => space as string));
+  for await (const page of spacePages(client, did, type, true)) found.push(...page.map(({ space }) => space as string));
   return found;
 }
 

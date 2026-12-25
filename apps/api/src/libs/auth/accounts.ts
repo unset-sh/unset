@@ -60,7 +60,9 @@ export function createAccounts(
           // False when an earlier try has it on record already.
           await internalAdapter.reserveVerificationValue({ identifier, value: "left", expiresAt: NEVER });
         };
-        const cleared = await clearRecords?.(member.did, stop, leaving, starting);
+        const cleared = await clearRecords?.(member.did, stop, leaving, starting, (why) =>
+          log.warn("account.records_failed", why),
+        );
         if (held.gone) throw new Error("account: the deletion request is gone");
         if (cleared === "session_ended") return "session_ended";
         if (stop.aborted) throw new Error("account: a lock is lost");

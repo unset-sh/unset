@@ -218,6 +218,9 @@ const EVENTS = [
   // A member's records were deleted from their PDS but for those no sign-in of ours may delete (libs/auth/accounts.ts):
   // in how many places as count. No DID, collection or key.
   "account.records_left",
+  // Deleting a member's records from their PDS did not finish, so nothing on unset.sh was deleted either: why as reason
+  // (time_up, unclear_end, or how the call ended), and how many of their own spaces were done as count. No DID or address.
+  "account.records_failed",
   "account.erasure_retry_failed",
   // The hourly look for users without an atproto account (libs/auth/user-erasure.ts): how many it deleted, and a run
   // that failed. More than none means that something wrote a user and their account apart. No DID or user id.

@@ -991,7 +991,9 @@ stays on their sign-in server. Its records, the private space on their PDS inclu
 asks for `DELETE /me/account?records=delete`: then what unset.sh wrote on their PDS is deleted first, while the
 grant still allows it, and if that does not finish nothing on unset.sh is deleted. The answer says whether trying again
 can help: `records_failed`, or `records_refused` when the PDS does not let this sign-in delete something that a new
-sign-in may. The account can always be deleted without its records.
+sign-in may. The account can always be deleted without its records. `account.records_failed` logs why a try did not finish
+(`time_up` after a minute, `unclear_end` for a server whose lists do not say that they ended, or how the call failed) and
+how many of the member's own spaces it had done, eight at a time.
 
 Some records no sign-in may delete: one another app made of a type unset.sh does not write there, or one of a type
 unset.sh has stopped asking for (`sh.unset.actor.preferences` and `sh.unset.notification.settings` in a private space).

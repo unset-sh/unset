@@ -36,13 +36,15 @@ export type DeleteOutcome =
  * sign-in of ours may delete, in so many places; that says nothing of what it is.
  * It starts no further call once `stop` aborts. `leaving` is called, and waited for, before it deletes what says where such
  * a record is: a try after this one could not find it, and would answer `ok`. `starting` is called, and waited for, before
- * it asks for the first delete; when it throws, nothing is deleted.
+ * it asks for the first delete; when it throws, nothing is deleted. `unfinished` is told why a try is `failed`, unless
+ * `stop` ended it: what kind of reason, and as count how many of the member's own spaces it had finished.
  */
 export type MemberRecordsPort = (
   did: Did,
   stop?: AbortSignal,
   leaving?: () => Promise<void>,
   starting?: () => Promise<void>,
+  unfinished?: (why: { readonly reason: string; readonly count: number }) => void,
 ) => Promise<"ok" | { readonly left: number } | "session_ended" | "refused" | "failed">;
 
 /**

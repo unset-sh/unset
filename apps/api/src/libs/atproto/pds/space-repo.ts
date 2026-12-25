@@ -32,7 +32,7 @@ import { ANSWER, BLOCK, FOLLOW, FRIEND, INBOX, MUTE, spaceOf } from "../../../mo
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import { cutBelow, readingAnyDepth } from "../../../utils/json-depth.ts";
 import { type Json, LISTED } from "../as-sent.ts";
-import type { Allowance } from "../listing.ts";
+import { type Allowance, UnclearEndError } from "../listing.ts";
 import { createWebpUpload } from "./blob-upload.ts";
 import type { PdsResult } from "./pds-call.ts";
 import { opFailure } from "./pds-errors.ts";
@@ -862,9 +862,9 @@ const forKeys = (client: Client, did: Did): Client =>
     did,
   );
 
-/** Each page of the records the member wrote to `collection` in `space`. */
+/** Each page of the records the member wrote to `collection` in `space`; it throws where the list has no clear end. */
 const spacePages = (client: Client, space: string, collection: string) =>
-  spaceRecords(client, space, collection, erasureAllowance());
+  spaceRecords(client, space, collection, erasureAllowance(), false, true);
 
 /** How many pages one collection is emptied by, at most. */
 const MOST_PAGES = 2_000;
@@ -926,8 +926,8 @@ function otherIn(collection: string, { rkey, value }: Json): string[] {
   return at === -1 ? [] : [String(rkey).slice(at)];
 }
 
-/** How many inboxes are cleared at once. */
-const INBOXES_AT_ONCE = 8;
+/** How many inboxes, or of the member's own spaces, are cleared at once. */
+const SPACES_AT_ONCE = 8;
 
 /** Whether the PDS said that this sign-in may not do it. */
 const isUnpermitted = (error: unknown): boolean => opFailure(error).kind === "scope_missing";
@@ -1001,8 +1001,8 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>, keepi
     const still = [...new Set(others)].filter(
       (other) => parseDid(other) !== null && !cleared.has(other) && !done.has(other),
     );
-    for (let at = 0; at < still.length; at += INBOXES_AT_ONCE) {
-      const group = still.slice(at, at + INBOXES_AT_ONCE);
+    for (let at = 0; at < still.length; at += SPACES_AT_ONCE) {
+      const group = still.slice(at, at + SPACES_AT_ONCE);
       await keeping.starting();
       await together(group, async (other) => {
         if (await clearInbox(client, other as Did, keeping.asked, notices)) return;
@@ -1034,7 +1034,7 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>, keepi
   for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
     if (type === PRIVATE_SPACE) continue;
     for (const space of await allSpaces(client, did, type)) {
-      const pages = spaceMembers(client, space, erasureAllowance());
+      const pages = spaceMembers(client, space, erasureAllowance(), true);
       for await (const page of pages)
         await clear(
           (page as Member[]).map((member) => member.did),
@@ -1053,13 +1053,21 @@ async function together<T>(each: readonly T[], work: (one: T) => Promise<void>):
   await Promise.all(all).finally(() => Promise.allSettled(all));
 }
 
-/** The collections of ours that still have a record of the member's in `space`, those we no longer have included. */
-async function stillIn(client: Client, space: string): Promise<Set<string>> {
+/**
+ * The collections of ours that have a record of the member's in `space`, those we no longer have included. It throws
+ * where the list does not say that it ended. Undefined when it is longer than `mostPages`.
+ */
+async function oursInSpace(client: Client, space: string, mostPages = Infinity): Promise<string[] | undefined> {
   const found = new Set<string>();
-  for await (const page of spaceRecords(client, space, undefined, erasureAllowance(), true))
+  let pages = 0;
+  for await (const page of spaceRecords(client, space, undefined, erasureAllowance(), true, true)) {
+    if ((pages += 1) > mostPages) return undefined;
     for (const { collection } of page) if (isOurs(String(collection))) found.add(String(collection));
-  return found;
+  }
+  return [...found];
 }
+/** How far an erasure reads to learn what is in a space: past it, asking for each collection takes fewer calls. */
+const LOOKED_THROUGH_PAGES = UNSET_RECORD_COLLECTIONS.length;
 const OURS = "sh.unset.";
 /** Whether we write `collection` in a member's space, or once did: a bookmark there has a community's name, not ours. */
 const isOurs = (collection: string) => collection.startsWith(OURS) || UNSET_RECORD_COLLECTIONS.includes(collection);
@@ -1100,6 +1108,7 @@ export function createMemberRecordsCleanup(
     stop?: AbortSignal,
     leaving: () => Promise<void> = () => Promise.resolve(),
     starting: () => Promise<void> = () => Promise.resolve(),
+    unfinished: Parameters<MemberRecordsPort>[4] = () => undefined,
   ): ReturnType<MemberRecordsPort> => {
     for (const [member, { at }] of earlier) if (at < Date.now() - EARLIER_MS) earlier.delete(member);
     const { cleared } = earlier.get(did) ?? { cleared: new Set<string>() };
@@ -1107,6 +1116,13 @@ export function createMemberRecordsCleanup(
     const inboxes = new Set<string>();
     let recorded: Promise<void> | undefined;
     let begun: Promise<void> | undefined;
+    let finished = 0;
+    let hasUnclearEnd = false;
+    /** Notes that `error` is a list without a clear end, which pdsCall answers like any other failure. */
+    const noted = (error: unknown) => {
+      hasUnclearEnd ||= error instanceof UnclearEndError;
+      throw error;
+    };
     const ctx = context(timeoutMs);
     const deadline = stop === undefined ? ctx.deadline : AbortSignal.any([ctx.deadline, stop]);
     const keeping: Keeping = {
@@ -1127,7 +1143,7 @@ export function createMemberRecordsCleanup(
       { ...ctx, deadline },
       did,
       async (agent, client) => {
-        await clearInboxes(client, did, cleared, keeping);
+        await clearInboxes(client, did, cleared, keeping).catch(noted);
         let left = 0;
         /** Runs `empty` for a collection; one that nobody's sign-in may delete there goes into `refused` instead. */
         const orLeave = async (
@@ -1153,7 +1169,7 @@ export function createMemberRecordsCleanup(
         for (const collection of await publicOnes()) {
           await orLeave(collection, undefined, refusedInPublic, () =>
             emptied(
-              () => publicRecords(forKeys(client, did), collection),
+              () => publicRecords(forKeys(client, did), collection, undefined, true),
               async (page) => {
                 await keeping.starting();
                 for (const rkeys of chunks(keysOf(page))) {
@@ -1169,25 +1185,48 @@ export function createMemberRecordsCleanup(
           );
         }
         for (const type of types) {
-          for (const space of await allSpaces(client, did, type)) {
+          const emptySpace = async (space: string) => {
             const [tried, refused] = [new Set<string>(), new Set<string>()];
+            /** What a list without a clear end threw: what it named goes all the same, and the try is not done. */
+            let unclear: UnclearEndError | undefined;
+            const asFarAsListed = async <T>(work: () => Promise<T>): Promise<T | undefined> => {
+              try {
+                return await work();
+              } catch (error) {
+                if (!(error instanceof UnclearEndError)) throw error;
+                unclear ??= error;
+                return undefined;
+              }
+            };
             const empty = async (collection: string) => {
+              if (tried.has(collection)) return;
               tried.add(collection);
               await orLeave(collection, type, refused, () =>
-                emptied(
-                  () => spacePages(forKeys(client, did), space, collection),
-                  async (page) => {
-                    await keeping.starting();
-                    await deleteFromSpace(client, space, collection, page);
-                  },
+                asFarAsListed(() =>
+                  emptied(
+                    () => spacePages(forKeys(client, did), space, collection),
+                    async (page) => {
+                      await keeping.starting();
+                      await deleteFromSpace(client, space, collection, page);
+                    },
+                  ),
                 ),
               );
             };
-            for (const collection of UNSET_RECORD_COLLECTIONS) await empty(collection);
-            const there = async () => [...(await stillIn(forKeys(client, did), space))];
-            for (const collection of await there()) if (!tried.has(collection)) await empty(collection);
-            onlyRefused(await there(), refused);
-          }
+            const there = (mostPages?: number) => oursInSpace(forKeys(client, did), space, mostPages);
+            // First, so a batch still on its way is refused and brings nothing back.
+            await empty(sh.unset.fence.$type);
+            const named = await asFarAsListed(() => there(LOOKED_THROUGH_PAGES));
+            for (const collection of named ?? UNSET_RECORD_COLLECTIONS) await empty(collection);
+            if (named === undefined)
+              for (const collection of (await asFarAsListed(there)) ?? []) await empty(collection);
+            if (unclear !== undefined) throw unclear;
+            onlyRefused((await there()) ?? [], refused);
+            finished += 1;
+          };
+          const spaces = await allSpaces(client, did, type).catch(noted);
+          for (let at = 0; at < spaces.length; at += SPACES_AT_ONCE)
+            await together(spaces.slice(at, at + SPACES_AT_ONCE), emptySpace).catch(noted);
         }
         onlyRefused(await publicOnes(), refusedInPublic);
         return left;
@@ -1201,6 +1240,10 @@ export function createMemberRecordsCleanup(
       return left > 0 ? { left } : "ok";
     }
     if (result.kind === "auth_dead") return "session_ended";
-    return result.kind === "scope_missing" ? "refused" : "failed";
+    if (result.kind === "scope_missing") return "refused";
+    const ended = result.kind === "transient" ? result.code : result.kind;
+    const reason = ctx.deadline.aborted ? "time_up" : hasUnclearEnd ? "unclear_end" : ended;
+    if (stop?.aborted !== true) unfinished({ reason, count: finished });
+    return "failed";
   };
 }
