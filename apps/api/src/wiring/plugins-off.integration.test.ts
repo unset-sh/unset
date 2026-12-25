@@ -237,7 +237,7 @@ async function has(did: Did, plugin: string): Promise<void> {
 }
 const headersOf = async (did: Did) => new Headers({ authorization: `Bearer ${await signedIn.signIn(did)}` });
 const exported = async (settings: Readonly<Record<string, unknown>>, headers: Headers) => {
-  const answer = await api(settings).routes.exportOf(MEMBER, headers, []);
+  const answer = await api(settings).routes.exportOf(MEMBER, headers, [], new AbortController().signal);
   if (typeof answer === "string") throw new Error(answer);
   return answer.plugins.map(({ name: plugin, values }) => ({ plugin, values }));
 };

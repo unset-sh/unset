@@ -1247,15 +1247,16 @@ the member is back and the erasure is off record; no user at all means the erasu
 `POST /me/export` (`modules/account/export.ts`) answers everything unset.sh keeps about the caller, for a session signed
 in within the day. That is checked first, so an older one uses up no confirmation; then the request takes the member's
 confirmation, once, before anything is gathered. One API process gathers and encodes one export at a time, since a file
-can be over 100 MB; while one is under way, any other is told `busy` at once, before its confirmation is taken. Web waits 55 seconds for
-the file. Web asks only when the member presses Download
+can be over 100 MB; while one is under way, any other is told `busy` at once, before its confirmation is taken. The member's own
+spaces are read for 29 seconds at most, or until they leave, at the same time as what plugins stored; every call under
+way ends then. Web waits 55 seconds for the file. Web asks only when the member presses Download
 (`/settings/account/export`, POST only) and never again by itself.
 
 The answer holds the account and its agreements, sign-ins with their addresses, passkeys, the agents they allowed
 (Better Auth's `oauthConsent`: client, scopes and times), notifications and the events they were told of, whose they hide, Search and AI choices, new member limits, the
 chat account, community grants and plugin data. It also reads, with the member's own grant, their records in each of
 their spaces (`SPACE_COLLECTIONS`, following [spaces](../../../docs/protocol/spaces.md)); a space that can't be read is
-marked `available: false` rather than failing the export. The chat server is asked for the member's devices and how
+marked `available: false` rather than failing the export; one read in part has that mark beside an entry with what was read. The chat server is asked for the member's devices and how
 many rooms they are in; their messages are encrypted on their devices and are only listed as held.
 
 `sections` labels each part with its source (unset, your PDS, chat server) and how long it is kept, from one table

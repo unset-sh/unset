@@ -7,12 +7,13 @@ import type { SessionSummary } from "../session/contracts.ts";
 
 /**
  * The caller's data export (modules/account/export.ts `exportMember`), with their signed-in browsers as the route has
- * just read them; throws when a store cannot answer.
+ * just read them; throws when a store cannot answer. Once `leaving` aborts, their own spaces are read no further.
  */
 export type ExportPort = (
   did: Did,
   headers: Headers,
   signedIn: readonly SessionSummary[],
+  leaving: AbortSignal,
 ) => Promise<MemberExport | "no_session" | "sign_in_again">;
 
 /**

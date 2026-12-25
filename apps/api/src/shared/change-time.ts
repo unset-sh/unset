@@ -51,7 +51,7 @@ export function withinTime(ms: number): AbortSignal {
   return time === undefined ? own : AbortSignal.any([own, time.deadline]);
 }
 
-/** Runs `work`, for which nobody waits, until `stop` or for `ms`: a job stops asking servers when it is stopped. */
+/** Runs `work` until `stop` or for `ms`: a job, or a member's export, stops asking servers when it is stopped. */
 export const untilStopped = <T>(stop: AbortSignal, ms: number, work: () => Promise<T>): Promise<T> =>
   current.run(
     { deadline: AbortSignal.any([stop, AbortSignal.timeout(ms)]), deadlineAt: performance.now() + ms, job: true },

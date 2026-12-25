@@ -204,7 +204,7 @@ export function wireAuth(
       accounts: createAccounts(auth, log, signInLock.exclusive),
       clearRecords: createMemberRecordsCleanup(underLease(pdsCall, signInLock)),
       deletionRequests,
-      exportOf: (did: Did, headers: Headers, signedIn: readonly SessionSummary[]) =>
+      exportOf: (did: Did, headers: Headers, signedIn: readonly SessionSummary[], leaving: AbortSignal) =>
         exportMember(
           {
             sessions: (asked) => sessions.list(asked),
@@ -215,7 +215,7 @@ export function wireAuth(
             spaces: async (member) =>
               (
                 await Promise.all([
-                  spacesOf(createSpaceFinder(pdsCall), spaceReader.visit().list, member),
+                  spacesOf(createSpaceFinder(pdsCall), spaceReader.visit().list, member, leaving),
                   spaceValues === undefined ? [] : pluginSpacesOf((did) => spaceValues.kept(did), member),
                 ])
               ).flat(),

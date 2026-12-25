@@ -6,7 +6,9 @@ import { testDeps } from "../../app-tests/test-deps/index.ts";
 import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import { problemOf } from "../../app-tests/test-deps/requests.ts";
-import type { MemberExport } from "./export.ts";
+import { withinTime } from "../../shared/change-time.ts";
+import type { ExportPort } from "./contracts.ts";
+import { type MemberExport, spacesOf } from "./export.ts";
 import { HELD } from "./held.ts";
 
 describe("downloading the caller's data", () => {
@@ -199,7 +201,7 @@ describe("an export's file", () => {
     chatServer: null,
     sections: HELD,
   });
-  const exporting = (exportOf: (did: Did) => Promise<MemberExport>) => {
+  const exporting = (exportOf: ExportPort) => {
     const api = internalApi(
       testDeps({
         sessions: {
@@ -214,9 +216,68 @@ describe("an export's file", () => {
         exportOf,
       }),
     );
-    return async (member: string) =>
-      api.handle(new Request("http://backend/me/export", { method: "POST", headers: { "x-member": member } }));
+    return async (member: string, signal?: AbortSignal) =>
+      api.handle(
+        new Request("http://backend/me/export", {
+          method: "POST",
+          headers: { "x-member": member },
+          signal: signal ?? null,
+        }),
+      );
   };
+
+  describe("from a data server that stops answering", () => {
+    /** Member a's server gives their page and then nothing, until the call to it is ended; everyone else's has nothing. */
+    const slow = (ms?: number) => {
+      const asked = Promise.withResolvers<void>();
+      const download = exporting(async (did, _headers, _signedIn, leaving) => ({
+        ...heldWith(did, null),
+        spaces: await spacesOf(
+          async (_did, type) => (type === "sh.unset.space.private" && did.endsWith("a") ? "s" : undefined),
+          async (_viewer, _space, _repo, collection) => {
+            if (collection === "sh.unset.actor.page") return { ok: true, records: [{ rkey: "self", value: 1 }] };
+            const { promise, reject } = Promise.withResolvers<never>();
+            withinTime(15_000).addEventListener("abort", () => reject(new Error("ended")));
+            asked.resolve();
+            return promise;
+          },
+          did,
+          leaving,
+          ms,
+        ),
+      }));
+      return { download, asked: asked.promise };
+    };
+
+    test("the file comes in time with what was read, says what is missing, and the next member can begin", async () => {
+      const { download } = slow(50);
+      const answer = await download("a");
+      expect(answer.status).toBe(200);
+      expect(((await answer.json()) as MemberExport).spaces).toEqual([
+        {
+          space: "sh.unset.space.private",
+          available: true,
+          records: [{ collection: "sh.unset.actor.page", rkey: "self", value: 1 }],
+        },
+        { space: "sh.unset.space.private", available: false },
+        { space: "sh.unset.space.followers", available: true, records: [] },
+        { space: "sh.unset.space.friends", available: true, records: [] },
+        { space: "sh.unset.space.chosen", available: true, records: [] },
+      ]);
+      expect((await download("b")).status).toBe(200);
+    });
+
+    test("a member who leaves gives the place back at once", async () => {
+      const { download, asked } = slow();
+      const leaving = new AbortController();
+      const left = download("a", leaving.signal);
+      await asked;
+      expect((await download("b")).status).toBe(503);
+      leaving.abort();
+      await left;
+      expect((await download("b")).status).toBe(200);
+    });
+  });
 
   test("the next export begins only once the one before it is a finished file", async () => {
     const seen: string[] = [];

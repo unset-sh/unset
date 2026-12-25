@@ -2,7 +2,7 @@
 // the readers are the real ones over a fake network.
 import { spaceAnswer } from "./test-space-rules.ts";
 import { describe, expect, test } from "bun:test";
-import { spacesOf } from "../../modules/account/export.ts";
+import { SPACE_COLLECTIONS, spacesOf } from "../../modules/account/export.ts";
 import { endedInMemory } from "../../modules/graph/test-world.ts";
 import { createGraph, type GraphPorts } from "../../modules/graph/graph.ts";
 import type { Did } from "../../shared/identity/index.ts";
@@ -343,7 +343,7 @@ describe("records others wrote in a space", () => {
     expect(await reader.writers(ME, space, 100)).toEqual({ ok: true, repos: [odd as Did, FRIEND] });
   });
 
-  test("that cannot be listed whole leave their space out of an export, which says so", async () => {
+  test("that cannot be listed whole are missing from an export, which says so beside the rest of their space", async () => {
     const { pdsCall } = memberPds(full(0));
     const { reader } = await network(
       pdsCall,
@@ -351,7 +351,7 @@ describe("records others wrote in a space", () => {
         (query.get("collection") === "community.lexicon.bookmarks.bookmark" ? large(TOO_LARGE) : large(10))(query),
     );
     const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME);
-    expect(held.map((each) => each.available)).toEqual([false, true, true, true]);
+    expect(held.map((each) => each.available)).toEqual([true, false, true, true, true]);
   });
 
   test("cost a member's inbox one page of a stranger who left too much, and nothing of anyone else", async () => {
@@ -402,6 +402,29 @@ describe("records others wrote in a space", () => {
     expect(await reader.writers(ME, space, 1, "full")).toEqual({ ok: false, reason: "unavailable" });
     expect(await reader.writers(ME, space, 1, "long")).toEqual({ ok: false, reason: "unavailable" });
   });
+
+  test.each([
+    ["the time an export gives them is over", undefined, 200],
+    ["the member has left", 200, 60_000],
+  ])(
+    "are asked for until %s: those read by then are in it, and it says that some are missing",
+    async (_when, leaves, ms) => {
+      const { pdsCall } = memberPds(full(0));
+      const { asked, reader } = await network(pdsCall, () => async (query) => {
+        if (query.get("collection") === "sh.unset.actor.page") return full(1)(query);
+        await Bun.sleep(10);
+        return Response.json({ records: [entry(`k${next(query)}`)], cursor: String(next(query)) });
+      });
+      const stop = leaves === undefined ? undefined : AbortSignal.timeout(leaves);
+      const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME, stop, ms);
+      const pages = asked.length;
+      expect(held.map((each) => (each.available ? each.records.map(({ collection }) => collection) : null))).toEqual(
+        Object.keys(SPACE_COLLECTIONS).flatMap(() => [["sh.unset.actor.page"], null]),
+      );
+      await Bun.sleep(100);
+      expect(asked.length).toBe(pages);
+    },
+  );
 
   test("take from one bound for a whole export", async () => {
     const { pdsCall } = memberPds(full(0));
