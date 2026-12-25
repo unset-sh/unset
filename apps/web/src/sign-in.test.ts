@@ -442,7 +442,7 @@ function answer(
   if (method === "GET" && path === "/me/page")
     return json(200, {
       visibility: state.visibility,
-      ...(state.chosen ? {} : { chosen: false }),
+      chosen: state.chosen,
       ...(state.pageUnfinished === undefined ? {} : { unfinished: state.pageUnfinished }),
     });
   const preferences = () => ({
@@ -1748,6 +1748,18 @@ describe("first-run setup", () => {
     await levelled.browser.send("/setup/privacy?/visibility", { form: { visibility: "friends" } });
     // What is left can wait: the sign-in goes home, and the roadmap still offers it.
     expect(await back()).toMatchObject({ landed: "/home", next: "/setup/passkey" });
+  });
+
+  test("a_choice_of_who_sees_the_page_does_not_finish_the_profile_step_while_there_is_no_profile", async () => {
+    state.sessionDid = "did:plc:ssssssssssssssssssssssss";
+    Object.assign(state, { displayName: undefined, profileCid: "", chosen: true });
+    const browser = await signedIn();
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/setup");
+    await browser.send("/setup/profile", { form: { displayName: "River", description: "", cidWas: "" } });
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/home");
+    // A name taken away later leaves a profile, and the step stays done.
+    state.displayName = undefined;
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/home");
   });
 
   test("a_first_profile_that_is_refused_keeps_the_draft_and_a_retry_goes_on", async () => {

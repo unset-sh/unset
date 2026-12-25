@@ -20,9 +20,19 @@ import { outsideAction, viewerChoicesOf } from "#lib/server/outside-content.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import { isReportReason } from "#lib/profile/report.ts";
+import type { Member } from "#lib/server/sign-in/session.ts";
+import { ownsPage } from "../me/@[actor=actor]/actor.ts";
 
 const SIGN_IN_HELPS: ReadonlySet<ErrorCode> = new Set(["login.reconnect", "graph.sign_in_again"]);
 const FALLBACK_DESCRIPTION = "A page on unset.";
+
+/** Whether `actor` is the member's own address and they have no profile yet, which setup makes. */
+async function lacksProfile(actor: string, member: Member, deadline: AbortSignal): Promise<boolean> {
+  const own = await services()
+    .accounts.profile(member.token, deadline)
+    .catch(() => null);
+  return own?.ok === true && own.profile.cid === "" && ownsPage(actor, own.profile);
+}
 
 export const load: PageServerLoad = async ({ params, url, setHeaders, locals, depends }) => {
   depends("app:relations");
@@ -31,6 +41,8 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   const read = await services().accounts.publicProfile(actor, locals.deadline, locals.member?.token);
   if (!read.ok) {
     if (read.code === "http.not_found") {
+      if (locals.member !== undefined && (await lacksProfile(actor, locals.member, locals.deadline)))
+        redirect(303, resolve("/setup"));
       // A community's handle names a group on unset's group host, not a member: its page is its own.
       const community = await services().accounts.community(actor, locals.deadline);
       if (community.ok)

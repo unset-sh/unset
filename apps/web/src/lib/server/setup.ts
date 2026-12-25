@@ -50,8 +50,11 @@ export async function savedSetup(
         known.agreed === true ||
         (member.legal?.terms === AGREED_VERSIONS.terms && member.legal.privacy === AGREED_VERSIONS.privacy),
       // A member who went on to choose who sees their page finished this step; removing their name later does not
-      // reopen it, the page falls back to their handle.
-      profile: (profile.ok && profile.profile.displayName !== undefined) || (page?.ok === true && page.chosen === true),
+      // reopen it, the page falls back to their handle. Without a profile record the choice alone does not finish it.
+      profile:
+        profile.ok &&
+        (profile.profile.displayName !== undefined ||
+          (profile.profile.cid !== "" && page?.ok === true && page.chosen === true)),
       privacy: page?.ok !== true || page.chosen !== false,
       passkey:
         passkeys.ok &&

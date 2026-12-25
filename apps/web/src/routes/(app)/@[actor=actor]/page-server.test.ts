@@ -5,6 +5,8 @@ const accounts = vi.hoisted(() => ({
   publicProfile: vi.fn(),
   relationship: vi.fn(),
   preferences: vi.fn(),
+  profile: vi.fn(),
+  community: vi.fn(),
 }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
 vi.mock("#lib/server/bookmarks.ts", () => ({
@@ -130,4 +132,20 @@ test.each([
   const sent = JSON.stringify(data);
   for (const word of [open, closed, "at:space/", "sh.unset.card", 'nudity":"show']) expect(sent).not.toContain(word);
   expect(data).toMatchObject({ cards: [], bookmarks: null, openedGone: gone, openedUnread: false });
+});
+
+test("a member without a profile is led from their own address to setup, and nobody else is", async () => {
+  accounts.publicProfile.mockResolvedValue({ ok: false, code: "http.not_found" });
+  accounts.community.mockResolvedValue({ ok: false, code: "http.not_found" });
+  const own = { did: VIEWER.did, handle: "owner.unset.test", cid: "" };
+  accounts.profile.mockResolvedValue({ ok: true, profile: own });
+  await expect(visit(VIEWER)).rejects.toMatchObject({ status: 303, location: "/setup" });
+  await expect(visit()).rejects.toMatchObject({ status: 404 });
+  accounts.profile.mockResolvedValue({ ok: true, profile: { ...own, handle: "viewer.unset.test" } });
+  await expect(visit(VIEWER)).rejects.toMatchObject({ status: 404 });
+  // With a profile, or while it cannot be read, setup is not what is missing.
+  accounts.profile.mockResolvedValue({ ok: true, profile: { ...own, cid: "bafy" } });
+  await expect(visit(VIEWER)).rejects.toMatchObject({ status: 404 });
+  accounts.profile.mockRejectedValue(new Error("unavailable"));
+  await expect(visit(VIEWER)).rejects.toMatchObject({ status: 404 });
 });
