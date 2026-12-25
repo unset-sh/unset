@@ -313,9 +313,12 @@ test("a block recorded by a process that died before any write is finished witho
     actions: ["block", "unfollow", "end_friendship"],
     askedAt,
   });
-  start("only");
+  const app = start("only");
   await makeDue();
-  await until(async () => (await unfinished()) === 0);
+  // A visit that fails once is made again after 30 seconds, by the look after that (libs/postgres/graph-due.ts).
+  await until(async () => (await unfinished()) === 0, 45_000).catch((error: unknown) => {
+    throw new Error(`visits that failed: ${app.logged("graph.sync_failed").length}`, { cause: error });
+  });
   expect(chosen()).toBe(false);
   expect(friends()).toEqual({ mine: false, theirs: false });
   expect(await graph.safety(A, B)).toEqual({ ok: true, value: { blocked: true, muted: false } });

@@ -34,6 +34,8 @@ export function startProcess(file: string, options: object) {
       return child.stdin.flush();
     },
     logged: (event: string) => lines.filter((line) => line.event === event),
+    /** All of it, for a test that says why it gave up. */
+    log: () => lines.map((line) => JSON.stringify(line)).join("\n"),
   };
 }
 
