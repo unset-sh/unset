@@ -171,6 +171,10 @@ export function parseCursor(raw: string): ListPosition | null {
   return CURSOR.test(raw) ? { at, id: id as NotificationId } : null;
 }
 
+/** What a list can be narrowed to: what this browser has not seen, or one kind of sender. */
+export const FILTERS = ["unread", "people", "communities", "plugins", "security"] as const;
+export type Filter = (typeof FILTERS)[number];
+
 /** The page shows this many. Dismiss all covers older ones too: it names a time, not a list. */
 export const PAGE_LIMIT = 50;
 /** One "Dismiss selected" names at most this many: everything the page lists. */

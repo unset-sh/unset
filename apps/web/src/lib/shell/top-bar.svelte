@@ -26,7 +26,6 @@
   import ReadAloud from "./read-aloud.svelte";
   import { getPageActions } from "#lib/shell/commands.ts";
   import { bareKey, goKey, type GoTarget, singleKeysOn } from "#lib/shell/shortcuts.ts";
-  import { enhance } from "$app/forms";
   import { agoText, badgeText, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import { type ChatSetup, type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
@@ -88,22 +87,11 @@
       page.route.id?.endsWith("@[actor=actor]") === true,
   );
 
-  const serverCount = $derived(bell?.state === "ready" && !hideCounts ? bell.count : 0);
-  // Opening the bell marks the server seen without reloading the page, which would close the panel.
-  // The hidden marker names the newest entry too, so a later batch with the same count shows its badge again.
-  let hidden = $state<{ count: number; newestId: string } | null>(null);
-  const newest = $derived(bell?.state === "ready" ? bell.entries[0] : undefined);
-  const waiting = $derived(hidden?.count === serverCount && hidden.newestId === newest?.id ? 0 : serverCount);
+  // Opening the bell is only a preview: what is unread stays so until the notifications page's own "Mark all as read".
+  const waiting = $derived(bell?.state === "ready" && !hideCounts ? bell.count : 0);
   const bellLabel = $derived(waiting > 0 ? `Notifications, ${badgeText(waiting)} waiting` : "Notifications");
   // Entry times read as "12 min ago", fresh each time the bell opens.
   let now = $state(Date.now());
-  let seenForm = $state<HTMLFormElement | undefined>();
-  function holdForm(node: HTMLFormElement) {
-    seenForm = node;
-    return () => {
-      if (seenForm === node) seenForm = undefined;
-    };
-  }
 
   // A client navigation keeps the layout, menus included, so an open menu closes once the new page is in, as the old
   // app's shell did (its Navigation.tsx, hidePopover on navigation).
@@ -413,9 +401,6 @@
         class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
         ontoggle={(event) => {
           if (event.newState === "open") now = Date.now();
-          if (event.newState !== "open" || newest === undefined) return;
-          hidden = { count: serverCount, newestId: newest.id };
-          seenForm?.requestSubmit();
         }}
       >
         {@render panelTitle(button.id, button.label, true)}
@@ -452,22 +437,6 @@
             </a>
           </li>
         </ul>
-        {#if newest !== undefined}
-          <form
-            method="POST"
-            autocomplete="off"
-            action={asOpened(`${resolve("/(app)/notifications")}?/seen`)}
-            hidden
-            {@attach holdForm}
-            use:enhance={() => {
-              return ({ result }) => {
-                if (result.type !== "success") hidden = null;
-              };
-            }}
-          >
-            <input type="hidden" name="upTo" value={newest.id} />
-          </form>
-        {/if}
       </NativePopover>
     {:else}
       <NativePopover id={button.id} aria-labelledby="{button.id}-title" class="{panel} {fromBottomBar}">

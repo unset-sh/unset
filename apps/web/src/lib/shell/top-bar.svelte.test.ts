@@ -2,7 +2,9 @@
 import { render, screen, within } from "@testing-library/svelte";
 import { userEvent } from "@testing-library/user-event";
 import { page } from "$app/state";
+import { tick } from "svelte";
 import { expect, test, vi } from "vitest";
+import { viewOf } from "#lib/notifications/view.ts";
 import { shellFor } from "#lib/shell/nav.ts";
 import TopBar from "./top-bar.svelte";
 
@@ -61,6 +63,49 @@ test("Hide counts leaves the number off the bell and its name", () => {
   expect(screen.queryByText(/3 waiting/)).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Notifications" })).toBeInTheDocument();
 });
+
+test.each([false, true])(
+  "opening the bell marks nothing and the badge stays (counts hidden: %s)",
+  async (hideCounts) => {
+    const entries = Array.from({ length: 5 }, (_, n) =>
+      viewOf({
+        id: `0b0b0b0b-0000-4000-8000-00000000000${n}`,
+        reason: "sign_in",
+        topic: null,
+        text: null,
+        plugin: null,
+        place: null,
+        sentAt: "2026-12-01T00:00:00.000Z",
+        seen: false,
+      }),
+    ).filter((entry) => entry !== undefined);
+    // Whatever could mark: a form sent, or a request of a script's own that is no plain read.
+    const marking = vi.fn();
+    const submitted = (event: Event) => {
+      event.preventDefault();
+      marking();
+    };
+    document.addEventListener("submit", submitted);
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      if (method.toUpperCase() !== "GET") marking();
+      return Response.json(null, { status: 503 });
+    });
+    Object.assign(page.data, { hideCounts });
+    const bell = { state: "ready", entries, count: 7, more: true, heldBack: false } as const;
+    const { container } = render(TopBar, { props: { shell: shellFor(true), bell } });
+    const label = hideCounts ? "Notifications" : "Notifications, 7 waiting";
+    expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    const panel = container.querySelector("#notifications-menu") as HTMLElement;
+    panel.dispatchEvent(Object.assign(new Event("toggle"), { newState: "open" }));
+    await tick();
+    expect(marking).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    document.removeEventListener("submit", submitted);
+    vi.unstubAllGlobals();
+    Object.assign(page.data, { hideCounts: false });
+  },
+);
 
 test("the home link is named by the wordmark it shows, so voice control can say it (WCAG 2.5.3)", () => {
   const { container } = render(TopBar, { props: { shell: shellFor(true), bell: null } });

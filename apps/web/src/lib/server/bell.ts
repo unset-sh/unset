@@ -3,6 +3,7 @@
 import type { Cookies } from "@sveltejs/kit";
 import { AppError } from "#lib/errors/index.ts";
 import { type NotificationView, viewOf } from "#lib/notifications/view.ts";
+import type { NotificationFilter } from "./backend/notifications.ts";
 import { services } from "./compose.ts";
 import { refusalCode } from "./route.ts";
 import type { Member } from "./sign-in/session.ts";
@@ -12,7 +13,8 @@ export const BELL_LIMIT = 5;
 export type NotificationList = {
   readonly entries: readonly NotificationView[];
   readonly count: number;
-  readonly more: boolean;
+  /** Where the next older page of this list starts; null when there is none. */
+  readonly next: string | null;
   /** Some are held back: which senders the member hides could not be read yet. */
   readonly heldBack: boolean;
 };
@@ -27,15 +29,16 @@ export type Bell =
     }
   | { readonly state: "unavailable" };
 
-/** The member's newest `limit` notifications, or null when the inbox cannot answer. */
+/** The member's newest `limit` notifications, or a page of what `narrowed` names; null when the inbox cannot answer. */
 export async function notificationsOf(
   member: Member,
   deadline: AbortSignal,
   cookies: Cookies,
   limit: number,
+  narrowed: { readonly filter?: NotificationFilter; readonly after?: string } = {},
 ): Promise<NotificationList | null> {
   const read = await services()
-    .accounts.notifications(member.token, deadline, limit)
+    .accounts.notifications(member.token, deadline, limit, narrowed)
     .catch((cause: unknown) => {
       if (cause instanceof AppError && cause.code === "service.unavailable") return null;
       throw cause;
@@ -51,7 +54,7 @@ export async function notificationsOf(
       return view === undefined ? [] : [view];
     }),
     count: read.list.count,
-    more: read.list.more,
+    next: read.list.next,
     heldBack: read.list.heldBack,
   };
 }
@@ -63,6 +66,6 @@ export const bellOf = (list: NotificationList | null): Bell =>
         state: "ready",
         entries: list.entries.slice(0, BELL_LIMIT),
         count: list.count,
-        more: list.more || list.entries.length > BELL_LIMIT,
+        more: list.next !== null || list.entries.length > BELL_LIMIT,
         heldBack: list.heldBack,
       };

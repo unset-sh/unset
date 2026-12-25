@@ -1,34 +1,17 @@
 import { expect, test } from "vitest";
-import { oldestUnseen, returnTo, sinceOf } from "./query.ts";
+import { filterOf, olderOf, returnTo } from "./query.ts";
 
 const at = (query: string) => new URL(`https://unset.test/notifications?${query}`);
+const CURSOR = "1796630400000000_0b0b0b0b-0000-4000-8000-000000000001";
 
-test("a dismissal returns to the same filter and the visit's unread start", () => {
-  expect(returnTo(at("/dismiss&f=unread&u=2026-12-07T10:00:00.000Z"))).toBe(
-    "/notifications?f=unread&u=2026-12-07T10%3A00%3A00.000Z",
-  );
+test("a dismissal returns to the same filter and the same page of it", () => {
+  expect(returnTo(at(`/dismiss&f=unread&older=${CURSOR}`))).toBe(`/notifications?f=unread&older=${CURSOR}`);
+  expect(returnTo(at("/dismissSelected&f=security"))).toBe("/notifications?f=security");
 });
 
-test("an unknown filter, a bad time and anything else are dropped", () => {
-  expect(returnTo(at("/dismiss&f=evil&u=yesterday&n=x"))).toBe("/notifications");
-  expect(returnTo(at("/dismissAll&f=security"))).toBe("/notifications?f=security");
-});
-
-test("only an ISO time is a start", () => {
-  expect(sinceOf("2026-12-07T10:00:00Z")).toBe("2026-12-07T10:00:00Z");
-  expect(sinceOf("2026-13-45T99:00:00Z")).toBeNull();
-  expect(sinceOf("javascript:alert(1)")).toBeNull();
-  expect(sinceOf(null)).toBeNull();
-});
-
-test("the visit's unread start is the oldest entry not yet seen", () => {
-  const entry = (sentAt: string, seen: boolean) => ({ sentAt, seen });
-  expect(
-    oldestUnseen([
-      entry("2026-12-07T12:00:00.000Z", false),
-      entry("2026-12-07T11:00:00.000Z", false),
-      entry("2026-12-07T10:00:00.000Z", true),
-    ]),
-  ).toBe("2026-12-07T11:00:00.000Z");
-  expect(oldestUnseen([entry("2026-12-07T10:00:00.000Z", true)])).toBeNull();
+test("an unknown filter, a page the API never gave and anything else are dropped", () => {
+  expect(returnTo(at("/dismiss&f=evil&older=yesterday&n=x&u=2026-12-07T10:00:00.000Z"))).toBe("/notifications");
+  expect([filterOf(at("f=evil")), filterOf(at("")), filterOf(at("f=people"))]).toEqual(["all", "all", "people"]);
+  for (const older of ["", "javascript:alert(1)", `-${CURSOR}`, `${CURSOR}x`])
+    expect(olderOf(at(`older=${older}`))).toBeNull();
 });

@@ -11,6 +11,7 @@ import { type Did, parseDid } from "../../shared/identity/index.ts";
 import {
   COMMUNITY_REASONS,
   type Entry,
+  type Filter,
   isCommunityReason,
   KEEP_DAYS,
   type ListedEntry,
@@ -312,6 +313,28 @@ const entriesFor = (viewer: NotificationViewer) => sql`
      -- The keep window holds even while the sweep is paused (wiring/cleanup.ts).
      AND n.created_at > now() - make_interval(days => ${KEEP_DAYS}::int)`;
 
+/** Whether `filter` leaves the entry `v` of the list: all without one. */
+const leaves = (filter: Filter | undefined) => {
+  const [security, communities] = [
+    sql`v.reason = ANY(${sql.param(SECURITY_REASONS)}::text[])`,
+    sql`v.reason = ANY(${sql.param(COMMUNITY_REASONS)}::text[])`,
+  ];
+  switch (filter) {
+    case undefined:
+      return sql`true`;
+    case "unread":
+      return sql`NOT v.seen`;
+    case "security":
+      return security;
+    case "communities":
+      return communities;
+    case "plugins":
+      return sql`v.reason = 'plugin'`;
+    case "people":
+      return sql`NOT (${security} OR ${communities} OR v.reason = 'plugin')`;
+  }
+};
+
 /**
  * Dismisses those of `chosen`, a select of `id`s among `entriesFor(viewer)`, that this browser did not ask for itself: a
  * notice about the account's security for this browser alone, any other for every one. The update runs though nothing reads
@@ -359,10 +382,10 @@ export function createNotificationStore(pool: Pool, now: () => number = Date.now
       });
     },
 
-    async list(viewer: NotificationViewer, limit: number, after?: ListPosition) {
-      const rows = await db.execute<Row & { unseen: number; at: string }>(sql`
+    async list(viewer: NotificationViewer, limit: number, after?: ListPosition, filter?: Filter) {
+      const rows = await db.execute<(Row & { at: string; unseen: number }) | { id: null; unseen: number }>(sql`
         WITH visible AS (
-          SELECT n.*,
+          SELECT n.*, (extract(epoch FROM n.shown_at) * 1000000)::bigint AS at,
                  coalesce(n.shown_at <= ss.seen_at, false)
                    -- A security notice one session saw is still new to the member's others, as with dismissing it.
                    OR (n.reason <> ALL(${sql.param(SECURITY_REASONS)}::text[])
@@ -372,23 +395,29 @@ export function createNotificationStore(pool: Pool, now: () => number = Date.now
             LEFT JOIN app.notification_account_seen ac ON ac.user_id = n.user_id
            WHERE n.listed
         ),
-        -- Counted over everything the browser may see, before paging: an entry kept off the badge can be newer.
-        tallied AS (
-          SELECT v.*, (count(*) FILTER (WHERE NOT v.seen AND v.on_badge) OVER ())::int AS unseen,
-                 (extract(epoch FROM v.shown_at) * 1000000)::bigint AS at
-            FROM visible v
+        -- Counted over everything the browser may see, not the page: an entry kept off the badge can be newer, and a page
+        -- or a filter that lists none says nothing about the rest.
+        tallied AS (SELECT (count(*) FILTER (WHERE NOT v.seen AND v.on_badge))::int AS unseen FROM visible v),
+        -- Keyset paging on the sort order below, by the moment this browser could first see an entry. The position holds
+        -- that moment itself, as its entry may be gone.
+        page AS (
+          SELECT v.* FROM visible v
+           WHERE ${leaves(filter)}
+             AND (${after?.at ?? null}::bigint IS NULL OR v.at < ${after?.at ?? null}::bigint
+                  OR (v.at = ${after?.at ?? null}::bigint AND v.id > ${after?.id ?? null}::uuid))
+           ORDER BY v.shown_at DESC, v.id
+           LIMIT ${limit}::int
         )
-        SELECT n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, n.own, n.seen,
-               n.unseen, n.at::text AS at
-          FROM tallied n
-         -- Keyset paging on the sort order below, by the moment this browser could first see an entry. The position holds
-         -- that moment itself, as its entry may be gone.
-         WHERE (${after?.at ?? null}::bigint IS NULL OR n.at < ${after?.at ?? null}::bigint
-                OR (n.at = ${after?.at ?? null}::bigint AND n.id > ${after?.id ?? null}::uuid))
-         ORDER BY n.shown_at DESC, n.id
-         LIMIT ${limit}::int
+        SELECT p.id, p.reason, p.topic, p.about, p.text, p.plugin, p.plugin_place, p.created_at, p.own, p.seen,
+               p.at::text AS at, t.unseen
+          FROM tallied t LEFT JOIN page p ON true
+         ORDER BY p.shown_at DESC, p.id
       `);
-      return { entries: listedOf(rows), unseen: rows[0]?.unseen ?? 0 };
+      // A page that lists none is one row with the count alone.
+      return {
+        entries: listedOf(rows.flatMap((row) => (row.id === null ? [] : [row]))),
+        unseen: rows[0]?.unseen ?? 0,
+      };
     },
 
     async hasWaiting(viewer) {

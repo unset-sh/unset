@@ -1,8 +1,9 @@
-// The page reads its own list beside the requests, marks it seen and hands the shell the marked bell.
+// The page reads its own list beside the requests and marks nothing; its posts mark or dismiss up to the entry it named.
 import { beforeEach, expect, test, vi } from "vitest";
 import { actions, load } from "./+page.server.ts";
 
-const { answer, inbox, notifications, markNotificationsSeen } = vi.hoisted(() => ({
+const { answer, dismissNotificationsUpTo, inbox, notifications, markNotificationsSeen } = vi.hoisted(() => ({
+  dismissNotificationsUpTo: vi.fn(),
   answer: vi.fn(),
   inbox: vi.fn(),
   notifications: vi.fn(),
@@ -10,7 +11,7 @@ const { answer, inbox, notifications, markNotificationsSeen } = vi.hoisted(() =>
 }));
 vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
 vi.mock("#lib/server/compose.ts", () => ({
-  services: () => ({ accounts: { answer, inbox, notifications, markNotificationsSeen } }),
+  services: () => ({ accounts: { answer, dismissNotificationsUpTo, inbox, notifications, markNotificationsSeen } }),
 }));
 
 const ENTRY = {
@@ -27,9 +28,12 @@ const ENTRY = {
 type Loaded = Exclude<Awaited<ReturnType<typeof load>>, void>;
 const loaded = async (query = ""): Promise<Loaded> => (await load(event(query))) as Loaded;
 
-const event = (query = "", headers: Record<string, string> = {}) =>
+const list = (answered: object) =>
+  notifications.mockResolvedValue({ ok: true, list: { next: null, heldBack: false, ...answered } });
+
+const event = (query = "") =>
   ({
-    request: new Request("https://unset.test/notifications", { headers }),
+    request: new Request("https://unset.test/notifications"),
     url: new URL(`https://unset.test/notifications${query}`),
     locals: { member: { token: "t", did: "did:plc:alice" }, deadline: AbortSignal.timeout(5000) },
     cookies: { delete: vi.fn(), set: vi.fn(), get: vi.fn() },
@@ -40,31 +44,61 @@ beforeEach(() => {
   inbox.mockResolvedValue({ ok: true, inbox: { requests: [] } });
 });
 
-test("a visit lists the entries as they were and hands the shell a bell marked seen", async () => {
-  notifications.mockResolvedValue({ ok: true, list: { entries: [ENTRY], count: 1, more: false } });
-  markNotificationsSeen.mockResolvedValue({ ok: true });
-  const data = await loaded();
-  expect(notifications).toHaveBeenCalledWith("t", expect.anything(), 50);
-  expect(markNotificationsSeen).toHaveBeenCalledWith("t", expect.anything(), ENTRY.id);
-  expect(data).toMatchObject({ inbox: { entries: [{ id: ENTRY.id, seen: false }] }, requests: [] });
-  expect(data.bell).toMatchObject({ state: "ready", count: 0, entries: [{ id: ENTRY.id, seen: true }] });
+const CURSOR = `1796630400000000_${ENTRY.id}`;
+
+test.each(["", "?f=unread", `?older=${CURSOR}`, `?n=${ENTRY.id}`])(
+  "opening, filtering or paging (%s) marks nothing and hands the shell no bell of its own",
+  async (query) => {
+    list({ entries: [ENTRY], count: 1 });
+    const data = await loaded(query);
+    expect(data).toMatchObject({ inbox: { entries: [{ id: ENTRY.id, seen: false }] }, requests: [] });
+    expect(data).not.toHaveProperty("bell");
+    expect(markNotificationsSeen).not.toHaveBeenCalled();
+  },
+);
+
+test("50 rows are asked for, filtered by the server, and the next page starts where this one ended", async () => {
+  list({ entries: [ENTRY], count: 51, next: CURSOR });
+  expect(await loaded("?f=unread")).toMatchObject({ filter: "unread", older: null, inbox: { next: CURSOR } });
+  expect(notifications).toHaveBeenLastCalledWith("t", expect.anything(), 50, { filter: "unread" });
+  expect(await loaded(`?older=${CURSOR}`)).toMatchObject({ filter: "all", older: CURSOR });
+  expect(notifications).toHaveBeenLastCalledWith("t", expect.anything(), 50, { after: CURSOR });
+  await loaded("?f=evil&older=nope");
+  expect(notifications).toHaveBeenLastCalledWith("t", expect.anything(), 50, {});
 });
 
-test.each([
-  ["cross-site", 0],
-  ["same-site", 0],
-  ["same-origin", 1],
-  ["none", 1],
-])("a visit begun from %s marks the list seen %i times, and always shows it", async (site, times) => {
-  notifications.mockResolvedValue({ ok: true, list: { entries: [ENTRY], count: 1, more: false } });
+test("the requests' own paging and that of the notifications leave each other alone", async () => {
+  list({ entries: [ENTRY], count: 1, next: CURSOR });
+  inbox.mockResolvedValue({ ok: true, inbox: { requests: [], cursor: "3kbbb" } });
+  const data = await loaded(`?more=3kaaa&older=${CURSOR}`);
+  expect(data).toMatchObject({ part: "3kaaa", nextPart: "3kbbb", older: CURSOR, inbox: { next: CURSOR } });
+  expect(inbox).toHaveBeenCalledWith("t", expect.anything(), "3kaaa");
+  expect(notifications).toHaveBeenCalledWith("t", expect.anything(), 50, { after: CURSOR });
+});
+
+const post = (name: "seen" | "dismissAll", query = "") => {
+  const body = new URLSearchParams({ upTo: ENTRY.id });
+  const request = new Request(`https://unset.test/notifications?/${name}${query}`, { method: "POST", body });
+  return actions[name]({ ...event(`?/${name}${query}`), request });
+};
+
+test("marking reaches up to the entry the page named", async () => {
   markNotificationsSeen.mockResolvedValue({ ok: true });
-  const data = (await load(event("", { "sec-fetch-site": site }))) as Loaded;
-  expect(markNotificationsSeen).toHaveBeenCalledTimes(times);
-  expect(data).toMatchObject({ inbox: { entries: [{ id: ENTRY.id }] }, bell: { count: times === 0 ? 1 : 0 } });
+  expect(await post("seen")).toEqual({ seen: true });
+  expect(markNotificationsSeen).toHaveBeenCalledWith("t", expect.anything(), ENTRY.id);
+});
+
+test("the whole inbox is only dismissed from the newest page of All", async () => {
+  dismissNotificationsUpTo.mockResolvedValue({ ok: true });
+  for (const part of ["&f=unread", "&f=security", `&older=${CURSOR}`])
+    expect(await post("dismissAll", part)).toMatchObject({ status: 400 });
+  expect(dismissNotificationsUpTo).not.toHaveBeenCalled();
+  await expect(post("dismissAll")).rejects.toMatchObject({ status: 303, location: "/notifications" });
+  expect(dismissNotificationsUpTo).toHaveBeenCalledWith("t", expect.anything(), ENTRY.id);
 });
 
 test("a long inbox is read from the part the address names, and says where the next one starts", async () => {
-  notifications.mockResolvedValue({ ok: true, list: { entries: [], count: 0, more: false } });
+  list({ entries: [], count: 0 });
   inbox.mockImplementation(async (_token, _deadline, cursor) => ({
     ok: true,
     inbox: { requests: [], ...(cursor === undefined ? { cursor: "3kaaa" } : {}) },
@@ -73,24 +107,15 @@ test("a long inbox is read from the part the address names, and says where the n
   expect(await loaded("?more=3kaaa")).toMatchObject({ part: "3kaaa", nextPart: null });
 });
 
-test("notifications held back are said to wait, and the bell keeps its count", async () => {
-  notifications.mockResolvedValue({ ok: true, list: { entries: [ENTRY], count: 1, more: false, heldBack: true } });
-  markNotificationsSeen.mockResolvedValue({ ok: true });
-  expect(await loaded()).toMatchObject({ inbox: { heldBack: true }, bell: { heldBack: true, count: 1 } });
+test("notifications held back are said to wait", async () => {
+  list({ entries: [ENTRY], count: 1, heldBack: true });
+  expect(await loaded()).toMatchObject({ inbox: { heldBack: true } });
 });
 
-test("a mark that fails keeps the bell's count", async () => {
-  notifications.mockResolvedValue({ ok: true, list: { entries: [ENTRY], count: 1, more: false } });
-  markNotificationsSeen.mockResolvedValue({ ok: false, code: "service.unavailable", sessionEnded: false });
-  expect((await loaded()).bell).toMatchObject({ state: "ready", count: 1 });
-});
-
-test("an inbox that cannot answer shows the page without a list and leaves the shell's bell alone", async () => {
+test("an inbox that cannot answer shows the page without a list", async () => {
   notifications.mockResolvedValue({ ok: false, code: "service.unavailable", sessionEnded: false });
   const data = await loaded();
   expect(data.inbox).toBeNull();
-  expect(data).not.toHaveProperty("bell");
-  expect(markNotificationsSeen).not.toHaveBeenCalled();
 });
 
 const REQUEST = "id:3lzy2ji4nxx2k";
@@ -101,7 +126,7 @@ const answerTo = (fields: Record<string, string>) => {
 };
 
 test("each request is listed with its name, which its answer sends back", async () => {
-  notifications.mockResolvedValue({ ok: true, list: { entries: [], count: 0, more: false } });
+  list({ entries: [], count: 0 });
   const listed = { did: "did:plc:bea", kind: "friend", createdAt: "2026-12-09T10:00:00.000Z", request: REQUEST };
   inbox.mockResolvedValue({ ok: true, inbox: { requests: [listed] } });
   expect((await loaded()).requests).toEqual([listed]);

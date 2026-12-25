@@ -126,6 +126,26 @@ describe("the caller's notification inbox", () => {
     expect(afters).toEqual([NEXT]);
   });
 
+  test("a filter is passed on beside the cursor, and one there is not never reaches the inbox", async () => {
+    const asked: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        notifications: {
+          list: async (_headers, _limit, after, filter) => {
+            asked.push([after, filter]);
+            return { ok: true, list: { entries: [], count: 0, next: null, waiting: false } };
+          },
+        },
+      }),
+    );
+    expect((await send(app, "GET", `/me/notifications?filter=unread&cursor=${NEXT}`)).status).toBe(200);
+    for (const other of ["requests", "all", ""])
+      expect((await send(app, "GET", `/me/notifications?filter=${other}`)).status).toBe(422);
+    expect(asked).toEqual([[NEXT, "unread"]]);
+  });
+
   test("a limit outside 1 to the page size never reaches the inbox", async () => {
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
     for (const limit of [0, PAGE_LIMIT + 1, "x"]) {

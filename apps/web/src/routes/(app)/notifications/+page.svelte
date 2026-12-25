@@ -1,12 +1,11 @@
 <!--
   The notifications page. Rows and filters are links, so both work with no script. Pending friend requests
-  are rows too, answered in their detail. Unread is what was new when this visit opened the page; its link carries
-  when the oldest was sent (`u`), so a reload or a dismissal keeps listing them.
+  are rows too, answered in their detail. The server filters before it pages, so each filter has older pages of its own.
+  Looking marks nothing: an entry stays unread until "Mark all as read".
 -->
 <script lang="ts">
   import { asOpened } from "#lib/shell/opened-for.ts";
   import OfficialBadge from "#lib/profile/official-badge.svelte";
-  import { untrack } from "svelte";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -23,45 +22,37 @@
   import IconButton from "#lib/components/icon-button.svelte";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import { holdFocus } from "#lib/components/keep-focus.ts";
-  import { agoText, pointsAtRequest, sourceOf, timeText } from "#lib/notifications/view.ts";
+  import { agoText, pointsAtRequest, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import type { PageProps } from "./$types";
-  import { oldestUnseen } from "./query.ts";
+  import { FILTERS, isWholeInbox } from "./query.ts";
 
   let { data, form }: PageProps = $props();
 
-  const FILTERS = [
-    ["all", "All"],
-    ["unread", "Unread"],
-    ["requests", "Requests"],
-    ["people", "People"],
-    ["communities", "Communities"],
-    ["plugins", "Plugins"],
-    ["security", "Security"],
-  ] as const;
-  type Filter = (typeof FILTERS)[number][0];
-
   const inbox = $derived(data.inbox);
   const requests = $derived(data.requests ?? []);
-  // A request's pointer is left out while the request itself is listed, so it shows once.
-  const entries = $derived((inbox?.entries ?? []).filter((entry) => !pointsAtRequest(entry, requests)));
-  const filter = $derived<Filter>(FILTERS.find(([key]) => key === data.filter)?.[0] ?? "all");
-  // Read once, when the page opens: this visit marks the entries seen, so any later load of the layout lists them seen.
-  const visitStart = untrack(() => oldestUnseen(data.inbox?.entries ?? []));
-  const since = $derived(data.since ?? visitStart);
-  const isUnread = (entry: NotificationView) =>
-    !entry.seen || (since !== null && Date.parse(entry.sentAt) >= Date.parse(since));
-  const shown = $derived(
-    filter === "requests"
-      ? []
-      : entries.filter((entry) =>
-          filter === "all" ? true : filter === "unread" ? isUnread(entry) : sourceOf(entry) === filter,
-        ),
+  const filter = $derived(data.filter);
+  // Requests are no part of the older pages, which page on their own.
+  const listedRequests = $derived(
+    data.older === null && (filter === "all" || filter === "requests" || filter === "people") ? requests : [],
   );
-  const listedRequests = $derived(filter === "all" || filter === "requests" || filter === "people" ? requests : []);
-  const counts = $derived({
-    unread: entries.filter(isUnread).length,
-    requests: requests.length,
+  // A request's pointer is left out where the request itself is listed, so it shows once.
+  const shown = $derived((inbox?.entries ?? []).filter((entry) => !pointsAtRequest(entry, listedRequests)));
+  /** The newest entry the page was given, on the one page that acts on the whole inbox: what arrives later is not covered. */
+  const newest = $derived(isWholeInbox(filter, data.older) ? inbox?.entries[0] : undefined);
+  /** Whether an entry is unread, as far as the page can tell: older pages may hold some. */
+  const mayHaveUnread = $derived(inbox !== null && (inbox.next !== null || inbox.entries.some((entry) => !entry.seen)));
+  /**
+   * What the list, read again after marking, shows of it. The server marks nothing when the entry named is gone or one
+   * before it is still held back, and its count leaves out senders kept off the badge, so only a list that ends here
+   * speaks for everything.
+   */
+  const markedText = $derived.by(() => {
+    if (inbox === null) return null;
+    if (inbox.count > 0 || inbox.entries.some((entry) => !entry.seen)) return "Some notifications are still unread.";
+    return inbox.next === null && !inbox.heldBack
+      ? "Everything is marked as read."
+      : "The notifications listed here are marked as read.";
   });
   const chosen = $derived(inbox?.entries.find((entry) => entry.id === data.chosen) ?? null);
   const chosenRequest = $derived(requests.find((request) => `${request.kind}:${request.did}` === data.request) ?? null);
@@ -75,7 +66,6 @@
       form.did === chosenRequest?.did &&
       form.request === chosenRequest?.request,
   );
-  const newest = $derived(entries[0]);
   let now = $state(Date.now());
   $effect(() => {
     const tick = setInterval(() => (now = Date.now()), 60_000);
@@ -90,11 +80,11 @@
   const moreRequests = $derived((data.nextPart ?? null) !== null);
   const NO_REQUESTS = $derived(moreRequests ? "No requests found so far" : "No pending requests");
 
-  /** The query of a link that keeps the filter (selection mode, part of the inbox) and adds `extra`: "f=unread&n=…". */
+  /** The query of a link that keeps the filter and page (selection mode, part of the requests) and adds `extra`: "f=unread&n=…". */
   const queryOf = (extra: Record<string, string>, keep = true) => {
     const kept: Record<string, string> = {
-      ...(since !== null ? { u: since } : {}),
       ...(keep && filter !== "all" ? { f: filter } : {}),
+      ...(keep && data.older !== null ? { older: data.older } : {}),
       ...(keep && data.selecting ? { select: "1" } : {}),
       ...(keep && data.part ? { more: data.part } : {}),
       ...extra,
@@ -105,15 +95,21 @@
     return query;
   };
 
-  /** Where a dismissal returns: this filter, and for Unread, the visit's start. */
-  const returnQuery = $derived(queryOf(filter === "all" ? {} : { f: filter }, false));
+  /** This filter, as a query of its own. */
+  const ofFilter = $derived<Record<string, string>>(filter === "all" ? {} : { f: filter });
+  /** Where a dismissal returns: this filter, and this page of it. */
+  const returnQuery = $derived(queryOf({ ...ofFilter, ...(data.older === null ? {} : { older: data.older }) }, false));
 
   /** An answer is on its way: the buttons say so to a screen reader. */
   let answering = $state(false);
   let dismissAll = $state<ReturnType<typeof ConfirmAction>>();
   let moreButton = $state<HTMLElement | null>(null);
-  /** How many entries are ticked, once the member has ticked any; null until then, so the button works with no script. */
-  let selected = $state<number | null>(null);
+  /**
+   * How many entries are ticked, once the member has ticked any on this page of this filter; null until then, so the button
+   * works with no script.
+   */
+  let ticked = $state<{ readonly on: string; readonly count: number } | null>(null);
+  const selected = $derived(ticked?.on === returnQuery ? ticked.count : null);
 
   const tab =
     "relative flex min-h-6 shrink-0 items-center gap-1.5 px-1 pb-2 text-sm pointer-coarse:min-h-11 text-muted-foreground no-underline hover:text-foreground aria-[current=page]:text-foreground aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-0 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.5 aria-[current=page]:after:rounded-sm aria-[current=page]:after:bg-primary";
@@ -125,40 +121,62 @@
 
 <div class="mb-4 flex items-center justify-between gap-2">
   <h1 class="text-2xl font-semibold tracking-tight">Notifications</h1>
-  {#if newest !== undefined}
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
-        {#snippet child({ props })}
-          <IconButton
-            {...props}
-            bind:ref={moreButton}
-            type="button"
-            variant="ghost"
-            icon="more"
-            label="More notification actions"
-          />
-        {/snippet}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content class="w-56" align="end" collisionPadding={8}>
-        <DropdownMenu.Item>
+  <div class="flex items-center gap-2">
+    {#if newest !== undefined && mayHaveUnread}
+      <form
+        method="POST"
+        autocomplete="off"
+        action={asOpened("?/seen")}
+        use:enhance={({ formElement }) => {
+          const restore = holdFocus(formElement);
+          return async ({ update }) => {
+            // Stays where the member is, with what they opened.
+            await update({ navigate: false });
+            await restore();
+          };
+        }}
+      >
+        <input type="hidden" name="upTo" value={newest.id} />
+        <Button type="submit" variant="outline" size="sm">Mark all as read</Button>
+      </form>
+    {/if}
+    {#if shown.length > 0 || newest !== undefined}
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger>
           {#snippet child({ props })}
-            <a {...props} href={resolve(`/(app)/notifications?${queryOf({ select: "1" })}`)}
-              ><Icon name="done" size={16} />Select notifications</a
-            >
+            <IconButton
+              {...props}
+              bind:ref={moreButton}
+              type="button"
+              variant="ghost"
+              icon="more"
+              label="More notification actions"
+            />
           {/snippet}
-        </DropdownMenu.Item>
-        <DropdownMenu.Separator />
-        <DropdownMenu.Item variant="destructive" onSelect={() => dismissAll?.openFrom(moreButton)}>
-          <Icon name="delete" size={16} />Dismiss all…
-        </DropdownMenu.Item>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
-  {/if}
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content class="w-56" align="end" collisionPadding={8}>
+          <DropdownMenu.Item>
+            {#snippet child({ props })}
+              <a {...props} href={resolve(`/(app)/notifications?${queryOf({ select: "1" })}`)}
+                ><Icon name="done" size={16} />Select notifications</a
+              >
+            {/snippet}
+          </DropdownMenu.Item>
+          {#if newest !== undefined}
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item variant="destructive" onSelect={() => dismissAll?.openFrom(moreButton)}>
+              <Icon name="delete" size={16} />Dismiss all…
+            </DropdownMenu.Item>
+          {/if}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+    {/if}
+  </div>
 </div>
 
 <nav aria-label="Filter notifications" class="mb-5 flex gap-5 overflow-x-auto border-b">
   {#each FILTERS as [key, label] (key)}
-    {@const count = key === "unread" ? counts.unread : key === "requests" ? counts.requests : 0}
+    {@const count = key === "requests" ? requests.length : 0}
     <a
       href={resolve(`/(app)/notifications?${queryOf(key === "all" ? {} : { f: key }, false)}`)}
       aria-current={filter === key ? "page" : undefined}
@@ -168,6 +186,11 @@
     </a>
   {/each}
 </nav>
+
+<!-- Always on the page, so a change of its text is read out. -->
+<div role="status" class="text-sm text-muted-foreground">
+  {#if form && "seen" in form && markedText !== null}<p class="mb-4">{markedText}</p>{/if}
+</div>
 
 {#if form?.error && !("answered" in form) && !answerFailed}
   <Alert.Root variant="destructive" class="mb-4"><Alert.Description>{form.error}</Alert.Description></Alert.Root>
@@ -214,11 +237,22 @@
     <p class="text-sm text-muted-foreground">{NO_REQUESTS}.</p>
   {/if}
 {:else if shown.length === 0 && listedRequests.length === 0}
-  {#if filter === "unread"}
+  {#if data.older !== null}
+    <section class="max-w-md rounded-lg border p-5">
+      <h2 class="text-lg font-medium">{inbox?.heldBack ? "Nothing to list yet" : "No older notifications"}</h2>
+      <p class="mt-2 text-sm text-muted-foreground">Each notification is deleted after 30 days.</p>
+      <Button
+        href={resolve(`/(app)/notifications?${queryOf(ofFilter, false)}`)}
+        variant="outline"
+        size="sm"
+        class="mt-4">Show newest notifications</Button
+      >
+    </section>
+  {:else if filter === "unread"}
     <section class="max-w-md rounded-lg border p-5">
       <h2 class="text-lg font-medium">{inbox?.heldBack ? "Nothing to list yet" : "You’re all caught up"}</h2>
       <p class="mt-2 text-sm text-muted-foreground">
-        No unread notifications. You can still find read notifications in All.
+        {inbox?.heldBack ? "" : "No unread notifications."} You can still find read notifications in All.
       </p>
       <Button href={resolve(`/(app)/notifications?${queryOf({}, false)}`)} variant="outline" size="sm" class="mt-4"
         >Show all notifications</Button
@@ -235,7 +269,7 @@
     </section>
   {:else if filter !== "all"}
     <section class="max-w-md rounded-lg border p-5">
-      <h2 class="text-lg font-medium">Nothing here right now</h2>
+      <h2 class="text-lg font-medium">{inbox?.heldBack ? "Nothing to list yet" : "Nothing here right now"}</h2>
       <p class="mt-2 text-sm text-muted-foreground">
         {filter === "plugins"
           ? "Notices from plugins you installed show up here."
@@ -270,7 +304,11 @@
         autocomplete="off"
         action={asOpened(`?/dismissSelected&${returnQuery}`)}
         class="flex flex-col gap-2"
-        onchange={(event) => (selected = event.currentTarget.querySelectorAll("input[name=id]:checked").length)}
+        onchange={(event) =>
+          (ticked = {
+            on: returnQuery,
+            count: event.currentTarget.querySelectorAll("input[name=id]:checked").length,
+          })}
       >
         <ul class="m-0 flex list-none flex-col gap-1 p-0">
           {#each listedRequests as request (`${request.kind}:${request.did}`)}
@@ -325,21 +363,20 @@
         {#if data.selecting && shown.length > 0}
           <div class="flex flex-wrap gap-2">
             <Button type="submit" variant="outline" size="sm" disabled={selected === 0}>Dismiss selected</Button>
-            <Button
-              href={confirmHref(page.url, "dismiss-all")}
-              variant="outline"
-              size="sm"
-              onclick={(event: MouseEvent) => {
-                event.preventDefault();
-                dismissAll?.openFrom(event.currentTarget as HTMLElement);
-              }}>Dismiss all…</Button
-            >
-            <Button
-              href={resolve(`/(app)/notifications?${queryOf({ ...(filter === "all" ? {} : { f: filter }) }, false)}`)}
-              variant="ghost"
-              size="sm">Cancel</Button
-            >
+            {#if newest !== undefined}
+              <Button
+                href={confirmHref(page.url, "dismiss-all")}
+                variant="outline"
+                size="sm"
+                onclick={(event: MouseEvent) => {
+                  event.preventDefault();
+                  dismissAll?.openFrom(event.currentTarget as HTMLElement);
+                }}>Dismiss all…</Button
+              >
+            {/if}
+            <Button href={resolve(`/(app)/notifications?${returnQuery}`)} variant="ghost" size="sm">Cancel</Button>
           </div>
+          <p class="px-2 text-xs text-muted-foreground">Another filter or page starts with nothing selected.</p>
         {:else if shown.length > 0}
           <a
             class="self-start px-2 text-sm text-muted-foreground"
@@ -347,9 +384,25 @@
           >
         {/if}
       </form>
-      {#if inbox?.more}
-        <p class="mt-3 text-xs text-muted-foreground">
-          Older notifications are not listed. Dismiss all removes those too. Each one is deleted after 30 days.
+      {#if data.older !== null || (inbox !== null && inbox.next !== null)}
+        <nav aria-label="Pages of notifications" class="mt-3 flex flex-wrap gap-x-4 gap-y-1 px-2 text-sm">
+          {#if data.older !== null}
+            <a data-role="text-link" href={resolve(`/(app)/notifications?${queryOf(ofFilter, false)}`)}
+              >Show newest notifications</a
+            >
+          {/if}
+          {#if inbox !== null && inbox.next !== null}
+            <a
+              data-role="text-link"
+              href={resolve(`/(app)/notifications?${queryOf({ ...ofFilter, older: inbox.next }, false)}`)}
+              >Show older notifications</a
+            >
+          {/if}
+        </nav>
+      {/if}
+      {#if newest !== undefined && inbox !== null && inbox.next !== null}
+        <p class="mt-2 px-2 text-xs text-muted-foreground">
+          Mark all as read and Dismiss all cover older notifications too. Each one is deleted after 30 days.
         </p>
       {/if}
     </section>
@@ -366,7 +419,7 @@
   </div>
 {/if}
 
-{#if moreRequests && !open && (filter === "all" || filter === "requests" || filter === "people")}
+{#if moreRequests && !open && data.older === null && (filter === "all" || filter === "requests" || filter === "people")}
   <p class="mt-4 text-sm text-muted-foreground">
     Your inbox is long, so its requests are read a part at a time.
     <a data-role="text-link" href={resolve(`/(app)/notifications?${queryOf({ more: data.nextPart ?? "" })}`)}

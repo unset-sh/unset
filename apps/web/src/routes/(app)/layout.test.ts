@@ -22,7 +22,7 @@ const state = (request: typeof pending | null, begunOne: typeof begun | null = n
 
 test("the shell's load depends on the bell and chat count, never the address", async () => {
   deletionState.mockResolvedValue(state(null));
-  notifications.mockResolvedValue({ ok: true, list: { entries: [], count: 0, more: false } });
+  notifications.mockResolvedValue({ ok: true, list: { entries: [], count: 0, next: null } });
   const depends = vi.fn();
   const event = {
     depends,
@@ -35,7 +35,7 @@ test("the shell's load depends on the bell and chat count, never the address", a
   } as unknown as Parameters<typeof load>[0];
   const data = await load(event);
   expect(depends).toHaveBeenCalledWith("app:bell", "app:chat-count");
-  expect(notifications).toHaveBeenCalledWith("t", expect.anything(), 5);
+  expect(notifications).toHaveBeenCalledWith("t", expect.anything(), 5, {});
   expect(data).toMatchObject({
     ownActor: "did:plc:alice",
     bell: { state: "ready", count: 0 },
@@ -44,7 +44,7 @@ test("the shell's load depends on the bell and chat count, never the address", a
 });
 
 test("a pending deletion request reaches every page, and one that cannot be read says so", async () => {
-  notifications.mockResolvedValue({ ok: true, list: { entries: [], count: 0, more: false } });
+  notifications.mockResolvedValue({ ok: true, list: { entries: [], count: 0, next: null } });
   const event = () =>
     ({
       depends: () => undefined,

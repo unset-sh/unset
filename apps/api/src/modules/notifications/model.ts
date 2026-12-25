@@ -2,7 +2,7 @@
 // this schema's type until it is named here too.
 import { t } from "elysia";
 import { MAX_ACCOUNT_NAME } from "../../shared/identity/index.ts";
-import { CURSOR, PAGE_LIMIT, REASONS } from "../../shared/notifications.ts";
+import { CURSOR, FILTERS, PAGE_LIMIT, REASONS } from "../../shared/notifications.ts";
 import { Problem } from "../../shared/http/problem.ts";
 import { closed } from "../../shared/http/schema.ts";
 
@@ -41,6 +41,7 @@ export const NotificationList = closed({
 
 export const NotificationQuery = t.Object({
   limit: t.Optional(t.Numeric({ minimum: 1, maximum: PAGE_LIMIT })),
+  filter: t.Optional(t.UnionEnum([...FILTERS])),
   cursor: t.Optional(t.String({ pattern: CURSOR.source })),
 });
 

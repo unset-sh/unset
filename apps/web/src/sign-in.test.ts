@@ -374,7 +374,8 @@ function answer(
   if (path.startsWith("/me/notifications") && state.notificationsMissing) return problem(404, "not_found");
   if (method === "GET" && path === "/me/notifications") {
     const count = Math.min(state.notifications.filter((entry) => !entry.seen).length, 10);
-    return json(200, { data: state.notifications, count });
+    const unread = query.get("filter") === "unread";
+    return json(200, { data: state.notifications.filter((entry) => !unread || !entry.seen), count });
   }
   if (method === "POST" && path === "/me/notifications/seen") {
     state.notifications = state.notifications.map((entry) => ({ ...entry, seen: true }));
@@ -2221,66 +2222,52 @@ describe("the app shell", () => {
     expect((await browser.call("/home")).body).toContain('data-access=""');
   });
 
-  test("the_bell_lists_the_inbox_and_the_notifications_page_marks_it_seen", async () => {
-    const id = "00000000-0000-4000-8000-000000000001";
-    state.notifications = [
-      {
-        id,
-        reason: "sign_in",
-        topic: null,
-        text: null,
-        plugin: null,
-        place: null,
-        sentAt: "2026-11-28T06:30:25.000Z",
-        seen: false,
-      },
-    ];
+  test("the_notifications_page_marks_nothing_until_the_member_does_without_script", async () => {
+    const common = { reason: "sign_in", topic: null, text: null, plugin: null, place: null, seen: false };
+    const idOf = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    const id = idOf(7);
+    // More than the bell's five.
+    state.notifications = [7, 6, 5, 4, 3, 2, 1].map((n) => ({
+      ...common,
+      id: idOf(n),
+      sentAt: `2026-11-28T06:30:2${n}.000Z`,
+    }));
     const browser = await signedIn();
     const home = await browser.call("/home");
     expect(home.status).toBe(200);
-    expect(home.body).toContain("Notifications, 1 waiting");
+    expect(home.body).toContain("Notifications, 7 waiting");
     expect(home.body).toContain("New sign-in to your account");
+    expect(home.body).not.toContain("?/seen");
     const inbox = await browser.call("/notifications");
     expect(inbox.status).toBe(200);
     expect(inbox.body).toContain("New sign-in to your account");
-    const marked = state.calls.filter((call) => call.path === "/me/notifications/seen");
-    expect(marked.map((call) => [call.body, call.authorization?.startsWith("Bearer ")])).toEqual([
+    const marks = () => state.calls.filter((call) => call.path === "/me/notifications/seen");
+    expect((await browser.call("/notifications?f=unread")).body).toContain("New sign-in to your account");
+    expect(marks()).toEqual([]);
+    expect((await browser.call("/home")).body).toContain("Notifications, 7 waiting");
+    const said = await browser.send("/notifications?/seen", { form: { upTo: id } });
+    expect([said.status, said.body.includes("Everything is marked as read.")]).toEqual([200, true]);
+    expect(marks().map((call) => [call.body, call.authorization?.startsWith("Bearer ")])).toEqual([
       [{ upTo: id }, true],
     ]);
     expect((await browser.call("/home")).body).not.toContain("waiting");
     const dismissed = await browser.send("/notifications?/dismiss", { form: { id } });
     expect([dismissed.status, dismissed.headers.location]).toEqual([303, "/notifications"]);
-    expect(state.notifications).toEqual([]);
+    expect(state.notifications).toHaveLength(6);
+    state.notifications = [];
     expect((await browser.call("/notifications")).body).toContain("No notifications yet");
   });
 
-  test("unread_keeps_what_this_visit_found_unread_when_an_entry_is_opened_or_selecting_starts", async () => {
+  test("unread_lists_what_is_unseen_now", async () => {
     const id = "00000000-0000-4000-8000-000000000002";
-    state.notifications = [
-      {
-        id,
-        reason: "sign_in",
-        topic: null,
-        text: null,
-        plugin: null,
-        place: null,
-        sentAt: "2026-11-28T06:30:25.000Z",
-        seen: false,
-      },
-    ];
+    const common = { reason: "sign_in", topic: null, text: null, plugin: null, place: null, seen: false };
+    state.notifications = [{ ...common, id, sentAt: "2026-11-28T06:30:25.000Z" }];
     const browser = await signedIn();
-    const unread = await browser.call("/notifications?f=unread");
-    expect(unread.body).toContain("New sign-in to your account");
-    const decode = (href: string) => href.replace(/^\.\//, "/").replaceAll("&amp;", "&");
-    const opening = /href="(\.\/notifications\?[^"]*f=unread[^"]*n=[^"]*)"/.exec(unread.body)?.[1];
-    expect(opening).toBeDefined();
-    const opened = await browser.call(decode(opening ?? ""));
-    expect(opened.body).not.toContain("all caught up");
-    expect(opened.body).toContain("New sign-in to your account");
-    const selecting = /href="(\.\/notifications\?[^"]*select=1[^"]*)"/.exec(unread.body)?.[1];
-    expect(selecting).toBeDefined();
-    const selected = await browser.call(decode(selecting ?? ""));
-    expect(selected.body).not.toContain("all caught up");
+    expect((await browser.call("/notifications?f=unread")).body).not.toContain("all caught up");
+    // Opening an entry is no mark either.
+    expect((await browser.call(`/notifications?f=unread&n=${id}`)).body).not.toContain("all caught up");
+    await browser.send("/notifications?/seen", { form: { upTo: id } });
+    expect((await browser.call("/notifications?f=unread")).body).toContain("all caught up");
   });
 
   test("an_inbox_backend_cannot_answer_leaves_every_page_drawn", async () => {

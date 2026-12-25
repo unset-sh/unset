@@ -136,6 +136,78 @@ describe("notification store", () => {
     expect((await store.list(alice, 10, atBobs)).map((entry) => entry.id)).toEqual([c, a]);
   });
 
+  test("51 entries come in two pages, each entry once, and the count is of all of them on both", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    const minutes = Array.from({ length: 51 }, (_, minute) => minute);
+    const ids = await sent(alice, minutes);
+    const newest = await store.list(alice, 50);
+    const older = await store.list(alice, 50, newest.entries.at(-1)?.position);
+    expect([newest.entries.length, older.entries.length]).toEqual([50, 1]);
+    expect([...newest.entries, ...older.entries].map(({ id }) => id)).toEqual(ids.toReversed());
+    const past = await store.list(alice, 50, older.entries.at(-1)?.position);
+    expect([newest.unseen, older.unseen, past.unseen, past.entries]).toEqual([51, 51, 51, []]);
+  });
+
+  test("a filter is applied before the page is cut, so it finds an entry behind a page of others", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    const riders = `did:plc:${"g".repeat(24)}` as Did;
+    const plugin = { reason: "plugin", topic: "Hello", text: "hi", plugin: "hello" } as const;
+    await store.insert(alice.userId, { reason: "sign_in" }, at(1));
+    await store.insert(alice.userId, plugin, at(2));
+    await store.insert(alice.userId, { reason: "community_accepted", community: riders, topic: "riders.test" }, at(3));
+    await sent(alice, [4, 5, 6]);
+    const reasons = async (filter?: "people" | "communities" | "plugins" | "security") =>
+      (await store.list(alice, 2, undefined, filter)).entries.map(({ reason }) => reason);
+    expect(await reasons()).toEqual(["new_follower", "new_follower"]);
+    expect(await reasons("security")).toEqual(["sign_in"]);
+    expect(await reasons("plugins")).toEqual(["plugin"]);
+    expect(await reasons("communities")).toEqual(["community_accepted"]);
+    const people = await store.list(alice, 2, undefined, "people");
+    const rest = await store.list(alice, 2, people.entries.at(-1)?.position, "people");
+    expect([people.entries.length, rest.entries.map(({ reason }) => reason)]).toEqual([2, ["new_follower"]]);
+    expect([people.unseen, rest.unseen]).toEqual([6, 6]);
+  });
+
+  test("Unread lists what is unseen now, on both sides of a seen entry, and a filter that finds none keeps the count", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    const phone = member(at(0), alice.userId);
+    await store.insert(alice.userId, { reason: "sign_in" }, at(1));
+    const [oldest, middle] = await sent(alice, [2]);
+    if (oldest === undefined || middle === undefined) throw new Error("not stored");
+    // Seen on the phone: the ordinary entry for both, the security notice there alone.
+    await store.markSeen(phone, middle);
+    const newest = (await sent(alice, [3])).at(-1);
+    if (newest === undefined) throw new Error("not stored");
+    const unread = async (of: NotificationViewer) =>
+      (await store.list(of, 50, undefined, "unread")).entries.map(({ id }) => id);
+    expect(await unread(alice)).toEqual([newest, oldest]);
+    expect(await unread(phone)).toEqual([newest]);
+    expect(await store.list(alice, 50, undefined, "communities")).toEqual({ entries: [], unseen: 2 });
+    // One that arrives between drawing the page and marking it stays unread.
+    const late = (await sent(alice, [4])).at(-1);
+    if (late === undefined) throw new Error("not stored");
+    await store.markSeen(alice, newest);
+    expect(await unread(alice)).toEqual([late]);
+  });
+
+  test("marking up to an entry that is gone marks nothing, and the count on a page of seen ones still says so", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    const phone = member(at(0), alice.userId);
+    await store.insert(alice.userId, { reason: "sign_in" }, at(1));
+    const [, , named] = await sent(alice, [2, 3]);
+    if (named === undefined) throw new Error("not stored");
+    // The phone saw all of it, which leaves the older security notice unread here.
+    await store.markSeen(phone, named);
+    await store.dismiss(phone, [named]);
+    await store.markSeen(alice, named);
+    const page = await store.list(alice, 1);
+    expect([page.entries.map(({ seen }) => seen), page.unseen]).toEqual([[true], 1]);
+  });
+
   test("a cursor tells entries of the same moment apart", async () => {
     const store = listingEntries();
     const alice = member(at(0));

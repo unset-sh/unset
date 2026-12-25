@@ -11,7 +11,7 @@ vi.mock("$app/state", () => ({ page: at }));
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const REQUEST = "id:3lzy2ji4nxx2k";
 const data = {
-  inbox: { entries: [], more: false },
+  inbox: { entries: [], next: null },
   requests: [
     {
       did: DID,
@@ -23,7 +23,8 @@ const data = {
   ],
   chosen: null,
   request: `friend:${DID}`,
-  filter: null,
+  filter: "all",
+  older: null,
   selecting: false,
 };
 type Props = Parameters<typeof Page>[1];
@@ -47,12 +48,12 @@ const listed = {
   filter: "unread",
   inbox: {
     entries: [entry("a", "2026-12-07T10:00:00.000Z"), entry("b", "2026-12-06T10:00:00.000Z")],
-    more: false,
+    next: null,
   },
 };
 
 test("with no script, Dismiss all is a link to a plain confirmation form on the page", () => {
-  const props = { data: { ...listed, filter: null, selecting: true }, form: null } as unknown as Props;
+  const props = { data: { ...listed, filter: "all", selecting: true }, form: null } as unknown as Props;
   expect(render(Page, { props }).body).toMatch(
     /<a[^>]*href="\/notifications\?confirm=dismiss-all"[^>]*>(<!---->)?Dismiss all…/,
   );
@@ -64,6 +65,15 @@ test("with no script, Dismiss all is a link to a plain confirmation form on the 
   expect(body).toMatch(/<a[^>]*href="\/notifications\?select=1"[^>]*>(<!---->)?Keep notifications/);
 });
 
+test("with no script, Mark all as read is a plain form that names the newest entry shown", () => {
+  const inbox = { ...listed.inbox, entries: listed.inbox.entries.map((each) => ({ ...each, seen: false })) };
+  const props = { data: { ...listed, inbox, filter: "all" }, form: null } as unknown as Props;
+  const { body } = render(Page, { props });
+  const form = /<form method="POST"[^>]* action="\?\/seen"[^>]*>.*?<\/form>/s.exec(body)?.[0];
+  expect(form).toContain('name="upTo" value="a"');
+  expect(form).toMatch(/<button[^>]*type="submit"[^>]*>(<!---->)?Mark all as read/);
+});
+
 test("a friend-request notification leads to its pending request, so it can be answered without script", () => {
   const notice = {
     ...entry("f", "2026-12-07T10:00:00.000Z"),
@@ -72,7 +82,7 @@ test("a friend-request notification leads to its pending request, so it can be a
     action: "Answer requests",
   };
   const props = {
-    data: { ...data, request: null, chosen: "f", inbox: { entries: [notice], more: false } },
+    data: { ...data, request: null, chosen: "f", inbox: { entries: [notice], next: null } },
     form: null,
   } as unknown as Props;
   expect(render(Page, { props }).body).toMatch(

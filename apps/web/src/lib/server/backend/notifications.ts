@@ -9,6 +9,9 @@ type NotificationCodes = CodesOf<
   | Api["me"]["notifications"]["dismissals"]["post"]
 >;
 
+/** What the API narrows a list to, before it pages. */
+export type NotificationFilter = "unread" | "people" | "communities" | "plugins" | "security";
+
 const NOTIFICATIONS = {
   no_session: "login.session_ended",
   forbidden: "notifications.forbidden",
@@ -35,14 +38,31 @@ const SETTINGS = {
 export function createNotifications(client: BackendClient) {
   const { api, as } = client;
   return {
-    /** The caller's notifications, newest first, at most `limit`. `count`: how many are unseen, capped at 10. `more`: older ones exist. `heldBack`: some are held
-     * back, as which senders the caller hides could not be read yet. */
-    notifications: (token: string, deadline: AbortSignal, limit: number) =>
+    /**
+     * The caller's notifications, newest first, at most `limit`: all of them or those of `filter`, from the newest or
+     * `after` the page before. `count`: how many of all are unseen, capped at 10. `next`: where older ones of this list
+     * go on, null when there are none. `heldBack`: some are held back, as which senders the caller hides could not be
+     * read yet.
+     */
+    notifications: (
+      token: string,
+      deadline: AbortSignal,
+      limit: number,
+      { filter, after }: { readonly filter?: NotificationFilter; readonly after?: string } = {},
+    ) =>
       answer(
-        () => api.me.notifications.get({ query: { limit }, ...as(token, deadline) }),
+        () =>
+          api.me.notifications.get({
+            query: {
+              limit,
+              ...(filter === undefined ? {} : { filter }),
+              ...(after === undefined ? {} : { cursor: after }),
+            },
+            ...as(token, deadline),
+          }),
         NOTIFICATIONS,
         ({ data, count, cursor, waiting }) => ({
-          list: { entries: data, count, more: cursor !== undefined, heldBack: waiting === true },
+          list: { entries: data, count, next: cursor ?? null, heldBack: waiting === true },
         }),
       ),
 

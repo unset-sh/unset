@@ -3,6 +3,7 @@
 import type { Did } from "../../shared/identity/index.ts";
 import type {
   Entry,
+  Filter,
   ListedEntry,
   ListPosition,
   Notification,
@@ -31,11 +32,12 @@ export type InboxList = {
 };
 
 export type NotificationsPort = {
-  /** `after` is the previous page's `next`, or absent for the newest page. */
+  /** `after` is the previous page's `next`, or absent for the newest page; `filter`, the only entries to list. */
   list(
     headers: Headers,
     limit: number,
     after?: string,
+    filter?: Filter,
   ): Promise<{ ok: true; list: InboxList } | { ok: false; reason: "no_session" }>;
   markSeen(headers: Headers, upTo: string): Promise<{ ok: true } | { ok: false; reason: "no_session" | "invalid" }>;
   dismiss(headers: Headers, ids: readonly string[]): Promise<{ ok: true } | { ok: false; reason: "no_session" }>;
@@ -66,13 +68,14 @@ export type NotificationStore = {
   /**
    * What the member's choices list (modules/preferences/notification-settings): none of a sender they hide, and of any
    * but security none while their choices are not known. Dismissing and marking seen reach only what is listed.
-   * Newest first, `limit` entries; with `after`, only those sorting after that position.
-   * `unseen` counts every counted entry the browser may see and has not seen, listed or not; 0 when none is listed.
+   * Newest first, `limit` entries of those `filter` leaves; with `after`, only those sorting after that position.
+   * `unseen` counts every counted entry the browser may see and has not seen, whichever of them this page lists.
    */
   list(
     viewer: NotificationViewer,
     limit: number,
     after?: ListPosition,
+    filter?: Filter,
   ): Promise<{ readonly entries: ListedEntry[]; readonly unseen: number }>;
   /** Whether entries wait to be listed until the member's choices are known. */
   hasWaiting(viewer: NotificationViewer): Promise<boolean>;
