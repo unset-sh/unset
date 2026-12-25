@@ -155,13 +155,16 @@
       <Empty.Root class="border">
         <Empty.Header>
           <Empty.Media variant="icon"><Icon name="search" /></Empty.Media>
-          <Empty.Title>No one found</Empty.Title>
+          <!-- People can be left out of a page after it was drawn up, so an empty one is not the end while another follows. -->
+          <Empty.Title>{data.next === null ? "No one found" : "No one to show on this page"}</Empty.Title>
           <Empty.Description>
-            {data.page > 1
-              ? "There are no more people on this list."
-              : data.query === ""
-                ? "No one has set up a page yet."
-                : "Try part of their name, or the start of their handle."}
+            {data.next !== null
+              ? "There may be more people on the next page."
+              : data.page > 1
+                ? "There are no more people on this list."
+                : data.query === ""
+                  ? "No one has set up a page yet."
+                  : "Try part of their name, or the start of their handle."}
           </Empty.Description>
         </Empty.Header>
         {#if data.page > 1}

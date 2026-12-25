@@ -114,6 +114,7 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
       pdsOf: (did: string) => Promise.resolve(gateOf(did)),
     },
     index: createAppviewIndex(pool),
+    covers: () => true,
     narrowings: cards.narrowings,
   } as never);
   const app = internalApi(
@@ -133,7 +134,7 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
         ...cards.levelTurns,
       },
       pageChanges: { enqueue: cards.pageChanges.enqueue },
-      pictureServers: createPictureServers(pool),
+      pictureServers: createPictureServers(pool, () => Promise.resolve(true)),
       discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },
       privatePages: createPrivatePages(pdsCall),
       audiencePages: createAudiencePages(newReader),

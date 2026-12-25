@@ -107,6 +107,7 @@ test("what Tap never reported, or sent an older version of, is made good though 
       pool: requests,
       guard,
       publicRepos: { fetch: boundAtprotoFetch(libraryFetch(guard)), pdsOf: () => Promise.resolve(pds.url) },
+      covers: () => true,
     } as never,
     jobs,
   );
@@ -168,6 +169,7 @@ test("a card deleted while Tap was away for a moment goes once Tap is back, thou
       pool: requests,
       guard,
       publicRepos: { fetch: boundAtprotoFetch(libraryFetch(guard)), pdsOf: () => Promise.resolve(pds.url) },
+      covers: () => true,
     } as never,
     jobs,
     { apartMs: 0, looks: { cron: "* * * * * *", apartMs: 500 } },

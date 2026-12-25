@@ -7,7 +7,7 @@ import { agentOf, identity, newAccount, pdsCall } from "../libs/atproto/accounts
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { memberClient } from "../libs/atproto/pds/repo-client.ts";
 import { context, ensureSpace, putRecord } from "../libs/atproto/pds/space-client.ts";
-import { createPrivateRecords, newRecordKey } from "../libs/atproto/pds/space-repo.ts";
+import { createPrivateRecords, newRecordKey, recordKeyAt } from "../libs/atproto/pds/space-repo.ts";
 import { createSpaceReader } from "../libs/atproto/space-reader.ts";
 import { COMMUNITY_BOOKMARK, createBookmarks } from "../modules/bookmarks/service.ts";
 import { parseTarget, type Target } from "../modules/bookmarks/targets.ts";
@@ -54,6 +54,7 @@ const bookmarksWith = (ports: Partial<Ports> = {}) =>
     own,
     now: () => new Date().toISOString(),
     newKey: newRecordKey,
+    recordKeyAt,
     pluginLimit: () => Promise.resolve("within"),
     serialize: oneByOne(),
     ...ports,

@@ -102,6 +102,7 @@ export async function startSetupApp(
   const publicProfiles = createPublicProfiles(
     online({
       index,
+      covers: () => true,
       narrowings,
       fetch: (input, init) => {
         const url = new URL(input instanceof Request ? input.url : input);
@@ -181,7 +182,7 @@ export async function startSetupApp(
       authorizer,
       publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000) }),
       publicProfiles,
-      pictureServers: createPictureServers(pool),
+      pictureServers: createPictureServers(pool, () => Promise.resolve(true)),
       narrowings,
       searchPeople: async (words, excluded) => ({
         people: (await index.people(words, 50, excluded)).map((row) => personOf(row, { status: "invalid" })),

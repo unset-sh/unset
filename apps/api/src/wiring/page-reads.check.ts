@@ -29,6 +29,7 @@ import {
   createPrivateRecords,
   createSpaceCardRepo,
   newRecordKey,
+  recordKeyAt,
 } from "../libs/atproto/pds/space-repo.ts";
 import { createPublicImages } from "../libs/atproto/public-image.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
@@ -281,6 +282,7 @@ async function world() {
       resolve: async (did: string) => ({ did: did as Did, handle: { status: "unknown" }, pds: await pdsOf(did) }),
     } as never,
     index: createAppviewIndex(pool),
+    covers: () => true,
     narrowings: createPageNarrowings(pool),
   });
   const authorizer = createPostgresAuthorizer({ pool, log });
@@ -303,7 +305,7 @@ async function world() {
       publicPages,
       publicProfiles,
       narrowings: createPageNarrowings(pool),
-      pictureServers: createPictureServers(pool),
+      pictureServers: createPictureServers(pool, () => Promise.resolve(true)),
       discoverability: createDiscoverability({
         store: createDiscoverabilityStore(pool),
         pageVisibility: (did: Did) => publicProfiles.pageVisibility(did),
@@ -326,6 +328,7 @@ async function world() {
         own: createPrivateRecords(pdsCall),
         now: () => NOW,
         newKey: newRecordKey,
+        recordKeyAt,
         pluginLimit: () => Promise.resolve("within"),
         serialize: (_did, work) => work(),
       }),

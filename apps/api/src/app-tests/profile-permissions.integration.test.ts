@@ -345,6 +345,7 @@ const profilesOnRecord = () =>
   createPublicProfiles(
     online({
       index,
+      covers: () => true,
       narrowings: createPageNarrowings(pool),
       // The directory knows every DID; the PDS holds only what `served` says.
       fetch: async (input) => {
@@ -393,7 +394,7 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
       publicPages,
       publicProfiles: profilesOnRecord(),
       discoverability: { get: async () => ({ searchEngines: false, aiSearch: false }) as never },
-      pictureServers: createPictureServers(pool),
+      pictureServers: createPictureServers(pool, () => Promise.resolve(true)),
       searchPeople: async (words, excluded) => ({
         people: (await index.people(words, 50, excluded)).map((row) => personOf(row, { status: "invalid" })),
         more: false,

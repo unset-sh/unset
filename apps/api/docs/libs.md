@@ -230,6 +230,10 @@ it at once.
 | The account is tombstoned  | Within `IDENTITY_CACHE_TTL_S`                                                                  |
 | The account is deactivated | Not in its DID document: the AppView index and the PDS's `getRepoStatus` say so                |
 
+When the directory cannot be asked, an answer is used until it is `IDENTITY_CACHE_TTL_S` old, five minutes unless set,
+and no longer: then a page, a card and a picture are refused as unavailable. Only a handle may be shown after that, as the
+account's last known one.
+
 **Sign-in.** The OAuth specification
 [recommends identity caches under ten minutes](https://atproto.com/specs/oauth#identity-authentication), so the start
 of a sign-in may use an answer up to five minutes old. Before a token's `sub` is trusted, and before each renewal, the
@@ -1104,6 +1108,20 @@ signatures and structure, backfills a repo when it is added and resends each eve
   answer counts only while the stored status is the one it asked about. A sign-in asks again too, and so does the hourly
   look at every member's account, which can also find one inactive. An account Tap never
   reported keeps the read from its PDS, once the PDS says it is active.
+- The index is believed only of an account whose PDS is in `INDEXED_SERVERS` now, those Tap hears. Of any other, a member who
+  moved away among them, it can hold what was there at the move for ever. Their page, cards, card pictures, name and listing
+  are read from their PDS at each visit, once it says that it serves the account, and refused as `unavailable` while it does
+  not answer; what the index knows of the repo's revision still tells a PDS that is behind. An account the index has as
+  inactive stays hidden until the hourly look has asked its PDS. A move counts within `IDENTITY_CACHE_TTL_S`. People search leaves such an account out, and anyone
+  whose PDS cannot be told now; it asks about the 24 people of a page at most, from the same cached document as their handle.
+- When Tap reports an account inactive, and when the daily comparison finds one on another server, its rows are marked
+  `unconfirmed`: it may be changed where nobody here hears of it. They are confirmed as any other, by the PDS the account is
+  on, and never by a server that is not in `INDEXED_SERVERS`: the one that is read is the one that is looked up in it, and
+  a failed look-up confirms nothing. Marking them voids an answer that is under way (`comparison_due.version`). An inactive
+  account is not asked about; one that is active again is, 5 seconds after Tap reports it. An account the
+  comparison marked is asked about again after a minute, then ever less often, up to six hours apart, so search can find it that much later.
+  A row so marked loses the proof that Tap saw it written: a page its member had closed here and opened in another app is
+  closed again, and they are asked (`shared/documents/put-back.ts`).
 - A read the index cannot answer is `unavailable`, never a read from the PDS instead.
 - A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
   same transaction as its write, for the page job. Only `sh.unset.*` collections are indexed; space records never

@@ -241,6 +241,7 @@ async function world() {
   const publicProfiles = createPublicProfiles({
     ...(reads as object),
     index: createAppviewIndex(pool),
+    covers: () => true,
     narrowings: recorded,
   } as never);
   const api = processOf({ publicProfiles });

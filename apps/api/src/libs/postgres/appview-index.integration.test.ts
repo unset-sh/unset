@@ -33,7 +33,7 @@ const namesOf = (accounts: readonly (readonly [string, string, ...unknown[]])[],
 describe("the AppView index", () => {
   test("answers an indexed record, and misses one it has not got", async () => {
     await indexAda();
-    expect(await index.read(DID, "sh.unset.actor.profile", "self")).toEqual({
+    expect(await index.read(DID, "sh.unset.actor.profile", "self", true)).toEqual({
       state: "found",
       since: null,
       live: false,
@@ -42,11 +42,11 @@ describe("the AppView index", () => {
       value: { $type: "sh.unset.actor.profile", displayName: "Ada" },
     });
     // With the latest revision known of the repo: a PDS that is behind it cannot say that there is none.
-    expect(await index.read(DID, "sh.unset.actor.page", "self")).toEqual({
+    expect(await index.read(DID, "sh.unset.actor.page", "self", true)).toEqual({
       state: "missing",
       known: { newest: "3n3pfgfshrz2d", reached: "3n3pfgfshrz2d" },
     });
-    expect(await index.standing(DID)).toBe("unrecorded");
+    expect(await index.standing(DID, true)).toBe("unrecorded");
   });
 
   test("answers for several cards at once, each under the key it was asked for", async () => {
@@ -58,17 +58,20 @@ describe("the AppView index", () => {
         `INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
            VALUES ('${DID}', '${card}', '${key}', 'cid-${key}', '3n3pfgfshrz2d', '{"text":"${key}"}')`,
       );
-    expect(await index.readAll(DID, card, ["a", "gone", "b"])).toEqual([
+    expect(await index.readAll(DID, card, ["a", "gone", "b"], true)).toEqual([
       { state: "found", since: null, live: false, cid: "cid-a", rev: "3n3pfgfshrz2d", value: { text: "a" } },
       { state: "missing", known: { newest: "3n3pfgfshrz2d", reached: "3n3pfgfshrz2d" } },
       { state: "found", since: null, live: false, cid: "cid-b", rev: "3n3pfgfshrz2d", value: { text: "b" } },
     ]);
-    expect(await index.readAll(DID, profile, ["a", "self"])).toMatchObject([{ state: "missing" }, { state: "found" }]);
+    expect(await index.readAll(DID, profile, ["a", "self"], true)).toMatchObject([
+      { state: "missing" },
+      { state: "found" },
+    ]);
     await postgres.sql(
       database,
       `INSERT INTO appview.account (did, active, status) VALUES ('${DID}', false, 'takendown')`,
     );
-    expect(await index.readAll(DID, card, ["a", "gone"])).toEqual([{ state: "hidden" }, { state: "hidden" }]);
+    expect(await index.readAll(DID, card, ["a", "gone"], true)).toEqual([{ state: "hidden" }, { state: "hidden" }]);
   });
 
   test("opens a page with its account's standing, each record under the collection it was asked for", async () => {
@@ -80,7 +83,7 @@ describe("the AppView index", () => {
          VALUES ('${DID}', '${style}', 'self', 'cid-style', '3n3pfgfshrz2d', '{}'),
            ('${DID}', '${page}', 'other', 'cid-other', '3n3pfgfshrz2d', '{}')`,
     );
-    const open = () => index.open(DID, "self", [page, style, profile]);
+    const open = () => index.open(DID, "self", [page, style, profile], true);
     const records = [
       { state: "missing" },
       { state: "found", since: null, live: false, cid: "cid-style" },
@@ -109,8 +112,8 @@ describe("the AppView index", () => {
       );
     expect(await index.people("ada", 10, [])).toHaveLength(1);
     await mark(profile, true);
-    expect(await index.read(DID, profile, "self")).toMatchObject({ state: "missing" });
-    expect((await index.open(DID, "self", [profile])).records).toMatchObject([{ state: "missing" }]);
+    expect(await index.read(DID, profile, "self", true)).toMatchObject({ state: "missing" });
+    expect((await index.open(DID, "self", [profile], true)).records).toMatchObject([{ state: "missing" }]);
     expect(await index.people("ada", 10, [])).toEqual([]);
     // Nor by a page that says it is public: without any, theirs would read as public too.
     await mark(profile, false);
@@ -120,7 +123,10 @@ describe("the AppView index", () => {
          VALUES ('${DID}', '${page}', 'self', 'bafy', '3n3pfgfshrz2d', '{"visibility":"public"}', true)`,
     );
     // Its PDS answers for it only from the later of its own revision and the last delete on.
-    const since = async () => [await index.read(DID, page, "self"), (await index.open(DID, "self", [page])).records[0]];
+    const since = async () => [
+      await index.read(DID, page, "self", true),
+      (await index.open(DID, "self", [page], true)).records[0],
+    ];
     expect(await since()).toEqual(
       Array.from({ length: 2 }, () => ({
         state: "missing",
@@ -147,24 +153,24 @@ describe("the AppView index", () => {
       `INSERT INTO appview.account (did, active, status) VALUES ('${DID}', false, 'takendown')`,
     );
     for (const collection of ["sh.unset.actor.profile", "sh.unset.actor.page"])
-      expect(await index.read(DID, collection, "self")).toEqual({
+      expect(await index.read(DID, collection, "self", true)).toEqual({
         state: "hidden",
       });
-    expect(await index.standing(DID)).toBe("inactive");
+    expect(await index.standing(DID, true)).toBe("inactive");
     await postgres.sql(database, `UPDATE appview.account SET active = true WHERE did = '${DID}'`);
-    expect(await index.standing(DID)).toBe("active");
-    expect(await index.read(DID, "sh.unset.actor.profile", "self")).toMatchObject({ state: "found" });
+    expect(await index.standing(DID, true)).toBe("active");
+    expect(await index.read(DID, "sh.unset.actor.profile", "self", true)).toMatchObject({ state: "found" });
   });
 
   test("says it cannot answer rather than that a record is missing", async () => {
     const closed = await postgres.connectAs(database, "backend", 1);
     await closed.close();
     const down = createAppviewIndex(closed);
-    expect(await down.read(DID, "sh.unset.actor.profile", "self")).toEqual({
+    expect(await down.read(DID, "sh.unset.actor.profile", "self", true)).toEqual({
       state: "unavailable",
     });
-    expect(await down.standing(DID)).toBe("unavailable");
-    expect(await down.open(DID, "self", ["sh.unset.actor.page"])).toEqual({
+    expect(await down.standing(DID, true)).toBe("unavailable");
+    expect(await down.open(DID, "self", ["sh.unset.actor.page"], true)).toEqual({
       standing: "unavailable",
       records: [{ state: "unavailable" }],
     });
@@ -325,8 +331,8 @@ describe("the AppView index", () => {
       expect(await index.people("ada", 10, [])).toHaveLength(1);
       await postgres.sql(database, `INSERT INTO ${into}${into.endsWith("VALUES") ? "(" : ""}'${DID}')`);
       expect(await index.people("ada", 10, [])).toEqual([]);
-      expect(await index.standing(DID)).toBe("erased");
-      expect(await index.read(DID, "sh.unset.actor.profile", "self")).toEqual({ state: "hidden" });
+      expect(await index.standing(DID, true)).toBe("erased");
+      expect(await index.read(DID, "sh.unset.actor.profile", "self", true)).toEqual({ state: "hidden" });
     },
   );
 
@@ -337,8 +343,8 @@ describe("the AppView index", () => {
       `INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
          VALUES ('${did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{}')`,
     );
-    expect(await index.standing(did)).toBe("unrecorded");
-    expect(await index.read(did, "sh.unset.actor.profile", "self")).toEqual({
+    expect(await index.standing(did, true)).toBe("unrecorded");
+    expect(await index.read(did, "sh.unset.actor.profile", "self", true)).toEqual({
       state: "found",
       since: null,
       live: false,
@@ -347,8 +353,8 @@ describe("the AppView index", () => {
       value: {},
     });
     await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${did}')`);
-    expect(await index.standing(did)).toBe("erased");
-    expect(await index.read(did, "sh.unset.actor.profile", "self")).toEqual({
+    expect(await index.standing(did, true)).toBe("erased");
+    expect(await index.read(did, "sh.unset.actor.profile", "self", true)).toEqual({
       state: "hidden",
     });
   });

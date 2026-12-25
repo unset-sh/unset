@@ -21,11 +21,19 @@ These are the settings that nothing else documents. Ranges are in `config.ts`. T
 | `IDENTITY_ABSENT_TTL_S`                               | api                          | 60                    | How long "no such account or handle" is remembered                                |
 | `IDENTITY_CACHE_MAX`                                  | api                          | 10000                 | Entries in each in-process identity cache, for members and for everyone else each |
 | `IDENTITY_DNS_TIMEOUT_MS`, `IDENTITY_HTTP_TIMEOUT_MS` | api                          | 3000, 5000            | Handle and DID lookups                                                            |
+| `INDEXED_SERVERS`                                     | api                          | empty                 | Public host names of the PDSes Tap hears, as below                                |
 | `IMAGE_WORKER_TIMEOUT_MS`                             | api                          | 30000                 | One conversion by the image worker                                                |
 | `CHAT_PAGE_DIR`                                       | chat-door                    | `/app/apps/chat/dist` | The built chat page. In production it must hold `index.html`                      |
 | `TAP_ADMIN_PASSWORD`                                  | indexer, api                 | none                  | Secret, 64 hex characters. Tap's admin password. The indexer needs it             |
 | `PG_INDEXER_PASSWORD`                                 | api                          | none                  | Secret. With it the API compares the index with the data servers                  |
 | `TAP_URL`                                             | api                          | none                  | With both above, the API reads Tap's channel, in the indexer's place              |
 | `LISTEN_PORT`                                         | plugin-runner                | 8080                  | Where the API reaches the runner                                                  |
+
+**`INDEXED_SERVERS`** says which accounts the index of public records is believed for: those whose PDS is one of these hosts
+now. Name the PDSes that write to the relay Tap reads (`TAP_RELAY_URL`), and no others: a host that is only reachable
+(`INTERNAL_HOSTS`) may be one Tap never hears of, and what the index has of its accounts can be old for good. The API cannot
+work them out, as Tap's own settings hold an address inside the stack. When a server is added to the relay or taken off
+it, change this too. Left empty, no server is covered: every public page is read from its member's PDS at each visit, which is
+right where no Tap runs, and slower. **People search then finds nobody**, as it has nothing but the index. The API logs `index.no_servers` once at each start then.
 
 There is no `.env.example`. `deploy/environments/staging/staging.env.example` lists only the image digests.

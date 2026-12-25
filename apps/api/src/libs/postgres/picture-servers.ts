@@ -1,17 +1,22 @@
 // Whose own data server may be asked for a picture (`PictureServersPort`), from what is known here: nobody is asked
 // before this answers. An account that is erased here, being erased, or not served by its host (then
 // for all but its owner) is refused first, whatever a table still holds of it. Known is an account whose profile is in the AppView index,
-// also while nobody confirmed it, or one that signed in here: the index does not hear of an account on every server, and then holds no word of whether its
-// host serves it.
+// also while nobody confirmed it, or one that signed in here. The index does not hear of an account on every server, and
+// what it last heard of one that has moved can be old, so it says that a host serves an account only while it hears of it.
 // As `backend`, which reads these tables. Raw SQL: one answer from several tables, which the builder has no FROM for.
 import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import type { PictureServersPort } from "../../modules/image/contracts.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { PROFILE_COLLECTION } from "../../shared/records/profile.ts";
 import { MAIN_PAGE } from "../../shared/documents/visibility.ts";
 import type { Pool } from "./pool.ts";
 
-export function createPictureServers(pool: Pool): PictureServersPort {
+/**
+ * `covered`: whether Tap listens to the server the account is on now, asked of a member it has reported. Throws when
+ * nobody can tell where the account is, and so does `mayAsk` then.
+ */
+export function createPictureServers(pool: Pool, covered: (did: Did) => Promise<boolean>): PictureServersPort {
   const db = createDb(pool);
   return {
     async mayAsk(did) {
@@ -26,7 +31,7 @@ export function createPictureServers(pool: Pool): PictureServersPort {
       if (row.leaving) return "never";
       if (row.inactive) return "owner_only";
       if (!row.known) return "unknown";
-      return row.recorded ? "yes" : "once_active";
+      return row.recorded && (await covered(did)) ? "yes" : "once_active";
     },
   };
 }

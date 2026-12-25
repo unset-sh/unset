@@ -28,10 +28,10 @@ const indexOf = (records: Record<string, unknown>, standing: Standing): AppviewI
       : { state: "missing" };
   return {
     read,
-    readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => read(did, collection, rkey))),
+    readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => read(did, collection, rkey, true))),
     // Through `read` as it is then, so a test that says how a record reads says it here too.
     async open(did, rkey, collections) {
-      return { standing, records: await Promise.all(collections.map((each) => this.read(did, each, rkey))) };
+      return { standing, records: await Promise.all(collections.map((each) => this.read(did, each, rkey, true))) };
     },
     standing: async () => standing,
     people: async () => [],
@@ -75,7 +75,7 @@ describe("a member who deleted their unset.sh account", () => {
     const index = indexOf({}, standing);
     return {
       asked,
-      profiles: createPublicProfiles({ fetch, identity: identityOver({ fetch }), index }),
+      profiles: createPublicProfiles({ fetch, identity: identityOver({ fetch }), index, covers: () => true }),
     };
   };
 
@@ -119,7 +119,7 @@ describe("an account its host does not serve", () => {
     };
     return {
       asked,
-      profiles: createPublicProfiles({ fetch, identity: identityOver({ fetch }), index }),
+      profiles: createPublicProfiles({ fetch, identity: identityOver({ fetch }), index, covers: () => true }),
     };
   };
 
@@ -223,7 +223,7 @@ describe("a page the index has and nobody has confirmed", () => {
               ...(collection === "sh.unset.actor.page" ? { known: { newest: SINCE, reached: SINCE } } : {}),
             },
     };
-    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index });
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index, covers: () => true });
   };
   const older = "3n3pfgfshrz2d";
 
@@ -256,7 +256,7 @@ describe("the member's look", () => {
       return pds(url.searchParams.get("collection") ?? "");
     };
     const index = indexOf(indexed, "active");
-    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index });
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index, covers: () => true });
   };
   const page = { "sh.unset.actor.profile": { displayName: "Ada" }, "sh.unset.actor.page": { cards: [] } };
   const record = (value: unknown) =>
@@ -328,7 +328,8 @@ describe("an account without a profile", () => {
       return pds?.(collection) ?? Response.json({ error: "RecordNotFound", message: "no record" }, { status: 400 });
     };
     const identity = identityOver({ fetch, txt: async () => [`did=${DID}`] });
-    return { asked, profiles: createPublicProfiles({ fetch, identity, index: indexOf(records, standing) }) };
+    const index = indexOf(records, standing);
+    return { asked, profiles: createPublicProfiles({ fetch, identity, index, covers: () => true }) };
   };
 
   test("is no member's, with or without a page, and no profile is made up for it", async () => {
@@ -417,7 +418,7 @@ describe("the member's picture", () => {
       "sh.unset.actor.page": { cards: [], visibility: "public" },
     };
     const index = indexOf(records, "active");
-    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index }).read(DID);
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index, covers: () => true }).read(DID);
   };
 
   test("is named when they chose it, and not when it is a stored generated avatar", async () => {
@@ -441,7 +442,7 @@ describe("a handle", () => {
     };
     const page = { "sh.unset.actor.profile": { displayName: "Ada" }, "sh.unset.actor.page": { cards: [] } };
     const index = indexOf(page, "active");
-    return createPublicProfiles({ fetch, identity: identityOver({ fetch, txt }, { now }), index });
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch, txt }, { now }), index, covers: () => true });
   };
   const silent = () => Promise.reject(new NetGuardError("egress.dns_timeout"));
 
@@ -479,6 +480,60 @@ describe("a handle", () => {
   });
 });
 
+describe("an account that moved from the servers the index hears of", () => {
+  /** An account the index last heard of at `standing`, on a server it does not hear of now; undefined when nobody can tell. */
+  const movedTo = (standing: Standing, pds: string | undefined) => {
+    const told: boolean[] = [];
+    const index = indexOf({ "sh.unset.actor.profile": { displayName: "Ada" } }, standing);
+    let lookups = 0;
+    const identity = identityOver({
+      fetch: async () => Response.json(didDocument(DID, "https://owner.test", ["ada.unset.sh"])),
+      txt: async () => [`did=${DID}`],
+    });
+    const profiles = createPublicProfiles({
+      fetch: async () => new Response("", { status: 503 }),
+      identity: {
+        resolve: identity.resolve,
+        pdsOf: async () => {
+          lookups += 1;
+          if (pds === undefined) throw new Error("the directory is away");
+          return new URL(pds);
+        },
+      },
+      index: {
+        ...index,
+        standing: async (_did, covered) => {
+          told.push(covered);
+          return standing === "active" && !covered ? "unrecorded" : standing;
+        },
+      },
+      covers: () => false,
+    });
+    return { profiles, told, lookups: () => lookups };
+  };
+
+  test.each(["https://owner.test", undefined])(
+    "has no profile once erased here, whatever its server (%s), which nobody is asked for",
+    async (pds) => {
+      const { profiles, lookups } = movedTo("erased", pds);
+      expect(await profiles.hasProfile(DID)).toBe("no");
+      expect(await profiles.identity(DID)).toEqual({ ok: false, reason: "not_found" });
+      expect(lookups()).toBe(0);
+    },
+  );
+
+  test("may or may not have a profile while nobody can tell where it is, whatever was heard last", async () => {
+    expect(await movedTo("active", undefined).profiles.hasProfile(DID)).toBe("unknown");
+  });
+
+  test("is named by its identity as one never heard of, without a second question for its server", async () => {
+    const { profiles, told, lookups } = movedTo("active", undefined);
+    expect(await profiles.identity(DID)).toMatchObject({ ok: true, did: DID });
+    expect(told.at(-1)).toBe(false);
+    expect(lookups()).toBe(0);
+  });
+});
+
 describe("a member's display name alone", () => {
   const NAMED = {
     "sh.unset.actor.profile": { displayName: " Ada " },
@@ -489,7 +544,7 @@ describe("a member's display name alone", () => {
     const index = indexOf(records, standing);
     const read: AppviewIndex["read"] = (did, collection, rkey) => {
       reads.push(collection);
-      return index.read(did, collection, rkey);
+      return index.read(did, collection, rkey, true);
     };
     const pds: string[] = [];
     const made = createPublicProfiles({
@@ -502,6 +557,7 @@ describe("a member's display name alone", () => {
         pdsOf: async () => new URL("https://pds.test"),
       },
       index: { ...index, read },
+      covers: () => true,
       narrowings: { of: () => Promise.reject(new Error("not asked for")) },
     });
     return { name: await made.displayName(DID), reads, pds };

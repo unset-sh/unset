@@ -324,7 +324,8 @@ more, allowing an agent, and showing a community's waiting requests to who may a
   when the member's own repo has a profile and says it is public, and `shared/authz/public-page.ts` lets a visitor read it.
 - **Images:** adding a picture to one's own page is changing one's profile, so the upload asks the authorizer about
   the profile. Both reads fetch only for a member, by their profile or a sign-in here (`PictureServersPort`), so no one can make the API
-  fetch from any DID's PDS. A member whose account the index has not heard of is asked about at their own PDS first
+  fetch from any DID's PDS. A member whose account the index has not heard of, or does not hear of now as it is on a server
+  outside `INDEXED_SERVERS`, is asked about at their own PDS first
   (`com.atproto.sync.getRepoStatus`): no picture while it says it does not serve them, and `pds_unreachable` while it
   does not say, as for their profile.
 - **Plugins:** installing and removing change what a plugin may read, so they need `manage_security`; installing or

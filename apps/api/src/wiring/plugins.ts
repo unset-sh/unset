@@ -29,7 +29,6 @@ import { createConsentUpkeep } from "../modules/plugins/consents.ts";
 import { createSpaceValues, VALUE_WRITES_PER_HOUR } from "../modules/plugins/space-values.ts";
 import { createStoredValues } from "../modules/plugins/stored.ts";
 import { createNotificationSettingsService } from "../modules/preferences/notification-settings/service.ts";
-import { pluginBookmarks } from "./plugin-bookmarks.ts";
 import { pluginNotices } from "./plugin-notices.ts";
 import type { Bookmarks } from "../modules/bookmarks/service.ts";
 import type { Communities } from "./communities.ts";
@@ -171,7 +170,7 @@ export function wirePlugins(
               ...(noticeLimit === undefined ? {} : { limit: noticeLimit }),
               wants: notificationSettings.wants,
             }),
-            saveBookmark: pluginBookmarks(bookmarks),
+            saveBookmark: bookmarks.addFor,
           },
         });
   const events =

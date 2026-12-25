@@ -23,6 +23,7 @@ async function claimNext(tx: Tx, count: number, order: SQL): Promise<readonly st
   // Chosen once: as a subquery Postgres may run it again for each account, and each time it finds `count` others.
   const rows = await tx.execute<{ did: string }>(sql`
     WITH next AS MATERIALIZED (SELECT did FROM appview.comparison_due c WHERE due_at <= now()
+      AND NOT EXISTS (SELECT 1 FROM appview.account a WHERE a.did = c.did AND NOT a.active)
       ORDER BY ${order} LIMIT ${count} FOR UPDATE SKIP LOCKED)
     UPDATE appview.comparison_due d SET attempts = attempts + 1,
       due_at = now() + LEAST(interval '1 minute' * power(2, LEAST(attempts, 10)), interval '6 hours')
@@ -39,7 +40,8 @@ export function createComparisonDue(pool: Pool) {
     /**
      * Up to `count` accounts that are due: a quarter of them those due the longest, whatever for, so that nobody waits
      * for ever, then those with an unconfirmed record first. Each is due again in a minute, then after twice as long each
-     * time, up to six hours, unless a comparison of it goes through.
+     * time, up to six hours, unless a comparison of it goes through. One its host does not serve waits until it is active
+     * again, as nobody would answer.
      */
     claim: (count: number, limit: Limit): Promise<readonly string[]> =>
       transactionWithin(db, limit, async (tx) => {
