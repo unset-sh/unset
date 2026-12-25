@@ -207,7 +207,12 @@ const CURSOR = "1796630400000000_0b0b0b0b-0000-4000-8000-000000000001";
 const shows = (over: object, form: object | null = null) =>
   render(Page, { props: { data: { ...listed, filter: "all", ...over }, form } as unknown as Props });
 const some = (seen: boolean, next: string | null = null) => ({
-  inbox: { ...listed.inbox, next, entries: listed.inbox.entries.map((each) => ({ ...each, seen })) },
+  inbox: {
+    ...listed.inbox,
+    count: seen ? 0 : 2,
+    next,
+    entries: listed.inbox.entries.map((each) => ({ ...each, seen })),
+  },
 });
 const markForm = (container: HTMLElement) => container.querySelector('form[action*="?/seen"]');
 
@@ -235,12 +240,29 @@ test("with nothing unread there is nothing to mark, but entries further back may
   expect(markForm(shows(some(true, CURSOR)).container)).not.toBeNull();
 });
 
-test("what the list says after marking decides what the page says of it", () => {
-  const { unmount } = shows(some(true), { seen: true });
-  expect(screen.getByText("Everything is marked as read.")).toBeInTheDocument();
-  unmount();
-  shows(some(false), { seen: true });
-  expect(screen.getByText("Some notifications are still unread.")).toBeInTheDocument();
+test.each([
+  ["all of it is read and the list ends here", some(true), "Everything is marked as read."],
+  ["one listed is unread", some(false), "Some notifications are still unread."],
+  // 50 read ones here and unread ones further back: the entry named was gone, so the server marked nothing.
+  [
+    "the count says that older ones are unread",
+    { inbox: { ...some(true, CURSOR).inbox, count: 3 } },
+    "Some notifications are still unread.",
+  ],
+  [
+    "older ones are not counted, as one may be kept off the badge",
+    some(true, CURSOR),
+    "The notifications listed here are marked as read.",
+  ],
+  [
+    "some are held back",
+    { inbox: { ...some(true).inbox, heldBack: true } },
+    "The notifications listed here are marked as read.",
+  ],
+])("after marking, where %s, the page says just that", (_what, over, text) => {
+  shows(over, { seen: true });
+  expect(screen.getByText(text)).toBeInTheDocument();
+  expect(screen.getAllByText(/marked as read\.|still unread/)).toHaveLength(1);
 });
 
 test("older notifications are a link away with the filter kept, and the way back to the newest too", () => {

@@ -2173,31 +2173,28 @@ describe("the app shell", () => {
   });
 
   test("the_notifications_page_marks_nothing_until_the_member_does_without_script", async () => {
-    const id = "00000000-0000-4000-8000-000000000001";
-    state.notifications = [
-      {
-        id,
-        reason: "sign_in",
-        topic: null,
-        text: null,
-        plugin: null,
-        place: null,
-        sentAt: "2026-11-28T06:30:25.000Z",
-        seen: false,
-      },
-    ];
+    const common = { reason: "sign_in", topic: null, text: null, plugin: null, place: null, seen: false };
+    const idOf = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    const id = idOf(7);
+    // More than the bell's five.
+    state.notifications = [7, 6, 5, 4, 3, 2, 1].map((n) => ({
+      ...common,
+      id: idOf(n),
+      sentAt: `2026-11-28T06:30:2${n}.000Z`,
+    }));
     const browser = await signedIn();
     const home = await browser.call("/home");
     expect(home.status).toBe(200);
-    expect(home.body).toContain("Notifications, 1 waiting");
+    expect(home.body).toContain("Notifications, 7 waiting");
     expect(home.body).toContain("New sign-in to your account");
+    expect(home.body).not.toContain("?/seen");
     const inbox = await browser.call("/notifications");
     expect(inbox.status).toBe(200);
     expect(inbox.body).toContain("New sign-in to your account");
     const marks = () => state.calls.filter((call) => call.path === "/me/notifications/seen");
     expect((await browser.call("/notifications?f=unread")).body).toContain("New sign-in to your account");
     expect(marks()).toEqual([]);
-    expect((await browser.call("/home")).body).toContain("Notifications, 1 waiting");
+    expect((await browser.call("/home")).body).toContain("Notifications, 7 waiting");
     const said = await browser.send("/notifications?/seen", { form: { upTo: id } });
     expect([said.status, said.body.includes("Everything is marked as read.")]).toEqual([200, true]);
     expect(marks().map((call) => [call.body, call.authorization?.startsWith("Bearer ")])).toEqual([
@@ -2206,7 +2203,8 @@ describe("the app shell", () => {
     expect((await browser.call("/home")).body).not.toContain("waiting");
     const dismissed = await browser.send("/notifications?/dismiss", { form: { id } });
     expect([dismissed.status, dismissed.headers.location]).toEqual([303, "/notifications"]);
-    expect(state.notifications).toEqual([]);
+    expect(state.notifications).toHaveLength(6);
+    state.notifications = [];
     expect((await browser.call("/notifications")).body).toContain("No notifications yet");
   });
 

@@ -1,7 +1,7 @@
 <!--
   The notifications page. Rows and filters are links, so both work with no script. Pending friend requests
   are rows too, answered in their detail. The server filters before it pages, so each filter has older pages of its own.
-  Looking marks nothing: an entry stays unread until "Mark all as read", or until the bell was opened.
+  Looking marks nothing: an entry stays unread until "Mark all as read".
 -->
 <script lang="ts">
   import { asOpened } from "#lib/shell/opened-for.ts";
@@ -43,6 +43,18 @@
   const newest = $derived(isWholeInbox(filter, data.older) ? inbox?.entries[0] : undefined);
   /** Whether an entry is unread, as far as the page can tell: older pages may hold some. */
   const mayHaveUnread = $derived(inbox !== null && (inbox.next !== null || inbox.entries.some((entry) => !entry.seen)));
+  /**
+   * What the list, read again after marking, shows of it. The server marks nothing when the entry named is gone or one
+   * before it is still held back, and its count leaves out senders kept off the badge, so only a list that ends here
+   * speaks for everything.
+   */
+  const markedText = $derived.by(() => {
+    if (inbox === null) return null;
+    if (inbox.count > 0 || inbox.entries.some((entry) => !entry.seen)) return "Some notifications are still unread.";
+    return inbox.next === null && !inbox.heldBack
+      ? "Everything is marked as read."
+      : "The notifications listed here are marked as read.";
+  });
   const chosen = $derived(inbox?.entries.find((entry) => entry.id === data.chosen) ?? null);
   const chosenRequest = $derived(requests.find((request) => `${request.kind}:${request.did}` === data.request) ?? null);
   const open = $derived(chosen !== null || chosenRequest !== null);
@@ -176,15 +188,9 @@
   {/each}
 </nav>
 
-<!-- Always on the page, so a change of its text is read out. What the list says now decides, not that the post went through. -->
-<div role="status" data-marked class="text-sm text-muted-foreground">
-  {#if form && "seen" in form && inbox !== null}
-    <p class="mb-4">
-      {inbox.entries.some((entry) => !entry.seen)
-        ? "Some notifications are still unread."
-        : "Everything is marked as read."}
-    </p>
-  {/if}
+<!-- Always on the page, so a change of its text is read out. -->
+<div role="status" class="text-sm text-muted-foreground">
+  {#if form && "seen" in form && markedText !== null}<p class="mb-4">{markedText}</p>{/if}
 </div>
 
 {#if form?.error && !("answered" in form) && !answerFailed}

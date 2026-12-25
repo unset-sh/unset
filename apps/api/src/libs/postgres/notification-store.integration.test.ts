@@ -193,6 +193,21 @@ describe("notification store", () => {
     expect(await unread(alice)).toEqual([late]);
   });
 
+  test("marking up to an entry that is gone marks nothing, and the count on a page of seen ones still says so", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    const phone = member(at(0), alice.userId);
+    await store.insert(alice.userId, { reason: "sign_in" }, at(1));
+    const [, , named] = await sent(alice, [2, 3]);
+    if (named === undefined) throw new Error("not stored");
+    // The phone saw all of it, which leaves the older security notice unread here.
+    await store.markSeen(phone, named);
+    await store.dismiss(phone, [named]);
+    await store.markSeen(alice, named);
+    const page = await store.list(alice, 1);
+    expect([page.entries.map(({ seen }) => seen), page.unseen]).toEqual([[true], 1]);
+  });
+
   test("a cursor tells entries of the same moment apart", async () => {
     const store = listingEntries();
     const alice = member(at(0));

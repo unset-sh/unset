@@ -1,5 +1,4 @@
-// GET and POST /notifications: the inbox, dismissing entries, and marking them read up to the newest one shown, from the
-// page's own button or when the bell opens.
+// GET and POST /notifications: the inbox, dismissing entries, and marking them read up to the newest one shown.
 import { fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { notificationsOf } from "#lib/server/bell.ts";
@@ -14,7 +13,7 @@ const PAGE_LIMIT = 50;
 /** An answer to a request that is not the one that waits now, or that no longer waits. */
 const REQUEST_CHANGED = "That request has changed or is gone, so nothing was done.";
 
-/** Looking changes nothing: what is read is marked by the member's own "Mark all as read", or by opening the bell. */
+/** Looking changes nothing: what is read is marked by the member's own "Mark all as read" alone. */
 export const load: PageServerLoad = async ({ url, locals, cookies }) => {
   const member = memberOf(locals);
   const chosen = url.searchParams.get("n");
@@ -29,14 +28,15 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     .catch(() => null);
   const listed =
     filter === "requests"
-      ? { entries: [], next: null, heldBack: false }
+      ? { entries: [], count: 0, next: null, heldBack: false }
       : notificationsOf(member, locals.deadline, cookies, PAGE_LIMIT, {
           ...(filter === "all" ? {} : { filter }),
           ...(older === null ? {} : { after: older }),
         });
   const [list, requests] = await Promise.all([listed, asked]);
   return {
-    inbox: list === null ? null : { entries: list.entries, next: list.next, heldBack: list.heldBack },
+    inbox:
+      list === null ? null : { entries: list.entries, count: list.count, next: list.next, heldBack: list.heldBack },
     requests: requests?.ok
       ? requests.inbox.requests.map((each) =>
           only(each, "did", "handle", "lastHandle", "displayName", "kind", "createdAt", "newMember", "request"),
@@ -84,7 +84,7 @@ export const actions = {
       return fail(ERROR_CODES[answered.code].status, { error: shown(answered, cookies), did, request: shownRequest });
     return { answered: { did, request: shownRequest, approved, ...(answered.waiting && { waiting: true }) } };
   },
-  /** Marks everything up to the newest entry shown as read: "Mark all as read", and the bell once it opens. */
+  /** Marks everything up to the newest entry shown as read. */
   seen: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const upTo = single(await request.formData(), "upTo");
