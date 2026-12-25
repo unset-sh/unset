@@ -47,6 +47,7 @@ function app(overrides: Record<string, unknown> = {}) {
     },
     now: () => new Date(Date.UTC(2026, 11, 9, 0, 0, second++)).toISOString(),
     newKey: () => `3mzz${String(state.newKeys++).padStart(9, "2")}`,
+    recordKeyAt: (at, clockId) => `${at}-${clockId}`,
     pluginLimit: async () => "within",
     serialize: (_did, work) => work(),
   });

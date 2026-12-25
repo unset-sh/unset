@@ -1,6 +1,7 @@
 // A member's bookmarks as Lexicon Community's bookmark records (https://tangled.org/lexicon.community/lexicons), kept in
 // their private space: other apps write this record to the public repository, unset never does. Every write to a member's
 // bookmarks runs under one lock, so no other write of unset's comes between what it read and what it does.
+import { createHash } from "node:crypto";
 import { isTidString } from "@unset-sh/lexicons";
 import { community } from "@unset-sh/lexicons/community";
 import type { Did } from "../../shared/identity/index.ts";
@@ -49,6 +50,8 @@ export type BookmarkPorts = {
   readonly now: () => string;
   /** A new TID. */
   readonly newKey: () => string;
+  /** The TID of one moment and clock id, 0 to 1023: the same for the same two. */
+  readonly recordKeyAt: (microseconds: number, clockId: number) => string;
   /** Counts one save by `plugin` for `member` in the hour's limit; `unavailable` when it cannot be counted. */
   readonly pluginLimit: (member: Did, plugin: string) => Promise<"within" | "over" | "unavailable">;
   /** Runs `work` while no other write to the member's bookmarks runs, in any API process. */
@@ -56,7 +59,10 @@ export type BookmarkPorts = {
 };
 
 export type SaveFailure = StoreFailure | "bookmarks_full" | "invalid";
-export type PluginSaveFailure = StoreFailure | "bookmarks_full" | "rate_limited" | "unavailable" | "denied";
+/** What a plugin's save came to; `unavailable` when it could not be counted, read or written. */
+type PluginSave = "saved" | "invalid" | "full" | "rate_limited" | "denied" | "unavailable";
+/** What a plugin was run for, and when that was, in epoch milliseconds: the same when it is run for it again. */
+type Cause = { readonly id: string; readonly at: number };
 
 type Held = {
   readonly key: string;
@@ -104,7 +110,7 @@ function placeOf(cursor: string): Pick<Held, "at" | "key"> | null {
   return at === undefined || key === undefined ? null : { at: Number(at), key };
 }
 
-export function createBookmarks({ own, now, newKey, pluginLimit, serialize }: BookmarkPorts) {
+export function createBookmarks({ own, now, newKey, recordKeyAt, pluginLimit, serialize }: BookmarkPorts) {
   /**
    * Saves `target` and answers its bookmark; one already saved is answered as it is. `key` is the TID the caller keeps
    * for this save: sent again with it, a save whose answer was lost is the same record, even when the first lands late.
@@ -184,29 +190,45 @@ export function createBookmarks({ own, now, newKey, pluginLimit, serialize }: Bo
   }
 
   /**
-   * Saves `target` for `plugin`, the only thing a plugin may do with bookmarks. The answer carries no key, and each
+   * The record key of `plugin`'s bookmark of `subject`: the same each time the call is made for one `cause`, by the
+   * plugin again or by an event Core runs again. It is a TID (https://atproto.com/specs/tid) in the second the cause
+   * was, with 30 bits of the call's digest as its microseconds and clock id.
+   */
+  function pluginKey(me: Did, plugin: string, subject: string, { id, at }: Cause): string {
+    const digest = createHash("sha256")
+      .update(JSON.stringify([me, plugin, id, subject]))
+      .digest();
+    const microseconds = Math.floor(at / 1000) * 1_000_000 + (digest.readUInt32BE(0) % 1_000_000);
+    return recordKeyAt(microseconds, digest.readUInt32BE(4) % 1024);
+  }
+
+  /**
+   * Saves `subject` for `plugin`, the only thing a plugin may do with bookmarks. The answer carries no key, and each
    * refusal comes before the look for a saved one: a key's TID, or a refusal only new targets get, would tell the
-   * plugin what the member saved. `key` is the call's own, the same when it is made again, so a write that lands late is
-   * the same record. `allowed` is asked last, right before the write.
+   * plugin what the member saved. A write that lands late is the same record as the call made again. `allowed` is asked
+   * last, right before the write.
    */
   async function addFor(
     me: Did,
     plugin: string,
-    target: Target,
-    key: string,
+    subject: string,
+    cause: Cause,
     allowed: () => Promise<boolean>,
-  ): Promise<Result<undefined, PluginSaveFailure>> {
+  ): Promise<PluginSave> {
+    const target = parseTarget(subject);
+    if (target === null) return "invalid";
     const counted = await pluginLimit(me, plugin);
-    if (counted !== "within") return { ok: false, failure: counted === "over" ? "rate_limited" : "unavailable" };
+    if (counted !== "within") return counted === "over" ? "rate_limited" : "unavailable";
     return serialize(me, async () => {
       const held = await own.list(me, COMMUNITY_BOOKMARK);
-      if (!held.ok) return held;
-      if (held.value.length >= RECORD_LIMIT) return { ok: false, failure: "bookmarks_full" };
-      if (!(await allowed())) return { ok: false, failure: "denied" };
-      if (oldestOfEach(held.value).some(({ subject }) => subject === target.uri)) return { ok: true, value: undefined };
+      if (!held.ok) return "unavailable";
+      if (held.value.length >= RECORD_LIMIT) return "full";
+      if (!(await allowed())) return "denied";
+      if (oldestOfEach(held.value).some((saved) => saved.subject === target.uri)) return "saved";
+      const key = pluginKey(me, plugin, subject, cause);
       // A key that holds another target stays that target's.
       const put = await write(me, target, held.value.some(({ rkey }) => rkey === key) ? newKey() : key);
-      return put.ok ? { ok: true, value: undefined } : put;
+      return put.ok ? "saved" : "unavailable";
     });
   }
 

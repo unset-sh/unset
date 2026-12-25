@@ -29,6 +29,7 @@ import {
   createPrivateRecords,
   createSpaceCardRepo,
   newRecordKey,
+  recordKeyAt,
 } from "../libs/atproto/pds/space-repo.ts";
 import { createPublicImages } from "../libs/atproto/public-image.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
@@ -325,6 +326,7 @@ async function world() {
         own: createPrivateRecords(pdsCall),
         now: () => NOW,
         newKey: newRecordKey,
+        recordKeyAt,
         pluginLimit: () => Promise.resolve("within"),
         serialize: (_did, work) => work(),
       }),

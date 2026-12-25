@@ -20,7 +20,7 @@ import { createBookmarks } from "../modules/bookmarks/service.ts";
 import { memoryRecords } from "../modules/bookmarks/test-records.ts";
 import { createPlugins } from "../modules/plugins/broker.ts";
 import { memoryData, neverOff } from "../modules/plugins/test-ports.ts";
-import { newRecordKey } from "../libs/atproto/pds/space-repo.ts";
+import { newRecordKey, recordKeyAt } from "../libs/atproto/pds/space-repo.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
 import { startTestRunner, type TestRunner } from "../libs/plugin-sandbox/test-runner.ts";
@@ -29,7 +29,6 @@ import { createNotificationStore } from "../libs/postgres/notification-store.ts"
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createLogger } from "../shared/log/index.ts";
-import { pluginBookmarks } from "../wiring/plugin-bookmarks.ts";
 import { pluginNotices } from "../wiring/plugin-notices.ts";
 import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
@@ -122,6 +121,7 @@ beforeAll(async () => {
     own: space.own,
     now: () => new Date((clock += 1_000)).toISOString(),
     newKey: newRecordKey,
+    recordKeyAt,
     pluginLimit: async () => "within",
     serialize: (_did, work) => work(),
   });
@@ -157,7 +157,7 @@ beforeAll(async () => {
             store: createNotificationStore(pool),
             wants: async () => true,
           }),
-          saveBookmark: pluginBookmarks(bookmarks),
+          saveBookmark: bookmarks.addFor,
         },
       }),
     }),
