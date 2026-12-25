@@ -862,9 +862,9 @@ const forKeys = (client: Client, did: Did): Client =>
     did,
   );
 
-/** Each page of the records the member wrote to `collection` in `space`. */
+/** Each page of the records the member wrote to `collection` in `space`; it throws where the list has no clear end. */
 const spacePages = (client: Client, space: string, collection: string) =>
-  spaceRecords(client, space, collection, erasureAllowance());
+  spaceRecords(client, space, collection, erasureAllowance(), false, true);
 
 /** How many pages one collection is emptied by, at most. */
 const MOST_PAGES = 2_000;
@@ -1034,7 +1034,7 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>, keepi
   for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
     if (type === PRIVATE_SPACE) continue;
     for (const space of await allSpaces(client, did, type)) {
-      const pages = spaceMembers(client, space, erasureAllowance());
+      const pages = spaceMembers(client, space, erasureAllowance(), true);
       for await (const page of pages)
         await clear(
           (page as Member[]).map((member) => member.did),
@@ -1153,7 +1153,7 @@ export function createMemberRecordsCleanup(
         for (const collection of await publicOnes()) {
           await orLeave(collection, undefined, refusedInPublic, () =>
             emptied(
-              () => publicRecords(forKeys(client, did), collection),
+              () => publicRecords(forKeys(client, did), collection, undefined, true),
               async (page) => {
                 await keeping.starting();
                 for (const rkeys of chunks(keysOf(page))) {

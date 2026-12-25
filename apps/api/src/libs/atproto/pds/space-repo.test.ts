@@ -22,6 +22,7 @@ import {
 import type { CardRepo } from "../../../shared/documents/card-repo.ts";
 import { SpaceRulesError } from "./pds-errors.ts";
 import { type DocumentWrite, documentCommit } from "../../../shared/documents/page-commit.ts";
+import { UnclearEndError } from "../listing.ts";
 import { applyWrites, context } from "./space-client.ts";
 import { createPdsCall, type PdsResult } from "./pds-call.ts";
 import { memberClient } from "./repo-client.ts";
@@ -753,7 +754,8 @@ describe("a member's chat key copy in their private space", () => {
 });
 
 describe("erasing a member's records", () => {
-  test("their requests and notices in the inboxes of the people they dealt with go first", async () => {
+  /** Erases a member who dealt with five people; `cursor` is what the last page of the named list has for one. */
+  const eraseAmongPeople = async (cursor: (list: string) => string | undefined = () => undefined) => {
     const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
     const CAT = "did:plc:cccccccccccccccccccccccc";
     const GONE = "did:plc:dddddddddddddddddddddddd";
@@ -799,7 +801,11 @@ describe("erasing a member's records", () => {
           return json({ spaces: [{ space: own(query("spaceType")) }] });
         case "com.atproto.memberspace.listMembers":
           return json({
-            members: query("space") === own("sh.unset.space.followers") ? [{ did: CAT, read: true, write: false }] : [],
+            members:
+              query("space") === own("sh.unset.space.followers") && query("cursor") === ""
+                ? [{ did: CAT, read: true, write: false }]
+                : [],
+            cursor: cursor("members"),
           });
         case "com.atproto.space.listRecords": {
           // A sign-in may not list there (authSpaces.json: create, update and delete).
@@ -807,7 +813,7 @@ describe("erasing a member's records", () => {
           const keys = written.get(`${query("space")} ${query("collection")}`) ?? [];
           return json({
             records: query("cursor") === "" ? keys.map((rkey) => ({ rkey, cid: CID, value: values[rkey] })) : [],
-            cursor: "end",
+            cursor: cursor(query("collection")),
           });
         }
         case "com.atproto.space.clearRecords": {
@@ -837,10 +843,28 @@ describe("erasing a member's records", () => {
       kind: "ok",
       value: await op(agent, memberClient(agent, DID)),
     })) as never;
-    expect(await createMemberRecordsCleanup(pdsCall)(DID)).toBe("ok");
-    expect([...written.values()].flat()).toEqual([]);
-    expect(cleared.sort()).toEqual([BOB, CAT, GONE, PENDING, ODD].map(inbox).sort());
+    const said = await createMemberRecordsCleanup(pdsCall)(DID).catch((error: unknown) => error);
+    const people = [BOB, CAT, GONE, PENDING, ODD].map(inbox).sort();
+    return { said, people, cleared: cleared.sort(), left: [...written.values()].flat() };
+  };
+
+  test("their requests and notices in the inboxes of the people they dealt with go first", async () => {
+    const { said, people, cleared, left } = await eraseAmongPeople();
+    expect(said).toBe("ok");
+    expect(left).toEqual([]);
+    expect(cleared).toEqual(people);
   });
+
+  // Someone it did not name may have an inbox with something in it.
+  test.each(["sh.unset.graph.follow", "sh.unset.graph.delivery", "sh.unset.graph.block", "members"])(
+    "is not done where the list of %s does not say that it ended",
+    async (list) => {
+      for (const end of ["", "again"])
+        expect((await eraseAmongPeople((asked) => (asked === list ? end : undefined))).said).toBeInstanceOf(
+          UnclearEndError,
+        );
+    },
+  );
 });
 
 describe("clearing a member's records once their sign-in lock is lost", () => {
