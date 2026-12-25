@@ -1,6 +1,5 @@
 <script lang="ts">
   import { asOpened } from "#lib/shell/opened-for.ts";
-  import { settingsTitle } from "#lib/shell/settings.ts";
   import { pending } from "#lib/components/pending.ts";
   // Settings › Appearance: the theme and the page's look, each a form saved on its own. With no script each is a plain
   // post, and the page it reloads is drawn in the new theme by the server. With script a save stays on the page, so the
@@ -146,8 +145,6 @@
   /** An option is its radio's own label, so the radio, the words and the space around them all choose it. */
   const OPTION = "cursor-pointer has-checked:border-ring has-checked:bg-accent *:data-[slot=field]:p-4";
 </script>
-
-<svelte:head><title>{settingsTitle("/(app)/settings/appearance")}</title></svelte:head>
 
 <Card.Root class="w-full" role="region" aria-labelledby="appearance-title">
   <Card.Header>

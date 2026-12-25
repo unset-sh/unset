@@ -6,8 +6,6 @@
   import { staticRoute } from "#lib/static-route.ts";
 </script>
 
-<svelte:head><title>Settings · unset</title></svelte:head>
-
 <header class="flex flex-col gap-2">
   <h1 class="font-heading text-2xl font-semibold tracking-tight">Settings</h1>
   <p class="text-sm leading-relaxed text-muted-foreground">

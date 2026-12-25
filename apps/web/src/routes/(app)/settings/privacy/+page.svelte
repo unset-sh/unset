@@ -1,7 +1,6 @@
 <script lang="ts">
   import { asOpened } from "#lib/shell/opened-for.ts";
   import OfficialBadge from "#lib/profile/official-badge.svelte";
-  import { settingsTitle } from "#lib/shell/settings.ts";
   import { pending } from "#lib/components/pending.ts";
   // Who sees the member's page, and whether search engines and AI search may show it: two forms, no script needed.
   // The level bounds every card's own; cards it makes private move to the member's personal space on their PDS.
@@ -92,8 +91,6 @@
   {/if}
   {#if saved}<p id="result" role="status" tabindex="-1" {@attach focus}>Saved.</p>{/if}
 {/snippet}
-
-<svelte:head><title>{settingsTitle("/(app)/settings/privacy")}</title></svelte:head>
 
 <div class="flex w-full flex-col gap-6">
   <Card.Root class="w-full" role="region" aria-labelledby="privacy-title">

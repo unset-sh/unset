@@ -101,10 +101,3 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
 ];
 
 export const SETTINGS_PAGES: readonly SettingsPage[] = SETTINGS_GROUPS.flatMap((group) => group.pages);
-
-/** The browser title of a settings page: its label in the index, so the two never drift apart. */
-export function settingsTitle(route: SettingsPage["route"]): string {
-  const page = SETTINGS_PAGES.find((candidate) => candidate.route === route);
-  if (page === undefined) throw new Error(`Not a settings page: ${route}`);
-  return `${page.label} · unset`;
-}

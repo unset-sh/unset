@@ -1,7 +1,6 @@
 <script lang="ts">
   import SignOutNote from "#lib/shell/sign-out-note.svelte";
   import { asOpened } from "#lib/shell/opened-for.ts";
-  import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Security: passkeys, security keys and signed-in browsers. Adding a passkey needs script (the browser's
   // WebAuthn JSON methods); renaming and removing are plain forms. On `stepUp` the page runs the confirmation and
   // sends the same form once more; a rename asks for a passkey only.
@@ -208,8 +207,6 @@
   const allowed = (scopes: readonly string[]) => scopes.map(scopeSentence).join(" ");
   const deviceSignInAgain = $derived(form?.deviceSignInAgain ?? data.deviceSignInAgain);
 </script>
-
-<svelte:head><title>{settingsTitle("/(app)/settings/security")}</title></svelte:head>
 
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
 <Card.Root class="w-full" role="region" aria-labelledby="passkeys-title">

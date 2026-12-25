@@ -2,7 +2,6 @@
   import SignOutNote from "#lib/shell/sign-out-note.svelte";
   import { asOpened } from "#lib/shell/opened-for.ts";
   import { SHELL_TEXT } from "#lib/shell/nav.ts";
-  import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Account: the member's identity, a link to their sign-in server, signing out and deleting the unset.sh
   // account. Both are plain forms; with script, Delete stays off until the typed handle (or DID) matches and asks once
   // more in a dialog. On `stepUp` the page runs the confirm step and sends the same form once more; without script
@@ -118,8 +117,6 @@
   const action =
     "flex flex-col items-start gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6";
 </script>
-
-<svelte:head><title>{settingsTitle("/(app)/settings/account")}</title></svelte:head>
 
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
 <Card.Root>

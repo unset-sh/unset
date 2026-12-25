@@ -92,6 +92,9 @@ export async function startMembers() {
         return json({ data: state.senders });
       }
       if (path === "/me/page") return json({ visibility: "public" });
+      if (path === "/me/discoverability") {
+        return json({ searchEngines: false, aiSearch: false });
+      }
       if (path === "/me/style") return json({ accent: "default", typography: "default" });
       if (path === "/me/page/documents") {
         if (method === "GET") return json({ cards: state.cards });

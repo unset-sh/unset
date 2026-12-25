@@ -17,7 +17,6 @@
   import { pending } from "#lib/components/pending.ts";
   import { changesOf, wasOf } from "#lib/notifications/settings-form.ts";
   import type { NotificationSource } from "#lib/server/accounts/index.ts";
-  import { settingsTitle } from "#lib/shell/settings.ts";
   import { signOut } from "#lib/shell/unsaved.ts";
   import type { PageProps } from "./$types";
 
@@ -64,8 +63,6 @@
     changesOf(new FormData(settingsForm))?.length !== 0;
   const idOf = (source: NotificationSource) => source.source.replace(":", "-");
 </script>
-
-<svelte:head><title>{settingsTitle("/(app)/settings/notifications")}</title></svelte:head>
 
 <LeaveUnsaved unsaved={unsavedPart} />
 
