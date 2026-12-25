@@ -28,9 +28,10 @@ describe("what one member does to another, delivered again", () => {
 
   /**
    * The graph over the real inboxes of `A` and `B`, with everything it sent there, to send again. The API's clock is
-   * `aheadMs` ahead of Postgres's.
+   * `startsAheadMs` ahead of Postgres's, until `later`.
    */
-  async function sending(aheadMs = 0) {
+  async function sending(startsAheadMs = 0) {
+    let aheadMs = startsAheadMs;
     const [userId = "", otherId = ""] = await signUp((text) => postgres.sql(database, text), B, A);
     const store = createNotificationStore(backend, () => Date.now() + aheadMs);
     const notices = graphNotices({
@@ -75,6 +76,15 @@ describe("what one member does to another, delivered again", () => {
       whileOneIsSent: (run: () => Promise<unknown>) => (onTheWay = run),
       dismiss: () => backend`DELETE FROM app.notification WHERE user_id = ${userId}`,
       loseWithdrawals: (on: boolean) => (lost = on),
+      /** `hours` pass: the API's clock goes on, and what is in the inboxes is that much older by Postgres's. */
+      later: async (hours: number) => {
+        aheadMs += hours * 3_600_000;
+        await postgres.sql(
+          database,
+          `UPDATE app.notification SET created_at = created_at - interval '${hours} hours';
+           UPDATE app.notification_event SET handled_at = handled_at - interval '${hours} hours'`,
+        );
+      },
       again: async () => {
         for (const what of sent) await notices.tell(...what);
       },
@@ -192,7 +202,7 @@ describe("what one member does to another, delivered again", () => {
   ])(
     "a request without an id is taken back, and the next one is not, by an API whose clock is %s",
     async (_how, by) => {
-      const { graph, ports, inbox, loseWithdrawals, late } = await sending(by);
+      const { graph, ports, inbox, loseWithdrawals, late, later } = await sending(by);
       await ports.own.put(A, FRIEND, B, nameless());
       await graph.ask(A, B, "friend");
       await graph.end(A, B, "friend");
@@ -209,7 +219,7 @@ describe("what one member does to another, delivered again", () => {
   );
 
   test.each(["withdrawn", "declined"])("a request without an id that is %s late leaves the next one", async (how) => {
-    const { graph, ports, inbox, loseWithdrawals, late } = await sending();
+    const { graph, ports, inbox, loseWithdrawals, late, later } = await sending();
     const createdAt = new Date().toISOString();
     // By another app: what names it is no id unset can use as a key.
     await ports.own.put(A, FRIEND, B, { $type: FRIEND, subject: B, state: "pending", requestId: "a b", createdAt });
@@ -247,14 +257,6 @@ describe("what one member does to another, delivered again", () => {
     expect(await inbox()).toEqual(["new_follower"]);
   });
 });
-
-/** Makes everything in the inboxes `hours` older. */
-const later = (hours: number) =>
-  postgres.sql(
-    database,
-    `UPDATE app.notification SET created_at = created_at - interval '${hours} hours';
-     UPDATE app.notification_event SET handled_at = handled_at - interval '${hours} hours'`,
-  );
 
 /** Waits until a notice was taken back, and expects none left. */
 async function gone(inbox: () => Promise<readonly string[]>, takenBack: () => Promise<boolean>) {
