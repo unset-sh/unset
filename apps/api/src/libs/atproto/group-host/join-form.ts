@@ -1,4 +1,4 @@
-// A community's join form (sh.unset.community.joinForm/self) in its Public space, the one the tabs use (tabs.ts). Anyone
+// A community's join form (sh.unset.atgrp.joinForm/self) in its Public space, the one the tabs use (tabs.ts). Anyone
 // may read that space, so unset reads it as itself: that one record, by its URI. An admin's save is a putRecord as the
 // group, with a token as-group.ts gets for them. One the space's policy refuses is refused, and the policy stays as it is
 // (tab-policy.ts).

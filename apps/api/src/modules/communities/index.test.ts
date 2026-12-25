@@ -457,7 +457,7 @@ describe("a member and their communities", () => {
         ME,
         GROUP,
         {
-          $type: "sh.unset.community.joinForm",
+          $type: "sh.unset.atgrp.joinForm",
           rules: [{ title: "Be kind" }],
           questions: ["Why join?"],
         },

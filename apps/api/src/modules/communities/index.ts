@@ -534,7 +534,7 @@ export function plugin({
           summary: "A community's join form",
           description:
             "The rules people asking to join the community `actor` names see, and the questions they answer " +
-            "(sh.unset.community.joinForm in its Public space, which anyone may read). Empty when it has none.",
+            "(sh.unset.atgrp.joinForm in its Public space, which anyone may read). Empty when it has none.",
           tags: ["communities"],
         },
       },

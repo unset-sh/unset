@@ -149,9 +149,9 @@ test("every record type is in the export, or is left out for a named reason", as
   const elsewhere: Record<string, string> = {
     "sh.unset.actor.profile": "public: the PDS's own copy of the repo has it",
     "sh.unset.actor.style": "public: the PDS's own copy of the repo has it",
-    "sh.unset.community.joinForm": "public, in a community's repo",
+    "sh.unset.atgrp.joinForm": "public, in a community's repo",
     "sh.unset.gallery": "public: the PDS's own copy of the repo has it",
-    "sh.unset.graph.declaration": "public: the PDS's own copy of the repo has it",
+    "sh.unset.declaration": "public: the PDS's own copy of the repo has it",
     "sh.unset.chat.keyBackup": "a key",
     "sh.unset.graph.followRequest": "written into the other person's inbox",
     "sh.unset.graph.friendRequest": "written into the other person's inbox",

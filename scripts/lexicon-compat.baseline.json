@@ -76,6 +76,27 @@
       "kind": "removed-lexicon",
       "detail": "removed",
       "reason": "Never published, and only our own Hello plugin asked for it. A plugin may only add a bookmark, by an address that opens on its own, and is not told whether the member had it."
+    },
+    {
+      "nsid": "sh.unset.graph.declaration",
+      "path": "sh.unset.graph.declaration",
+      "kind": "removed-lexicon",
+      "detail": "removed",
+      "reason": "Never published, and only unset wrote it. The same record is sh.unset.declaration now."
+    },
+    {
+      "nsid": "sh.unset.community.joinForm",
+      "path": "sh.unset.community.joinForm",
+      "kind": "removed-lexicon",
+      "detail": "removed",
+      "reason": "Never published, and only unset wrote it. The same record is sh.unset.atgrp.joinForm now."
+    },
+    {
+      "nsid": "sh.unset.declaration",
+      "path": "sh.unset.declaration#main.record.version",
+      "kind": "removed-field",
+      "detail": "removed",
+      "reason": "Never published. Each request and notice names its own attempt, so the version told a reader nothing; a protocol that readers could not follow takes a new record type."
     }
   ],
   "lexicons": {
@@ -892,6 +913,43 @@
         }
       }
     },
+    "sh.unset.atgrp.joinForm": {
+      "lexicon": 1,
+      "id": "sh.unset.atgrp.joinForm",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "literal:self",
+          "description": "What a community shows people who ask to join it: its rules, and the questions they answer on the request. Written by the group in its public space of type sh.unset.community (skey public), so anyone may read it. The answers travel in the request's message (org.atgrp.requestJoin), which only the person asking and those who admit people see.",
+          "record": {
+            "type": "object",
+            "required": ["rules", "questions"],
+            "properties": {
+              "rules": {
+                "type": "array",
+                "maxLength": 10,
+                "items": { "type": "ref", "ref": "#rule" },
+                "description": "In the order they are shown."
+              },
+              "questions": {
+                "type": "array",
+                "maxLength": 5,
+                "items": { "type": "string", "minLength": 1, "maxLength": 1200, "maxGraphemes": 120 },
+                "description": "In the order they are asked."
+              }
+            }
+          }
+        },
+        "rule": {
+          "type": "object",
+          "required": ["title"],
+          "properties": {
+            "title": { "type": "string", "minLength": 1, "maxLength": 640, "maxGraphemes": 64 },
+            "text": { "type": "string", "maxLength": 5000, "maxGraphemes": 500 }
+          }
+        }
+      }
+    },
     "sh.unset.authProfile": {
       "lexicon": 1,
       "id": "sh.unset.authProfile",
@@ -1417,39 +1475,25 @@
         }
       }
     },
-    "sh.unset.community.joinForm": {
+    "sh.unset.declaration": {
       "lexicon": 1,
-      "id": "sh.unset.community.joinForm",
+      "id": "sh.unset.declaration",
       "defs": {
         "main": {
           "type": "record",
           "key": "literal:self",
-          "description": "What a community shows people who ask to join it: its rules, and the questions they answer on the request. Written by the group in its public space of type sh.unset.community (skey public), so anyone may read it. The answers travel in the request's message (org.atgrp.requestJoin), which only the person asking and those who admit people see.",
+          "description": "Public declaration that this account accepts the friendship protocol, independent of application registration. Written only after the private inbox exists. Does not publish any relationships. A protocol that readers of this record could not follow takes a new record type.",
           "record": {
             "type": "object",
-            "required": ["rules", "questions"],
+            "required": ["inbox"],
             "properties": {
-              "rules": {
-                "type": "array",
-                "maxLength": 10,
-                "items": { "type": "ref", "ref": "#rule" },
-                "description": "In the order they are shown."
-              },
-              "questions": {
-                "type": "array",
-                "maxLength": 5,
-                "items": { "type": "string", "minLength": 1, "maxLength": 1200, "maxGraphemes": 120 },
-                "description": "In the order they are asked."
+              "inbox": {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 2048,
+                "description": "The declaring account's at:space/<DID>/sh.unset.space.inbox/self address. The authority must match the public record author."
               }
             }
-          }
-        },
-        "rule": {
-          "type": "object",
-          "required": ["title"],
-          "properties": {
-            "title": { "type": "string", "minLength": 1, "maxLength": 640, "maxGraphemes": 64 },
-            "text": { "type": "string", "maxLength": 5000, "maxGraphemes": 500 }
           }
         }
       }
@@ -1691,34 +1735,6 @@
             "properties": {
               "subject": { "type": "string", "format": "did", "description": "The account blocked." },
               "createdAt": { "type": "string", "format": "datetime", "description": "When the record was written." }
-            }
-          }
-        }
-      }
-    },
-    "sh.unset.graph.declaration": {
-      "lexicon": 1,
-      "id": "sh.unset.graph.declaration",
-      "defs": {
-        "main": {
-          "type": "record",
-          "key": "literal:self",
-          "description": "Public declaration that this account accepts the friendship protocol, independent of application registration. Written only after the private inbox exists. Does not publish any relationships.",
-          "record": {
-            "type": "object",
-            "required": ["version", "inbox"],
-            "properties": {
-              "version": {
-                "type": "integer",
-                "minimum": 1,
-                "description": "Protocol version. Version 1 uses request identities and replay-safe notices. Readers must explicitly support the declared version."
-              },
-              "inbox": {
-                "type": "string",
-                "format": "uri",
-                "maxLength": 2048,
-                "description": "The declaring account's at:space/<DID>/sh.unset.space.inbox/self address. The authority must match the public record author."
-              }
             }
           }
         }

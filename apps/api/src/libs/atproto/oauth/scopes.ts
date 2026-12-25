@@ -70,7 +70,7 @@ export const PLUGIN_SPACES_SCOPE = `space:${PLUGIN_SPACE}?collection=${sh.unset.
 export const EARLIER_LOOK_SCOPE = `repo:${sh.unset.actor.style.$type}?action=delete`;
 
 /** Public protocol discovery declaration. Existing grants need renewed consent before publishing it. */
-export const GRAPH_DECLARATION_SCOPE = `repo:${sh.unset.graph.declaration.$type}`;
+export const DECLARATION_SCOPE = `repo:${sh.unset.declaration.$type}`;
 
 /** Public copies of accepted follows and friendships, published when the member's preferences ask (modules/graph `publish`). */
 export const GRAPH_PUBLIC_SCOPES = [
@@ -172,7 +172,7 @@ export const SCOPE = [
   ...PICTURE_SCOPES,
   EARLIER_LOOK_SCOPE,
   KEY_COPY_BLOB_SCOPE,
-  GRAPH_DECLARATION_SCOPE,
+  DECLARATION_SCOPE,
   ...GRAPH_PUBLIC_SCOPES,
   SPACES_SCOPE,
   ...COMING_SPACE_SCOPES,

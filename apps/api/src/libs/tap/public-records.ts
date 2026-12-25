@@ -5,15 +5,15 @@ import { sh } from "@unset-sh/lexicons";
 
 type Lexicon = { readonly $nsid: string; $safeParse(value: unknown): { readonly success: boolean } };
 
-const { actor, card, embed, gallery, graph } = sh.unset;
+const { actor, card, declaration, embed, gallery, graph } = sh.unset;
 const lexicons: readonly Lexicon[] = [
   actor.profile,
   actor.page,
   actor.style,
   card,
+  declaration,
   embed.image,
   gallery,
-  graph.declaration,
   // Copies of the ones in the private space, for a member who shows them to everyone (modules/graph/publish.ts).
   graph.follow,
   graph.friend,

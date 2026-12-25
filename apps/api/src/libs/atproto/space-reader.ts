@@ -260,12 +260,11 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     > {
       try {
         const host = await options.identity.pdsOf(did);
-        const record = await readPublicRecord(guarded, host, did, sh.unset.graph.declaration.$type, "self");
+        const record = await readPublicRecord(guarded, host, did, sh.unset.declaration.$type, "self");
         if (!record.ok) return { ok: false, reason: record.reason === "failed" ? "unsupported" : record.reason };
-        const declaration = sh.unset.graph.declaration.$safeParse(fromJson(record.value));
+        const declaration = sh.unset.declaration.$safeParse(fromJson(record.value));
         const space = `at:space/${did}/sh.unset.space.inbox/self`;
-        if (!declaration.success || declaration.value.version !== 1 || declaration.value.inbox !== space)
-          return { ok: false, reason: "unsupported" };
+        if (!declaration.success || declaration.value.inbox !== space) return { ok: false, reason: "unsupported" };
         return { ok: true, space };
       } catch {
         return { ok: false, reason: "unavailable" };
