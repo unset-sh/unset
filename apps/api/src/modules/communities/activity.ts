@@ -14,8 +14,9 @@ const keyOf = (entry: ActivityEntry) => `${entry.at}|${entry.kind}|${entry.did}`
 
 /** Every entry, newest first; past `cursor` (the last key of a page before) only those that follow it. */
 export function activityPage(entries: readonly ActivityEntry[], cursor?: string, limit = ACTIVITY_PAGE): ActivityPage {
-  const sorted = [...entries].sort((a, b) => (keyOf(a) < keyOf(b) ? 1 : keyOf(a) > keyOf(b) ? -1 : 0));
-  const rest = cursor === undefined ? sorted : sorted.filter((entry) => keyOf(entry) < cursor);
+  const rest = entries
+    .filter((entry) => cursor === undefined || keyOf(entry) < cursor)
+    .sort((a, b) => (keyOf(a) < keyOf(b) ? 1 : keyOf(a) > keyOf(b) ? -1 : 0));
   const page = rest.slice(0, limit);
   const last = page.at(-1);
   return rest.length > limit && last !== undefined ? { entries: page, cursor: keyOf(last) } : { entries: page };

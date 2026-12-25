@@ -18,6 +18,7 @@ describe("activityPage", () => {
     const last = activityPage(entries, second.cursor, 2);
     expect(last.entries.map((entry) => entry.did as string)).toEqual(["did:plc:member0"]);
     expect(last.cursor).toBeUndefined();
+    expect(entries).toEqual(Array.from({ length: 5 }, (_, n) => joined(n)));
   });
 
   test("sets a request beside the joins by when it was made", () => {
