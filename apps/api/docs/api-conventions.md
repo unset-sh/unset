@@ -325,7 +325,9 @@ more, allowing an agent, and showing a community's waiting requests to who may a
   when the member's own repo says it is public and `shared/authz/public-page.ts` lets a visitor read it.
 - **Images:** adding a picture to one's own page is changing one's profile, so the upload asks the authorizer about
   the profile. Both reads fetch only for an account unset.sh knows (`MembersPort.standing`), so no one can make the API
-  fetch from any DID's PDS.
+  fetch from any DID's PDS. One whose account the index has not heard of is asked about at their own PDS first
+  (`com.atproto.sync.getRepoStatus`): no picture for others while it says it does not serve them, and `pds_unreachable`
+  while it does not say, as for their page.
 - **Plugins:** installing and removing change what a plugin may read, so they need `manage_security`; installing or
   granting more also needs a fresh confirmation (`PasskeysPort.gate`), so a stolen session alone cannot grant a plugin
   anything. `install` in `modules/plugins` decides what counts as more under the install lock, from the installation as

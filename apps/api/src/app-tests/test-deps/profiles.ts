@@ -26,6 +26,7 @@ export function profileDeps(overrides: ProfileOverrides) {
   };
   const publicProfiles: PublicProfilesPort = {
     read: unused("publicProfiles.read"),
+    servedByHost: unused("publicProfiles.servedByHost"),
     ...overrides.publicProfiles,
   };
   const discoverability: DiscoverabilityPort = {

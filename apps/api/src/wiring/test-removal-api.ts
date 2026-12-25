@@ -10,6 +10,7 @@ import type { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { didDocument, online, plcAnswering } from "../libs/atproto/identity.fake.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import type { Sessions } from "../libs/auth/index.ts";
+import type { Fetch } from "../libs/egress/library-fetch.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createPostgresAuthorizer, createStandings } from "../libs/postgres/authorizer.ts";
 import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
@@ -21,6 +22,15 @@ import { internalApi } from "../app.ts";
 import { testDeps } from "../app-tests/test-deps/index.ts";
 
 const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+
+const directory = plcAnswering((did) => didDocument(did, "https://pds.test"));
+/** The members' public servers, which serve their accounts; every record is in the index or a space. */
+const publicServers: Fetch = (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  return url.pathname === "/xrpc/com.atproto.sync.getRepoStatus"
+    ? Promise.resolve(Response.json({ did: url.searchParams.get("did"), active: true }))
+    : directory(input, init);
+};
 
 export type RemovalApiOptions = {
   readonly ports: GraphPorts;
@@ -52,7 +62,7 @@ export function removalApi(options: RemovalApiOptions) {
         online({
           index: createAppviewIndex(pool),
           narrowings: createPageNarrowings(pool),
-          fetch: plcAnswering((did) => didDocument(did, "https://pds.test")),
+          fetch: publicServers,
         }),
       ),
       discoverability: { get: () => Promise.resolve({ searchEngines: false, aiSearch: false } as never) },

@@ -109,7 +109,7 @@ describe("the AppView index", () => {
         database,
         `UPDATE appview.record SET unconfirmed = ${unconfirmed} WHERE did = '${DID}' AND collection = '${collection}'`,
       );
-    expect([await members.standing(DID), (await index.people("ada", 10, [])).length]).toEqual(["known", 1]);
+    expect([await members.standing(DID), (await index.people("ada", 10, [])).length]).toEqual(["unrecorded", 1]);
     await mark(profile, true);
     expect(await index.read(DID, profile, "self")).toMatchObject({ state: "missing" });
     expect((await index.open(DID, "self", [profile])).records).toMatchObject([{ state: "missing" }]);
@@ -325,7 +325,7 @@ describe("the AppView index", () => {
     async (into) => {
       await indexAda();
       expect(await index.people("ada", 10, [])).toHaveLength(1);
-      expect(await createMembers(await postgres.connectAs(database, "backend", 1)).standing(DID)).toBe("known");
+      expect(await createMembers(await postgres.connectAs(database, "backend", 1)).standing(DID)).toBe("unrecorded");
       await postgres.sql(database, `INSERT INTO ${into}${into.endsWith("VALUES") ? "(" : ""}'${DID}')`);
       expect(await index.people("ada", 10, [])).toEqual([]);
       expect(await index.standing(DID)).toBe("erased");

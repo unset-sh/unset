@@ -31,7 +31,7 @@ afterAll(() => postgres.stop());
 describe("an account unset.sh knows", () => {
   test("is a member or has indexed records, and never one that deleted its unset.sh account", async () => {
     expect(await members.standing(did("a"))).toBe("known");
-    expect(await members.standing(did("b"))).toBe("known");
+    expect(await members.standing(did("b"))).toBe("unrecorded");
     expect(await members.standing(did("c"))).toBe("unknown");
     expect(await members.standing(did("d"))).toBe("unknown");
   });

@@ -65,6 +65,8 @@ export type PublicProfileResult =
       readonly changes?: ReadonlySet<string>;
       /** Public whatever the page's visibility; the default look when it cannot be read. */
       readonly style: MemberStyle;
+      /** What the account's server said when this read asked whether it serves the account; absent when it did not. */
+      readonly hostSaid?: "active" | "nothing";
     }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
   /** The account resolves but holds neither an unset profile nor a page. */
@@ -161,7 +163,9 @@ export function createPublicProfiles(options: PublicProfileOptions) {
           return indexed satisfies never;
       }
     };
-    return { read, fromPds, cardsAhead, hidden: () => hidden };
+    const hostSaid = async (): Promise<"active" | "nothing" | undefined> =>
+      status === undefined ? undefined : (await status) === undefined ? "nothing" : "active";
+    return { read, fromPds, cardsAhead, hidden: () => hidden, hostSaid };
   }
   /** Undefined when they cannot be read: nobody but the member is shown the page then. */
   const narrowingsOf = async (did: string): Promise<readonly Narrowing[] | undefined> => {
@@ -217,6 +221,19 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const profile = await records.read(PROFILE_COLLECTION, MAIN_PAGE);
       if (records.hidden() || !profile.ok) return undefined;
       return readField("displayName", profile.value)?.trim() || undefined;
+    },
+
+    /** Whether the account's own server says that it serves it, asked now; `unknown` when it does not say. */
+    async servedByHost(did: Did): Promise<"yes" | "no" | "unknown"> {
+      let host: URL;
+      try {
+        host = await options.identity.pdsOf(did);
+      } catch (error) {
+        return identityFailure(error) === "not_found" ? "no" : "unknown";
+      }
+      const said = await readHostStatus(fetch, host, did);
+      if (said === undefined) return "unknown";
+      return said.active ? "yes" : "no";
     },
 
     /** The CID of a record's current version in the DID's public repo, from its PDS; undefined when there is none or it could not be read. */
@@ -300,6 +317,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const hidden = chosen !== undefined && isAvatarGone(pictures, chosen, member.profileHad);
       const avatar = hidden ? undefined : chosen;
       const held = heldLevels(narrowings);
+      const hostSaid = await records.hostSaid();
       return {
         ok: true,
         profile: {
@@ -318,6 +336,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         ...(gone.size === 0 ? {} : { gonePictures: gone }),
         ...(narrowings.length === 0 ? {} : { changes: new Set(narrowings.map((each) => each.version)) }),
         style,
+        ...(hostSaid === undefined ? {} : { hostSaid }),
       };
     },
   };
