@@ -48,7 +48,8 @@
   const error = $derived(form && "error" in form ? form.error : null);
   const saved = $derived(form && "saved" in form && form.saved === true);
   const signInAgain = $derived(data.signInAgain || (form !== null && "signInAgain" in form && form.signInAgain));
-  const partHref = (at: string) => `${resolve("/(app)/settings/notifications")}?at=${encodeURIComponent(at)}`;
+  const partQuery = (at: string | null) => (at === null ? "" : `?at=${encodeURIComponent(at)}`);
+  const partHref = (at: string) => resolve("/(app)/settings/notifications") + partQuery(at);
   // The address as it is, also when `at` names no sender here: a save that lands on another one is a visit to that, which
   // forgets the answer (SvelteKit client.js `is_current_location`).
   const at = $derived(page.url.searchParams.get("at"));
@@ -128,7 +129,9 @@
     <Alert.Description>
       <p>{data.error ?? "Nothing was changed. Try again in a moment."}</p>
       {#if !signInAgain}
-        <a href={resolve("/(app)/settings/notifications")} class="underline underline-offset-4">Try again</a>
+        <a href="{resolve('/(app)/settings/notifications')}{partQuery(at)}" class="underline underline-offset-4"
+          >Try again</a
+        >
       {/if}
     </Alert.Description>
   </Alert.Root>

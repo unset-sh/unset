@@ -165,6 +165,23 @@ describe("notification settings page", () => {
       expect(setNotificationSettings).not.toHaveBeenCalled();
     });
 
+    test("only the senders drawn are copied for the page, each with the fields it may have", async () => {
+      const copied: string[] = [];
+      const watched = many.map((sender) => ({
+        ...sender,
+        unnamed: "stays on the server",
+        get show() {
+          copied.push(sender.source);
+          return sender.show;
+        },
+      }));
+      notificationSettings.mockResolvedValue({ ok: true, sources: watched, old: false });
+      expect(await load({ locals, url: asked(230), cookies: {} } as never)).toMatchObject({ part: third });
+      expect(copied).toEqual(many.slice(201).map(({ source }) => source));
+      const data = await load({ locals, url: asked(230), cookies: {} } as never);
+      expect((data as { sources: object[] }).sources).toEqual(many.slice(201));
+    });
+
     test("the part with the sender asked for is drawn, by a save and a conflict too", async () => {
       notificationSettings.mockResolvedValue({ ok: true, sources: many, old: false });
       setNotificationSettings.mockResolvedValue({ ok: true, sources: many, old: false });

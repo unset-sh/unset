@@ -14,10 +14,10 @@ const shownSource = (each: NotificationSource) =>
   only(each, "source", "locked", "show", "badge", "chosen", "saving", "plugin", "community");
 
 /** The senders of the part the address asks for, and whether they are only as last read. */
-const drawn = (read: { readonly sources: readonly NotificationSource[]; readonly old: boolean }, url: URL) => ({
-  ...partOf(read.sources.map(shownSource), url.searchParams.get("at")),
-  old: read.old,
-});
+const drawn = (read: { readonly sources: readonly NotificationSource[]; readonly old: boolean }, url: URL) => {
+  const { sources, part } = partOf(read.sources, url.searchParams.get("at"));
+  return { sources: sources.map(shownSource), part, old: read.old };
+};
 
 export const load: PageServerLoad = async ({ locals, cookies, url }) => {
   const read = await services().accounts.notificationSettings(memberOf(locals).token, locals.deadline);
