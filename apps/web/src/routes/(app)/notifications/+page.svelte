@@ -21,7 +21,7 @@
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
-  import { holdFocus } from "#lib/components/keep-focus.ts";
+  import { focus, holdFocus } from "#lib/components/keep-focus.ts";
   import { agoText, pointsAtRequest, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import type { PageProps } from "./$types";
@@ -189,7 +189,10 @@
 
 <!-- Always on the page, so a change of its text is read out. -->
 <div role="status" class="text-sm text-muted-foreground">
-  {#if form && "seen" in form && markedText !== null}<p class="mb-4">{markedText}</p>{/if}
+  {#if form && "seen" in form && markedText !== null}
+    <!-- New for each answer: the button that was pressed may be gone, and the focus with it. -->
+    {#key form}<p tabindex="-1" class="mb-4" {@attach focus}>{markedText}</p>{/key}
+  {/if}
 </div>
 
 {#if form?.error && !("answered" in form) && !answerFailed}
