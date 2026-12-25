@@ -217,7 +217,7 @@ const typeChecks = async (folder: string) => {
 
 test("lexicons installed by itself gives each of its four paths, with their types", async () => {
   const { exports } = (await json(join(reader, "node_modules/@unset-sh/lexicons/package.json"))) as Packed;
-  expect(Object.keys(exports)).toEqual([".", "./atproto", "./community", "./crop"]);
+  expect(Object.keys(exports).sort()).toEqual([".", "./atproto", "./community", "./crop"]);
   // Types that did not resolve would be `any`, and leave each expected error unused.
   await writeFile(
     join(reader, "reads.ts"),
