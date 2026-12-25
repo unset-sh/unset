@@ -36,13 +36,15 @@ export async function savedSetup(
     accounts.confirmMethods(member.token, locals.deadline),
     // Optional: chat not answering leaves Messages optional rather than failing the roadmap.
     config.CHAT_ORIGIN === undefined ? null : chatSetupOf(locals, member),
-    // Optional too: a page that cannot be read leaves the privacy choice as done rather than asking again.
+    // Optional too: a page that cannot be read leaves its step unread, which asks nothing again.
     accounts.visibility(member.token, locals.deadline).catch(() => null),
   ]);
   for (const read of [profile, passkeys]) {
     if (read.ok) continue;
     return { ok: false, code: refusalCode(read, cookies) };
   }
+  const named = profile.ok && profile.profile.displayName !== undefined;
+  const privacy = page?.ok === true ? page.chosen !== false : null;
   return {
     ok: true,
     saved: {
@@ -51,8 +53,8 @@ export async function savedSetup(
         (member.legal?.terms === AGREED_VERSIONS.terms && member.legal.privacy === AGREED_VERSIONS.privacy),
       // A member who went on to choose who sees their page finished this step; removing their name later does not
       // reopen it, the page falls back to their handle.
-      profile: (profile.ok && profile.profile.displayName !== undefined) || (page?.ok === true && page.chosen === true),
-      privacy: page?.ok !== true || page.chosen !== false,
+      profile: named || (page?.ok === true ? page.chosen === true : null),
+      privacy,
       passkey:
         passkeys.ok &&
         (passkeys.methods.passkeys > 0 || passkeys.methods.authenticator || passkeys.methods.email !== null),

@@ -3,7 +3,8 @@
 // not answer, so an outage never holds a member in setup. The profile step needs a name and a chosen privacy level.
 
 export type StepId = "account" | "profile" | "confirmations" | "messages";
-export type StepState = "done" | "next" | "to-do" | "optional" | "attention";
+/** `unread`: what it needs could not be read, so it is neither done nor asked for. */
+export type StepState = "done" | "next" | "to-do" | "optional" | "attention" | "unread";
 
 /** A step's page; each is a route and its own path. */
 export type StepHref = "/setup/terms" | "/setup/profile" | "/setup/privacy" | "/setup/passkey" | "/setup/messages";
@@ -12,9 +13,10 @@ export type Step = Readonly<{ id: StepId; title: string; hint: string; href: Ste
 /** What the member has saved, as the roadmap's load reads it. */
 export type Saved = Readonly<{
   legal: boolean;
-  profile: boolean;
-  /** Whether the member has chosen who sees their page; absent counts as chosen (an older read). */
-  privacy?: boolean;
+  /** Whether the member has named themselves or gone past it; null when that could not be read. */
+  profile: boolean | null;
+  /** Whether the member has chosen who sees their page: absent counts as chosen (an older read), null could not be read. */
+  privacy?: boolean | null;
   passkey: boolean;
   chat: boolean;
   /** Chat's own answer, or null when it could not be read. */
@@ -34,7 +36,7 @@ const shown = (chat: boolean) => STEPS.filter((step) => step.id !== "messages" |
 export function steps(saved: Saved): readonly Step[] {
   const done: Record<StepId, boolean> = {
     account: saved.legal,
-    profile: saved.profile && saved.privacy !== false,
+    profile: saved.profile === true && saved.privacy !== false,
     confirmations: saved.passkey,
     messages: false,
   };
@@ -52,6 +54,8 @@ export function steps(saved: Saved): readonly Step[] {
         return { ...step, hint: "Setup stopped part-way. Open it to see what's left.", state: "attention" };
       return saved.chatSetup == null ? { ...step, state: "optional" } : withState(step);
     }
+    if (step.id === "profile" && saved.profile !== false && (saved.profile === null || saved.privacy === null))
+      return { ...step, state: "unread", ...(saved.profile === null ? {} : { href: "/setup/privacy" as const }) };
     if (done[step.id]) return { ...step, state: "done" };
     // A name saved and no choice yet: the step goes on at the privacy page.
     if (step.id === "profile" && saved.profile) return withState({ ...step, href: "/setup/privacy" });
@@ -76,7 +80,7 @@ export function position(id: StepId, chat: boolean): { index: number; of: number
 }
 
 const left = (list: readonly Step[], id: StepId): boolean =>
-  list.some((step) => step.id === id && step.state !== "done" && step.state !== "optional");
+  list.some((step) => step.id === id && !["done", "optional", "unread"].includes(step.state));
 
 /** Whether a step a member cannot skip is left: terms, profile and Messages. A passkey can wait. */
 export const requiredLeft = (list: readonly Step[]): boolean =>

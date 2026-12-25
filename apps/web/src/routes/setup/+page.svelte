@@ -16,18 +16,17 @@
     "to-do": "To do",
     optional: "Optional",
     attention: "Needs attention",
+    unread: "Needs attention",
   };
+  /** Nothing is left, and nothing went unread that may be. */
+  const ready = $derived(data.next === null && data.steps?.every((step) => step.state !== "unread") === true);
   const started = $derived(data.steps?.some((step) => step.state === "done") ?? false);
 </script>
 
 <SetupPage
   eyebrow="Setup roadmap"
-  title={data.next === null && data.steps !== null
-    ? "Your account is ready"
-    : started
-      ? "Pick up where you left off"
-      : "Make yourself at home"}
-  description={data.next === null && data.steps !== null
+  title={ready ? "Your account is ready" : started ? "Pick up where you left off" : "Make yourself at home"}
+  description={ready
     ? "The required steps are done."
     : started
       ? "Your progress is saved. Continue with your next step."
