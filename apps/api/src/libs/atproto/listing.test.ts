@@ -35,16 +35,21 @@ const silent: Logger = { info() {}, warn() {}, error() {}, logError() {} };
 type Pages = (query: URLSearchParams) => Response | Promise<Response>;
 const LISTINGS = ["repo.listRecords", "space.listRecords", "memberspace.listMembers"];
 
-/** The member's own PDS, whose listings `pages` answers, and how many pages were asked for. */
-function memberPds(pages: Pages, { callTimeoutMs, most = 300 }: { callTimeoutMs?: number; most?: number } = {}) {
+/** One space of the type asked for, as an ordinary PDS lists it. */
+const oneSpace: Pages = (query) =>
+  Response.json({ spaces: [{ space: `at:space/${ME}/${query.get("spaceType")}/self` }] });
+
+/** The member's own PDS, whose listings `pages` answers and whose spaces `spaces`, and how many pages were asked for. */
+function memberPds(
+  pages: Pages,
+  { callTimeoutMs, most = 300, spaces = oneSpace }: { callTimeoutMs?: number; most?: number; spaces?: Pages } = {},
+) {
   const asked = { pages: 0 };
   let tokens = 0;
   const answer = async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const method = url.pathname.slice("/xrpc/com.atproto.".length);
-    if (method === "space.listSpaces") {
-      return Response.json({ spaces: [{ space: `at:space/${ME}/${url.searchParams.get("spaceType")}/self` }] });
-    }
+    if (method === "space.listSpaces") return spaces(url.searchParams);
     if (method === "space.getSpace") return spaceAnswer(url.searchParams.get("space"));
     if (method === "space.getDelegationToken") return Response.json({ token: `delegation-${(tokens += 1)}` });
     if (LISTINGS.includes(method)) {
@@ -403,6 +408,64 @@ describe("records others wrote in a space", () => {
     expect(await reader.writers(ME, space, 1, "stuck")).toEqual({ ok: false, reason: "unavailable" });
     expect(await reader.writers(ME, space, 1, "full")).toEqual({ ok: false, reason: "unavailable" });
     expect(await reader.writers(ME, space, 1, "long")).toEqual({ ok: false, reason: "unavailable" });
+  });
+
+  /** What a list that never says it ended answers with after `first`, its first page. */
+  const unclear: [string, (first: object, second: object, empty: object) => readonly object[], number][] = [
+    ["ends in an empty cursor", (first, second) => [first, { ...second, cursor: "" }], 2],
+    ["repeats its cursor on an empty page", (first, _second, empty) => [first, { ...empty, cursor: "1" }], 1],
+    ["repeats its page and cursor", (first) => [first, first], 1],
+  ];
+
+  test.each(unclear)(
+    "whose list %s are in an export once each, which says some may be missing",
+    async (_how, answers, count) => {
+      const { pdsCall } = memberPds(full(0));
+      const page = (rkey: string) => ({ records: [entry(rkey)], cursor: "1" });
+      const { reader } = await network(pdsCall, () => (query) => {
+        if (query.get("collection") !== "sh.unset.card")
+          return full(query.get("collection") === "sh.unset.fence" ? 1 : 0)(query);
+        const [first, second] = answers(page("a"), page("b"), { records: [] });
+        return Response.json(query.has("cursor") ? second : first);
+      });
+      const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME);
+      // The collections after it are read too: the last one holds the record "0".
+      const keys = [...["a", "b"].slice(0, count), "0"];
+      expect(held.map((each) => (each.available ? each.records.map(({ rkey }) => rkey) : each.space))).toEqual(
+        Object.keys(SPACE_COLLECTIONS).flatMap((type) => [keys, `${type}/self`]),
+      );
+    },
+  );
+
+  test.each(unclear)(
+    "in spaces whose own list %s are in an export, which says some spaces may be missing",
+    async (_how, answers, count) => {
+      const spaces: Pages = (query) => {
+        const page = (key: string) => ({
+          spaces: [{ space: `at:space/${ME}/${query.get("spaceType")}/${key}` }],
+          cursor: "1",
+        });
+        const [first, second] = answers(page("a"), page("b"), { spaces: [] });
+        return Response.json(query.has("cursor") ? second : first);
+      };
+      const { pdsCall } = memberPds(full(0), { spaces });
+      const { reader } = await network(pdsCall, () => full(1));
+      const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME);
+      expect(held.map(({ space, available }) => [space, available])).toEqual(
+        Object.keys(SPACE_COLLECTIONS).flatMap((type) => [
+          ...["a", "b"].slice(0, count).map((key) => [`${type}/${key}`, true]),
+          [type, false],
+        ]),
+      );
+    },
+  );
+
+  test("whose list ends in an empty cursor are whole to a reader who does not ask for a clear end", async () => {
+    const { reader } = await network(
+      memberPds(full(0)).pdsCall,
+      () => () => Response.json({ records: [entry("a")], cursor: "" }),
+    );
+    expect(await reader.list(ME, space, FRIEND, "sh.unset.card")).toMatchObject({ ok: true, records: [{ rkey: "a" }] });
   });
 
   test.each([

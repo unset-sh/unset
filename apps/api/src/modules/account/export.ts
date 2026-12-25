@@ -145,8 +145,14 @@ export type SpaceList = (
   collection: string,
   /** What the listing may still take, in memory and in records. */
   left: { memory: number; records: number },
+  /** A list that does not say that it ended is not `whole`. */
+  clearEnd: true,
 ) => Promise<
-  | { readonly ok: true; readonly records: readonly { readonly rkey: string; readonly value: unknown }[] }
+  | {
+      readonly ok: true;
+      readonly records: readonly { readonly rkey: string; readonly value: unknown }[];
+      readonly whole?: false;
+    }
   | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
 >;
 
@@ -182,18 +188,22 @@ export async function spacesOf(
   const read = async (type: keyof typeof SPACE_COLLECTIONS, address: string): Promise<HeldSpace[]> => {
     const space = address.slice(`at:space/${did}/`.length);
     const records: { collection: string; rkey: string; value: unknown }[] = [];
+    let whole = true;
     for (const collection of SPACE_COLLECTIONS[type] as readonly string[]) {
-      const listed = await list(did, address, did, collection, left).catch(
+      const listed = await list(did, address, did, collection, left, true).catch(
         () => ({ ok: false, reason: "unavailable" }) as const,
       );
-      if (!listed.ok && listed.reason !== "not_found")
-        return [
-          ...(records.length === 0 ? [] : [{ space, available: true as const, records }]),
-          { space, available: false },
-        ];
-      if (listed.ok) records.push(...listed.records.map((record) => ({ collection, ...record })));
+      if (listed.ok) {
+        records.push(...listed.records.map((record) => ({ collection, ...record })));
+        whole &&= listed.whole !== false;
+      } else if (listed.reason !== "not_found") {
+        whole = false;
+        break;
+      }
     }
-    return [{ space, available: true, records }];
+    const held = { space, available: true, records } as const;
+    if (whole) return [held];
+    return [...(records.length === 0 ? [] : [held]), { space, available: false }];
   };
   const readAll = async (type: keyof typeof SPACE_COLLECTIONS): Promise<HeldSpace[]> => {
     const { spaces, whole } = await find(did, type).catch(() => ({ spaces: [], whole: false }));
