@@ -102,6 +102,7 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT, probeHost: config.PROBE_HOST },
   stores.tls,
   async () => {
+    moderation.stop();
     await Promise.all([
       // The comparison is a job and uses the index's connections, so its work ends first.
       Promise.resolve(jobs?.stopWork()).then(() => publicIndex?.stop()),

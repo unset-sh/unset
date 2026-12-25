@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { blockedAddress, termHits } from "../../shared/text-safety/lists.ts";
+import { blockedAddress, listsFrom, type SafetyLists, termHits } from "../../shared/text-safety/lists.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { loadListFile, watchListFile } from "./index.ts";
 
@@ -49,6 +49,71 @@ describe("watchListFile", () => {
       await watched.reload();
       expect(watched.current().source).toBe("two");
       expect(lines.some((line) => line.includes("text_check.lists_kept"))).toBe(true);
+    } finally {
+      watched.stop();
+    }
+  });
+
+  test("takes a file put in its place, of the same size and source", async () => {
+    const dir = scratch();
+    const [path, next] = [join(dir, "list.json"), join(dir, "next.json")];
+    writeFileSync(path, JSON.stringify({ source: "one", terms: ["first"] }));
+    const watched = await watchListFile(path, log, 60_000);
+    try {
+      writeFileSync(next, JSON.stringify({ source: "one", terms: ["other"] }));
+      renameSync(next, path);
+      await watched.reload();
+      expect(termHits(watched.current(), ["first"])).toBe(0);
+      expect(termHits(watched.current(), ["other"])).toBe(1);
+    } finally {
+      watched.stop();
+    }
+  });
+
+  /** A file whose reads are answered by hand, in any order. */
+  const slowFile = () => {
+    const named = (source: string) => listsFrom({ source, terms: [source] }) as SafetyLists;
+    const reads: PromiseWithResolvers<SafetyLists>[] = [];
+    const load = () => {
+      if (reads.push(Promise.withResolvers()) === 1) reads[0]?.resolve(named("start"));
+      return (reads.at(-1) as PromiseWithResolvers<SafetyLists>).promise;
+    };
+    return { load, reads, answer: (read: number, source: string) => reads[read]?.resolve(named(source)) };
+  };
+
+  test("a read that is late does not replace a newer list", async () => {
+    const { load, reads, answer } = slowFile();
+    const watched = await watchListFile("list.json", log, 60_000, load);
+    try {
+      const [first, second] = [watched.reload(), watched.reload()];
+      // Were there a second read by now, it would be the newer one, and answered first.
+      answer(2, "newer");
+      answer(1, reads.length === 3 ? "older" : "newer");
+      await Promise.all([first, second]);
+      expect(watched.current().source).toBe("newer");
+      expect(reads).toHaveLength(2);
+      const third = watched.reload();
+      answer(2, "newest");
+      await third;
+      expect(watched.current().source).toBe("newest");
+    } finally {
+      watched.stop();
+    }
+  });
+
+  test("reads on its interval until it is stopped, and a read under way then changes nothing", async () => {
+    const { load, reads, answer } = slowFile();
+    const watched = await watchListFile("list.json", log, 5, load);
+    try {
+      while (reads.length < 2) await Bun.sleep(1);
+      const reading = watched.reload();
+      watched.stop();
+      answer(1, "late");
+      await reading;
+      expect(watched.current().source).toBe("start");
+      await watched.reload();
+      await Bun.sleep(30);
+      expect(reads).toHaveLength(2);
     } finally {
       watched.stop();
     }
