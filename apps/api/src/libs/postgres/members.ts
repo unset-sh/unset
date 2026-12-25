@@ -21,16 +21,19 @@ export function createMembers(pool: Pool): MembersPort {
       const [row] = await db.execute<{
         erased: boolean;
         inactive: boolean;
+        recorded: boolean;
         known: boolean;
       }>(sql`
         SELECT EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${did}) AS erased,
           EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS inactive,
+          EXISTS (SELECT 1 FROM appview.account WHERE did = ${did}) AS recorded,
           EXISTS (SELECT 1 FROM app.oauth_session WHERE did = ${did})
             OR EXISTS (SELECT 1 FROM app.chat_account WHERE did = ${did})
             OR EXISTS (SELECT 1 FROM appview.record WHERE did = ${did} AND NOT unconfirmed) AS known`);
       if (row === undefined || row.erased) return "unknown";
       if (row.inactive) return "hidden";
-      return row.known ? "known" : "unknown";
+      if (!row.known) return "unknown";
+      return row.recorded ? "known" : "unrecorded";
     },
   };
 }

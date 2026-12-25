@@ -2,7 +2,7 @@
 // the AppView index in Postgres, the decisions made there, and the pages the real publishing leaves in each space. Only the network stands in: the DID
 // directory, the owner's PDS, and the space hosts, which admit whoever `ADMITTED` names. Fails, never skips, without
 // Postgres.
-import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { type Authorizer, principalOf, type ProfileVisibility } from "../shared/authz/index.ts";
 import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
@@ -294,6 +294,10 @@ const served = new Map<Did, ReadonlyMap<string, unknown>>();
 const REV = "3n3pfgfshrz2d";
 const COMMIT = "bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq";
 const heads = new Map<Did, string>();
+/** What a member's PDS says of the account when it is asked: active, unless it is named here. */
+const hosted = new Map<Did, "inactive" | "no answer">();
+/** The accounts whose PDS was asked whether it serves them, in turn. */
+const statusAsked: string[] = [];
 const sql = { run: async (_text: string): Promise<unknown> => undefined };
 
 const indexed = (owner: Did, collection: string, value: unknown, rkey = MAIN_PAGE) =>
@@ -351,8 +355,14 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
           // The directory knows every DID; the PDS holds only what `served` says.
           fetch: async (input) => {
             const url = new URL(input instanceof Request ? input.url : String(input));
-            if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus")
-              return Response.json({ did: url.searchParams.get("did"), active: true });
+            if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus") {
+              const who = url.searchParams.get("did") as Did;
+              statusAsked.push(who);
+              const says = hosted.get(who);
+              return says === "no answer"
+                ? Response.json({ error: "InternalServerError" }, { status: 503 })
+                : Response.json({ did: who, active: says === undefined, ...(says && { status: "deactivated" }) });
+            }
             if (url.pathname === "/xrpc/com.atproto.sync.getLatestCommit") {
               const head = heads.get(url.searchParams.get("did") as Did) ?? REV;
               return head === "no answer"
@@ -1098,6 +1108,105 @@ describe("cards the public repo holds for fewer people", () => {
   test("the member sees each of them once", async () => {
     expect(await seen(MISPLACED, MISPLACED)).toEqual([...CARDS, "everyone"].toSorted());
     expect(await seen(HALF_MOVED, HALF_MOVED)).toEqual(["public"]);
+  });
+});
+
+describe("the pictures of a member whose account the index has not heard of", () => {
+  const ELSEWHERE = did("elsewhere");
+  const [rkey, cid] = ["3n3pfgfshrz2d", "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy"];
+  const records = new Map<string, unknown>([
+    ["sh.unset.actor.profile/self", PROFILE],
+    [
+      `${PAGE_COLLECTION}/${MAIN_PAGE}`,
+      {
+        $type: PAGE_COLLECTION,
+        visibility: "public",
+        cards: [{ uri: `at://${ELSEWHERE}/${CARD_COLLECTION}/${rkey}` }],
+      },
+    ],
+    [
+      `${CARD_COLLECTION}/${rkey}`,
+      {
+        $type: CARD_COLLECTION,
+        content: {
+          $type: "sh.unset.card.pictures",
+          images: [{ image: { uri: `at://${ELSEWHERE}/sh.unset.embed.image/${rkey}`, cid }, alt: "" }],
+        },
+      },
+    ],
+  ]);
+  /** The status of their card picture and avatar for `viewer`, and which files were asked for. */
+  const pictures = async (viewer: Did | null) => {
+    const asked: string[] = [];
+    const file = (from: string) => async () => {
+      asked.push(from);
+      return { ok: true as const, bytes: new Uint8Array([1]) };
+    };
+    const app = api({}, { libraryImages: { read: file("repo"), readAvatar: file("avatar") } });
+    const headers = viewer === null ? {} : { authorization: `Bearer ${tokens.get(viewer)}` };
+    const statuses: number[] = [];
+    for (const path of [`images/${rkey}/${cid}`, "avatar"])
+      statuses.push((await app.handle(new Request(`http://backend/users/${ELSEWHERE}/${path}`, { headers }))).status);
+    return { statuses, asked };
+  };
+  const ALL = { statuses: [200, 200], asked: ["repo", "avatar"] };
+
+  beforeAll(async () => {
+    tokens.set(ELSEWHERE, await members.signIn(ELSEWHERE));
+    served.set(ELSEWHERE, records);
+    // What the worker records when it reads the page, whichever server it is on.
+    const levels = createProfileLevels(pool);
+    await levels.record(ELSEWHERE, "public", await levels.readingNow());
+  });
+  afterAll(() => void served.delete(ELSEWHERE));
+
+  describe.each([
+    ["nor their records", async (): Promise<void> => undefined],
+    [
+      "though it has their records",
+      async (): Promise<void> => {
+        for (const [path, value] of records)
+          await indexed(ELSEWHERE, path.split("/")[0] ?? "", value, path.split("/")[1]);
+      },
+    ],
+  ] as const)("%s", (_what, before) => {
+    beforeAll(before);
+    afterAll(() => sql.run(`DELETE FROM appview.record WHERE did = '${ELSEWHERE}'`));
+    afterEach(() => void hosted.delete(ELSEWHERE));
+
+    test("are given to nobody else while their server says it does not serve them", async () => {
+      hosted.set(ELSEWHERE, "inactive");
+      for (const viewer of [null, VIEWERS.stranger])
+        expect(await pictures(viewer)).toEqual({ statuses: [404, 404], asked: [] });
+    });
+
+    test("are not given for now while their server does not say", async () => {
+      hosted.set(ELSEWHERE, "no answer");
+      for (const viewer of [null, VIEWERS.stranger])
+        expect(await pictures(viewer)).toEqual({ statuses: [503, 503], asked: [] });
+    });
+
+    test("stay the member's own to see, whatever their server says", async () => {
+      for (const says of ["inactive", "no answer"] as const) {
+        hosted.set(ELSEWHERE, says);
+        expect(await pictures(ELSEWHERE)).toEqual(ALL);
+      }
+    });
+
+    test("are given once it says that it serves them, asked once for each", async () => {
+      statusAsked.length = 0;
+      expect(await pictures(null)).toEqual(ALL);
+      expect(statusAsked).toEqual([ELSEWHERE, ELSEWHERE]);
+    });
+
+    test("need no question once the account is recorded here", async () => {
+      await sql.run(`INSERT INTO appview.account (did, active, status, updated_at)
+        VALUES ('${ELSEWHERE}', true, 'active', now())`);
+      statusAsked.length = 0;
+      expect(await pictures(null)).toEqual(ALL);
+      expect(statusAsked).toEqual([]);
+      await sql.run(`DELETE FROM appview.account WHERE did = '${ELSEWHERE}'`);
+    });
   });
 });
 
