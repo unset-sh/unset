@@ -241,7 +241,14 @@ describe("a choice for the whole page, recorded outside its turn", () => {
         () => "recorded",
         (error: Error) => error.message,
       );
-      while ((await postgres.sql(database, waiting)) !== "1") await Bun.sleep(5);
+      const settled: string[] = [];
+      void recording.then((answer) => settled.push(answer));
+      const end = Date.now() + 10_000;
+      while ((await postgres.sql(database, waiting)) !== "1") {
+        if (settled.length > 0) throw new Error(`the write did not wait for the held account: ${settled.join()}`);
+        if (Date.now() > end) throw new Error("the write neither waited for the held account nor settled");
+        await Bun.sleep(5);
+      }
       expect(await recordLevel(pool, OTHER, "only-me", null)).toMatchObject({ level: "only-me" });
       await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${DID}')`);
       await holder.unsafe("COMMIT");
