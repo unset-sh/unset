@@ -1759,7 +1759,7 @@ describe("first-run setup", () => {
 
   test("a_page_whose_privacy_cannot_be_read_is_not_done_and_sends_nobody_back_to_setup", async () => {
     const passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
-    Object.assign(state, { displayName: "River", passkeys, chosen: false, pageReadBroken: true });
+    Object.assign(state, { displayName: "River", profileCid: "first", passkeys, chosen: false, pageReadBroken: true });
     const browser = await signedIn();
     for (const displayName of ["River", undefined]) {
       state.displayName = displayName;

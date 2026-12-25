@@ -142,8 +142,8 @@ describe("graph routes", () => {
       requests: unknown[];
     };
     expect(body.requests).toEqual([
-      { did: OTHER, kind: "friend", createdAt: "2026-12-02T00:00:00Z" },
-      { did: ME, kind: "friend", createdAt: "2026-12-01T00:00:00Z" },
+      { did: OTHER, kind: "friend", createdAt: "2026-12-02T00:00:00Z", request: "id:3lzy2ji4nxx2k" },
+      { did: ME, kind: "friend", createdAt: "2026-12-01T00:00:00Z", request: "id:3lzy2ji4nxx2m" },
     ]);
     expect(asked).toEqual([]);
   });
