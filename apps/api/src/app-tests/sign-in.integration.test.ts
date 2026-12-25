@@ -1273,8 +1273,9 @@ describe("devices", () => {
     expect(await download()).toEqual(refused);
     await confirm(sessionId, mine, "now() + interval '5 minutes'");
     const both = await Promise.all([download(), download()]);
-    expect(both).toContain(200);
-    expect(both).toContainEqual(refused);
+    // The other is told busy, or refused when the first was done by then; either way one confirmation gave one file.
+    expect(both.filter((answer) => answer === 200)).toHaveLength(1);
+    expect(await download()).toEqual(refused);
     await admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`);
     await admin(
       `UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL WHERE id = '${userId}'`,

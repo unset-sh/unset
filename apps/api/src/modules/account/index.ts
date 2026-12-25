@@ -1,7 +1,7 @@
 // The caller's unset.sh account: a copy of what unset.sh keeps about them (modules/account/export.ts), and deleting it. The route asks the authorizer, then wraps Better Auth's `deleteUser`
 // (src/libs/auth/accounts.ts), whose `beforeDelete` erases what unset.sh keeps about the member
 // (modules/account/erasure.ts). Their AT Protocol account and records stay on their sign-in server.
-import { Elysia, t } from "elysia";
+import { Elysia, t, Validator } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
@@ -109,6 +109,19 @@ const exportBody = (held: MemberExport) => ({
   sections: held.sections,
 });
 
+const exportAnswer = Validator.create(ExportBody);
+type ExportAnswer = Parameters<typeof exportAnswer.EncodeFrom>[0];
+
+/**
+ * The finished file, checked against the answer's schema as Elysia checks an answer it encodes itself. The route makes
+ * it while it has its place: the object, its text and these bytes are the most memory an export takes. To the types it
+ * stays the body it holds, so the route's schema still checks what `exportBody` gives.
+ */
+const exportFile = (body: ExportAnswer): ExportAnswer =>
+  new Response(new TextEncoder().encode(JSON.stringify(exportAnswer.EncodeFrom(body, "response"))), {
+    headers: { "content-type": "application/json;charset=utf-8" },
+  }) as unknown as ExportAnswer;
+
 export type AccountDeps = {
   readonly sessions: Pick<SessionsPort, "current" | "list">;
   readonly accounts: AccountsPort;
@@ -121,8 +134,9 @@ export type AccountDeps = {
 };
 
 /**
- * Exports one API process gathers at once. With the 48 MB a member's spaces may take (export.ts) full of text of three
- * bytes a character, one file is 142 MB, for which this process needs about 600 MB of its 1 GB.
+ * Exports one API process gathers and encodes at once. With the 48 MB a member's spaces may take (export.ts) full of
+ * text of three bytes a character, one file is 142 MB before any plugin's values, and takes about 700 MB
+ * of this process's 1 GB.
  */
 const EXPORTS_AT_ONCE = 1;
 /** How long an export waits for the place: well short of what web gives the whole call. */
@@ -195,7 +209,7 @@ export function plugin({
           const held = await exportOf(session.did, request.headers, listed.sessions);
           if (held === "no_session") return status(401, problem(401, held));
           if (held === "sign_in_again") return status(403, problem(403, held));
-          return status(200, exportBody(held));
+          return exportFile(exportBody(held));
         });
         // A caller who left hears nothing, whatever it says.
         return answered.ok ? answered.value : status(503, problem(503, "busy"));

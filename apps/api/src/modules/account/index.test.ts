@@ -6,6 +6,8 @@ import { testDeps } from "../../app-tests/test-deps/index.ts";
 import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import { problemOf } from "../../app-tests/test-deps/requests.ts";
+import type { MemberExport } from "./export.ts";
+import { HELD } from "./held.ts";
 import { createExportPlaces } from "./index.ts";
 
 describe("downloading the caller's data", () => {
@@ -171,6 +173,84 @@ describe("exports at once", () => {
       gathering[at + 1]?.end();
       expect(await next).toEqual(ENDED);
     }
+  });
+});
+
+describe("an export's file", () => {
+  /** What a member with one record in one space gets, `value` being the record. */
+  const heldWith = (did: Did, value: unknown): MemberExport => ({
+    account: {
+      did,
+      joinedAt: new Date(0),
+      agreed: null,
+      emailCheckedAt: null,
+      securityEmail: null,
+      authenticatorApp: false,
+    },
+    signIns: [],
+    passkeys: [],
+    agentConsents: [],
+    notifications: [],
+    notificationEvents: [],
+    notificationSettings: [],
+    searchAndAi: null,
+    newMemberLimits: null,
+    chat: null,
+    communities: [],
+    removals: [],
+    plugins: [],
+    spaces: [{ space: "s", available: true, records: [{ collection: "c", rkey: "r", value }] }],
+    chatServer: null,
+    sections: HELD,
+  });
+  const exporting = (exportOf: (did: Did) => Promise<MemberExport>) => {
+    const api = internalApi(
+      testDeps({
+        sessions: {
+          current: async (headers) => ({
+            did: `did:plc:${(headers.get("x-member") ?? "").repeat(24)}` as Did,
+            expiresAt: new Date(),
+          }),
+          list: async () => ({ ok: true, sessions: [] }),
+        },
+        authorizer: { may: async () => "allow" },
+        passkeys: { takeStepUp: async () => null },
+        exportOf,
+      }),
+    );
+    return async (member: string) =>
+      api.handle(new Request("http://backend/me/export", { method: "POST", headers: { "x-member": member } }));
+  };
+
+  test("the next export begins only once the one before it is a finished file", async () => {
+    const seen: string[] = [];
+    const download = exporting(async (did) => {
+      const member = did.at(-1) ?? "";
+      seen.push(`${member} gathered`);
+      return heldWith(did, { toJSON: () => (seen.push(`${member} encoded`), "潮") });
+    });
+    const answers = await Promise.all([download("a"), download("b")]);
+    expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+    expect(seen).toEqual(["a gathered", "a encoded", "b gathered", "b encoded"]);
+  });
+
+  test("is JSON text in UTF-8 with only what the answer's schema names, and none at all when a part is not as it says", async () => {
+    const download = exporting(async (did) => {
+      const { account, ...held } = heldWith(did, { t: "潮" });
+      if (did.endsWith("b")) return { ...held, account: { ...account, token: "secret" } };
+      return { ...held, account: did.endsWith("c") ? { ...account, authenticatorApp: "secret" as never } : account };
+    });
+    const good = await download("a");
+    expect([good.status, good.headers.get("content-type")]).toEqual([200, "application/json;charset=utf-8"]);
+    expect(((await good.json()) as MemberExport).spaces).toEqual([
+      { space: "s", available: true, records: [{ collection: "c", rkey: "r", value: { t: "潮" } }] },
+    ]);
+    const more = await download("b");
+    expect([more.status, (await more.text()).includes("secret")]).toEqual([200, false]);
+    const wrong = await download("c");
+    expect(wrong.status).toBe(500);
+    expect(((await problemOf(wrong)) as { code: string }).code).toBe("failed");
+    expect((await download("c")).status).toBe(500);
   });
 });
 
