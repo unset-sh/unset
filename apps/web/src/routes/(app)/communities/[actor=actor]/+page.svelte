@@ -66,7 +66,7 @@
   const editing = $derived.by(() => {
     if (data.editing !== null) lastRead = { where, cards: data.editing };
     else if (!page.url.searchParams.has("edit")) lastRead = null;
-    return data.editing ?? (lastRead?.where === where ? lastRead.cards : null);
+    return data.editing ?? (!data.editsOther && lastRead?.where === where ? lastRead.cards : null);
   });
   /** The page's own address, without the tab, an edit or a form action a visit happened to carry. */
   const link = $derived(`${page.url.origin}${page.url.pathname}`);

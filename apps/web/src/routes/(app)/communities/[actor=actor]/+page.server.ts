@@ -48,7 +48,10 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
   const isMember = standing?.ok === true && standing.standing.status === "member";
   const shown: readonly CommunityTab[] = ["members", ...(standing?.ok === true ? standing.standing.tabs : [])];
   const tab: CommunityTab | "activity" = asked === "activity" ? asked : tabOf(asked, shown);
-  const editing = url.searchParams.has("edit") && member !== undefined && isMember && tab !== "activity";
+  // Reading falls back to Public, an edit does not: its cards would be saved to a page nobody asked for.
+  const edits = url.searchParams.has("edit");
+  const editsOther = edits && (url.searchParams.getAll("tab").length > 1 || (asked ?? "public") !== tab);
+  const editing = edits && !editsOther && member !== undefined && isMember && tab !== "activity";
   const cursor = url.searchParams.get("cursor") ?? undefined;
   const membersFrom = url.searchParams.get("members") ?? undefined;
   const [cards, members, owned, activity] = await Promise.all([
@@ -88,6 +91,8 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     membersEarlier: membersFrom !== undefined,
     /** The tab's cards with their keys, while an admin edits it (?edit); null otherwise. */
     editing: owned?.ok ? owned.cards : null,
+    /** ?edit names another tab than the one shown, or more than one: nothing is edited. */
+    editsOther,
     editProblem: owned != null && !owned.ok ? messageOf(refusalCode(owned, cookies)) : null,
     problem: standing !== null && !standing.ok ? messageOf(refusalCode(standing, cookies)) : null,
     /** The member's sign-in predates the pictures scope: the tab or its editor asks them to sign in again. */
@@ -146,13 +151,13 @@ const TAB_CODES: SaveCodes = {
 
 /**
  * Saves the tab the editor shows (?tab), as the group; the API refuses anyone the host lets write nothing there. A
- * save that names no tab there is, as an editor opened before the Public tab was named, is not taken for any.
+ * save that names no one tab there is, as an editor opened before the Public tab was named, is not taken for any.
  */
 async function saveTab({ params, locals, request, url }: Parameters<Actions[string]>[0]) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
-  const asked = url.searchParams.get("tab");
-  const tab = COMMUNITY_TABS.find((each) => each === asked);
+  const asked = url.searchParams.getAll("tab");
+  const tab = COMMUNITY_TABS.find((each) => asked.length === 1 && each === asked[0]);
   if (tab === undefined)
     return fail(ERROR_CODES["community.changed"].status, { error: messageOf("community.changed"), save: null });
   const opened = await openedCommunity({ params, locals, url });

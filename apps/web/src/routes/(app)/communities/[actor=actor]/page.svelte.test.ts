@@ -331,6 +331,23 @@ test("a tab's editor still sends as the admin who opened it once another one has
   }
 });
 
+test("an edit that names another page than the one shown does not open the Public editor used before", async () => {
+  const standing = { status: "member", tabs: ["public", "members"], admits: false };
+  const editing = [{ kind: "text", text: "Welcome.", rkey: "r", cid: "c" }];
+  const shared = { community: GROUP, tab: "public", standing, cards: [], tabProblem: null, self: null, bookmark: null };
+  const rest = { editProblem: null, members: null, problem: null, shell: { signedIn: true } };
+  Object.assign(state, { url: new URL("?edit", state.url.href) });
+  const view = page(GROUP, { ...shared, editing });
+  const editor = () => view.container.querySelector('form[action*="/save"]');
+  expect(editor()).not.toBeNull();
+  // A reload that could not read them keeps the editor open.
+  await view.rerender({ data: { ...shared, ...rest, editing: null, editsOther: false }, form: null } as never);
+  expect(editor()).not.toBeNull();
+  Object.assign(state, { url: new URL("?tab=staff&edit", state.url.href) });
+  await view.rerender({ data: { ...shared, ...rest, editing: null, editsOther: true }, form: null } as never);
+  expect(editor()).toBeNull();
+});
+
 test("the Public tab's editor names its tab when it saves, as the others do", () => {
   const { container } = page(GROUP, { standing: { status: "member", tabs: ["public"], admits: true }, editing: [] });
   expect(

@@ -68,6 +68,7 @@ test("a visitor sees the community at its handle, its Public tab and nothing of 
     membersNext: null,
     membersEarlier: false,
     editing: null,
+    editsOther: false,
     editProblem: null,
     problem: null,
     signInAgain: false,
@@ -389,6 +390,38 @@ test("a member editing a tab reads its cards with their keys", async () => {
   });
 });
 
+test("an edit that names no one page this member has opens no editor, and reading still falls back to Public", async () => {
+  const as = (...tabs: string[]) =>
+    accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "member", tabs, admits: false } });
+  accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
+  const owned = [{ kind: "text", text: "Staff only.", rkey: "r", cid: "c" }];
+  accounts.communityTabCards.mockResolvedValue({ ok: true, cards: owned });
+  as("public", "members");
+  for (const search of ["tab=staff", "tab=", "tab=admins", "tab=public&tab=members", "tab=public&tab=public"])
+    expect(await visit("riders.c.unset.test", MEMBER, `?${search}&edit`), search).toMatchObject({
+      tab: "public",
+      cards: [WELCOME],
+      editing: null,
+      editsOther: true,
+    });
+  accounts.communityStanding.mockResolvedValue({ ok: false, code: "service.unavailable" });
+  expect(await visit("riders.c.unset.test", MEMBER, "?tab=admins&edit")).toMatchObject({ editing: null });
+  expect(accounts.communityTabCards).not.toHaveBeenCalled();
+  as("public", "members", "admins");
+  for (const [search, tab] of [
+    ["?edit", "public"],
+    ["?tab=public&edit", "public"],
+    ["?tab=admins&edit", "admins"],
+  ] as const) {
+    expect(await visit("riders.c.unset.test", MEMBER, search)).toMatchObject({
+      tab,
+      editing: owned,
+      editsOther: false,
+    });
+    expect(accounts.communityTabCards).toHaveBeenLastCalledWith("t", GROUP.did, tab, expect.anything());
+  }
+});
+
 /** A save of the editor's form for one new text card, posted to the tab `search` names, from the page of the community `opened`. */
 const saving = (search: string, opened: string | null = GROUP.did) =>
   ({
@@ -467,7 +500,13 @@ test("an admin lets someone in or turns them down; a refusal from the API is sho
 });
 
 test("a save that names no tab, or one there is not, is refused: it is never taken for the Public tab", async () => {
-  for (const search of ["?edit", "?tab=&edit", "?tab=staff&edit", "?tab=activity&edit"]) {
+  for (const search of [
+    "?edit",
+    "?tab=&edit",
+    "?tab=staff&edit",
+    "?tab=activity&edit",
+    "?tab=public&tab=members&edit",
+  ]) {
     expect(await save(saving(search)), search).toMatchObject({
       status: 409,
       data: { error: expect.stringContaining("Reload") as unknown, save: null },
