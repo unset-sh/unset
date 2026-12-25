@@ -795,7 +795,7 @@ flowchart TD
 - **What the index cannot vouch for is looked at once a day** (03:30 UTC) and at each start: a page the index does not
   have, one whose host does not serve the account, and one whose level its own record has not confirmed, which Postgres
   keeps closed to others until it was read. A change to any other page is found by the comparison of the index with each
-  PDS, once a day and after Tap's channel opened (`wiring/index-comparison.ts`). When that cannot read a member's
+  PDS, once a day and after Tap's channel opened (`libs/tap/index-comparison.ts`). When that cannot read a member's
   repo, or finds it at an earlier revision than the page the index has, it queues their page here. An API that reads no Tap has no
   comparison and looks at every signed-in member's page. The same run logs `authz.levels`; its `unindexed` is how many
   members' pages the index does not have.
@@ -1079,7 +1079,7 @@ signatures and structure, backfills a repo when it is added and resends each eve
   the transaction of the write: due 5 seconds after the first such event, or 30 for a repo read afresh. More events do
   not put it off, and do not shorten the wait for a PDS that did not answer. Whoever reads Tap writes it, and the API
   does it.
-- One process reads the channel at a time (`wiring/index-reader.ts`). It holds a lock in Postgres for as long as it
+- One process reads the channel at a time (`libs/tap/index-reader.ts`). It holds a lock in Postgres for as long as it
   reads. Any other one waits for the lock and takes over when the reader stops or its connection ends; what was not
   acknowledged comes again. Each reader begins a new turn (`appview.reader_turn`), and each write locks and checks that
   row in its own transaction, as a lease does for its work. So the next reader begins only once a write in hand has
@@ -1109,7 +1109,7 @@ signatures and structure, backfills a repo when it is added and resends each eve
 ### The index in the API
 
 `wiring/public-index.ts` always has what waits to be confirmed looked at, by the job `index-confirm`
-(`wiring/index-confirmation.ts`), which needs no further login. It asks the member's PDS for up to 25 records one by one,
+(`libs/tap/index-confirmation.ts`), which needs no further login. It asks the member's PDS for up to 25 records one by one,
 for more by listing their collections, and passes on the CID that is there. All of an answer is from one PDS, whose repo
 was at one revision from the beginning to the end; anything else is thrown away. The database function
 `appview.settle_unconfirmed` shows the record when that is the one Tap sent, deletes it when the PDS said that there is
@@ -1126,7 +1126,7 @@ card stays unseen until then. One look takes 20 accounts: 5 that are due the lon
 A look is asked for no sooner than nine seconds after another, whichever copy of the API starts or looks. That is between
 the requests: where the queue is behind, two may run close together, on different accounts.
 Two accounts are read at once, of one server only one
-(`wiring/index-reads.ts` `serverTurns`), so a slow server holds up its own members alone. The hosts in `INTERNAL_HOSTS`,
+(`libs/tap/index-reads.ts` `serverTurns`), so a slow server holds up its own members alone. The hosts in `INTERNAL_HOSTS`,
 our own PDS, may have both places. One run settles every record of an account that waits. Of an account whose collections
 are too long to list whole, 25 of them, any, are asked for at each run; the next comes soon when one was settled.
 
@@ -1146,9 +1146,9 @@ Two more parts are off by default.
 - It writes as role `indexer` over a pool of its own, so the login that answers requests still cannot change the index.
   Each copy of the API uses two of that role's sixteen connections, and a third to read.
 - Where it reads, the health answer gains what the indexer process has in its own: `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
-  answered it, `indexFailing`, how many events could not be stored, `indexWaiting`, how many Tap still holds, and `indexBehindS`, for how many seconds those have not become fewer (`wiring/index-backlog.ts`). None makes the API unready: it serves what the
+  answered it, `indexFailing`, how many events could not be stored, `indexWaiting`, how many Tap still holds, and `indexBehindS`, for how many seconds those have not become fewer (`libs/tap/index-backlog.ts`). None makes the API unready: it serves what the
   index has.
-- A job, `index-compare`, compares the index with members' PDSes (`wiring/index-comparison.ts`), as Tap never reports
+- A job, `index-compare`, compares the index with members' PDSes (`libs/tap/index-comparison.ts`), as Tap never reports
   some deletes and cannot know what it lost while it was away. Everyone is compared at start and daily at
   05:00 UTC, and where the API reads, also after each time Tap's channel opened, however short it was away: Tap restarted
   before it saved its first cursor never sends what was written meanwhile. Such a pass begins at once, but no sooner than 15 minutes after the last

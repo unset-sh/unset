@@ -1,17 +1,17 @@
 // Who reads Tap's channel when several processes could: one at a time, over the real lock in Postgres, with the next
 // one taking over. Tap stands in. Fails, never skips, without Postgres.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { newRecordKey } from "../libs/atproto/pds/space-repo.ts";
-import { createNetGuard } from "../libs/egress/index.ts";
-import { LockNamespace } from "../libs/postgres/lock.ts";
-import { createPageChanges } from "../libs/postgres/page-changes.ts";
-import { eraseRows } from "../libs/postgres/test-erasure.ts";
-import type { Pool } from "../libs/postgres/pool.ts";
-import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { endHolders } from "../libs/postgres/test-locks.ts";
-import { type FakeTap, fakeTap } from "../libs/tap/tap.fake.ts";
-import type { Did } from "../shared/identity/index.ts";
-import type { Logger } from "../shared/log/index.ts";
+import { newRecordKey } from "../atproto/pds/space-repo.ts";
+import { createNetGuard } from "../egress/index.ts";
+import { LockNamespace } from "../postgres/lock.ts";
+import { createPageChanges } from "../postgres/page-changes.ts";
+import { eraseRows } from "../postgres/test-erasure.ts";
+import type { Pool } from "../postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
+import { endHolders } from "../postgres/test-locks.ts";
+import { type FakeTap, fakeTap } from "./tap.fake.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { Logger } from "../../shared/log/index.ts";
 import { createIndexReader, type IndexReaderOptions } from "./index-reader.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";

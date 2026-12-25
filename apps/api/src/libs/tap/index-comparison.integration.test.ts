@@ -2,20 +2,20 @@
 // standing in. What a comparison changes in the index is in libs/postgres/appview-ingest.integration.test.ts. Fails,
 // never skips, without them (PGHOST, PGUSER, VALKEY_URL, VALKEY_PASSWORD).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
-import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
-import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
-import { type ComparisonDue, createComparisonDue } from "../libs/postgres/comparison-due.ts";
-import { createComparisonPass, type ComparisonPass } from "../libs/postgres/comparison-pass.ts";
-import { createLeftRepos, type LeftRepos } from "../libs/postgres/left-repos.ts";
-import type { Pool } from "../libs/postgres/pool.ts";
-import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { clientOf } from "../libs/valkey/client.ts";
-import { createJobs } from "../libs/valkey/jobs.ts";
-import { storedUnder } from "../libs/valkey/test-stored.ts";
-import { type Did, parseDid } from "../shared/identity/index.ts";
-import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
-import type { Logger } from "../shared/log/index.ts";
+import { createAppviewIndex } from "../postgres/appview-index.ts";
+import { createIndexWriter } from "../postgres/appview-ingest.ts";
+import type { PublicRepos } from "../atproto/pds/page-store.ts";
+import { type ComparisonDue, createComparisonDue } from "../postgres/comparison-due.ts";
+import { createComparisonPass, type ComparisonPass } from "../postgres/comparison-pass.ts";
+import { createLeftRepos, type LeftRepos } from "../postgres/left-repos.ts";
+import type { Pool } from "../postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
+import { clientOf } from "../valkey/client.ts";
+import { createJobs } from "../valkey/jobs.ts";
+import { storedUnder } from "../valkey/test-stored.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
+import type { Logger } from "../../shared/log/index.ts";
 import { createIndexComparison, wireIndexComparison } from "./index-comparison.ts";
 
 const { VALKEY_URL: url, VALKEY_PASSWORD: password } = process.env;

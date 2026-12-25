@@ -28,7 +28,7 @@ import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { PAGE_COLLECTION, type Visibility } from "../shared/documents/visibility.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
-import { createIndexComparison } from "./index-comparison.ts";
+import { createIndexComparison } from "../libs/tap/index-comparison.ts";
 import { wirePageCards } from "./page-cards.ts";
 
 const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => undefined });

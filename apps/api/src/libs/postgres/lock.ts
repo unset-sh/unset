@@ -31,7 +31,7 @@ export const LockNamespace = {
    * what they and someone else ended or began (access-ended.ts).
    */
   memberRows: 13,
-  /** Held by the one process that reads Tap's channel, for as long as it does (wiring/index-reader.ts). */
+  /** Held by the one process that reads Tap's channel, for as long as it does (libs/tap/index-reader.ts). */
   indexReader: 15,
   /** Taken inside a transaction, by a browser's nonce: which of its sign-ins is the open one (auth/sign-in-attempts.ts). */
   signInAttempts: 16,

@@ -9,7 +9,7 @@ import type { TapEvent } from "../libs/tap/event.ts";
 import { fakeTap } from "../libs/tap/tap.fake.ts";
 import { createJobs } from "../libs/valkey/jobs.ts";
 import type { Logger } from "../shared/log/index.ts";
-import { createIndexReader } from "./index-reader.ts";
+import { createIndexReader } from "../libs/tap/index-reader.ts";
 import { wirePublicIndex } from "./public-index.ts";
 
 const { VALKEY_URL: url, VALKEY_PASSWORD: password } = process.env;

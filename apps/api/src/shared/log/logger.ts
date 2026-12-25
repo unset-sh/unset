@@ -11,7 +11,7 @@ const EVENTS = [
   "index.channel_open",
   "index.channel_silent",
   "index.channel_closed",
-  // This process reads Tap's channel from now on, or no longer does (wiring/index-reader.ts).
+  // This process reads Tap's channel from now on, or no longer does (libs/tap/index-reader.ts).
   "index.reader_on",
   "index.reader_off",
   "index.reader_failed",

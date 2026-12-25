@@ -1,13 +1,13 @@
 // How the jobs that check the index ask members' PDSes (index-comparison.ts, index-confirmation.ts): whose turn it is, a
 // whole repo, and what becomes of the records nobody is shown yet.
-import type { Limit, Unconfirmed } from "../libs/postgres/appview-ingest.ts";
-import type { ComparisonDue } from "../libs/postgres/comparison-due.ts";
-import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
-import { type PublicRepo, readPublicRepo, readSingly, type RepoFailure } from "../libs/atproto/pds/public-repo.ts";
-import { isMainPage } from "../libs/tap/event.ts";
-import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
-import type { Did } from "../shared/identity/index.ts";
-import type { Logger } from "../shared/log/index.ts";
+import type { Limit, Unconfirmed } from "../postgres/appview-ingest.ts";
+import type { ComparisonDue } from "../postgres/comparison-due.ts";
+import type { PublicRepos } from "../atproto/pds/page-store.ts";
+import { type PublicRepo, readPublicRepo, readSingly, type RepoFailure } from "../atproto/pds/public-repo.ts";
+import { isMainPage } from "./event.ts";
+import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { Logger } from "../../shared/log/index.ts";
 
 /** The run that looks for accounts due out of turn. */
 export const DUE = "due";

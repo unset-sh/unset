@@ -12,9 +12,9 @@ import { type FakeTap, fakeTap } from "../libs/tap/tap.fake.ts";
 import { createJobs, type Jobs } from "../libs/valkey/jobs.ts";
 import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import type { Logger } from "../shared/log/index.ts";
-import { createIndexReader } from "./index-reader.ts";
+import { createIndexReader } from "../libs/tap/index-reader.ts";
 import type { JobsWiring } from "./jobs.ts";
-import { LOOK, LOOKS } from "./index-reads.ts";
+import { LOOK, LOOKS } from "../libs/tap/index-reads.ts";
 import { wirePublicIndex } from "./public-index.ts";
 
 const { VALKEY_URL: url, VALKEY_PASSWORD: password } = process.env;

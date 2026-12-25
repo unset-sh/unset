@@ -4,14 +4,14 @@
 // another, has noted it in Postgres: Tap read its repo again, sent a record of it that may be deleted since, or sent an
 // event that could not be stored. A PDS that does not answer leaves the rows as they are until the next time, and the
 // page job asks about the member's page.
-import type { IndexWriter } from "../libs/postgres/appview-ingest.ts";
-import type { ComparisonDue } from "../libs/postgres/comparison-due.ts";
-import type { ComparisonPass } from "../libs/postgres/comparison-pass.ts";
-import type { LeftRepos } from "../libs/postgres/left-repos.ts";
-import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
-import { PUBLIC_RECORDS } from "../libs/tap/public-records.ts";
-import { type Did, parseDid } from "../shared/identity/index.ts";
-import type { Logger } from "../shared/log/index.ts";
+import type { IndexWriter } from "../postgres/appview-ingest.ts";
+import type { ComparisonDue } from "../postgres/comparison-due.ts";
+import type { ComparisonPass } from "../postgres/comparison-pass.ts";
+import type { LeftRepos } from "../postgres/left-repos.ts";
+import type { PublicRepos } from "../atproto/pds/page-store.ts";
+import { PUBLIC_RECORDS } from "./public-records.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import type { Logger } from "../../shared/log/index.ts";
 import {
   AT_ONCE,
   confirmWaiting,
@@ -24,7 +24,7 @@ import {
   RUN_MS,
   serverTurns,
 } from "./index-reads.ts";
-import type { JobsWiring } from "./jobs.ts";
+import type { Jobs } from "../valkey/jobs.ts";
 
 /** The run that has everyone compared. */
 const EVERYONE = "everyone";
@@ -105,7 +105,7 @@ export function createIndexComparison(deps: ComparisonDeps) {
 /** `ownHosts`: the hosts of our own PDS (`serverTurns`). `looks`: when it looks for accounts due, `LOOKS` unless given. */
 export function wireIndexComparison(
   deps: ComparisonDeps & { readonly ownHosts: readonly string[]; readonly looks?: Looks },
-  jobs: JobsWiring,
+  jobs: Jobs | undefined,
 ) {
   const compare = createIndexComparison(deps);
   const inTurn: InTurn = serverTurns(deps.publicRepos, deps.ownHosts, async (did) => started?.enqueue(did));

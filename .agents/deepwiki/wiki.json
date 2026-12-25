@@ -398,7 +398,7 @@
         "apps/api/src/libs/tap/event.ts",
         "apps/api/src/libs/tap/public-records.ts",
         "apps/api/src/libs/tap/repos.ts",
-        "apps/api/src/wiring/index-reader.ts",
+        "apps/api/src/libs/tap/index-reader.ts",
         "apps/api/src/libs/postgres/appview-ingest.ts",
         "docs/decisions/0029-the-index-remembers-up-to-where-it-knows-what-is-deleted.md"
       ]
@@ -409,8 +409,8 @@
       "purpose": "Explain how members who left or came back are followed or forgotten, how an account is compared with its own server when an event was missed or could not be stored, how often that is tried again, and where the job runs when the API reads in the indexer's place.",
       "parent": "public-index",
       "files": [
-        "apps/api/src/wiring/index-comparison.ts",
-        "apps/api/src/wiring/index-confirmation.ts",
+        "apps/api/src/libs/tap/index-comparison.ts",
+        "apps/api/src/libs/tap/index-confirmation.ts",
         "apps/api/src/wiring/public-index.ts",
         "apps/api/src/wiring/public-repos.ts",
         "apps/api/src/libs/postgres/comparison-due.ts",

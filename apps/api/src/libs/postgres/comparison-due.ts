@@ -1,6 +1,6 @@
 // The accounts whose public records are to be compared with their PDS out of turn (appview.comparison_due). Whoever reads
 // Tap notes them (appview-ingest.ts) and the API does them: whole with the login of role `indexer`
-// (wiring/index-comparison.ts), else, as `backend`, the records nobody is shown yet (wiring/index-confirmation.ts).
+// (libs/tap/index-comparison.ts), else, as `backend`, the records nobody is shown yet (libs/tap/index-confirmation.ts).
 // Raw SQL where a row is changed by what it holds, and for Postgres's own clock.
 import { createDb, type Pool, type Tx } from "@unset-sh/db";
 import { appviewComparisonDue, appviewRecord } from "@unset-sh/db/schema";
