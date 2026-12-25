@@ -94,7 +94,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
       };
   locals.searchVisible = indexable;
   return {
-    profile: only(read.profile, "did", "handle", "lastHandle", "displayName", "description", "avatar", "newMember"),
+    profile: only(read.profile, "did", "handle", "lastHandle", "displayName", "description", "avatar"),
     name,
     ...seen,
     /** The member's look, drawn even when the page keeps its cards from this viewer. */

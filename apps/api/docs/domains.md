@@ -964,8 +964,8 @@ limits and the page way stops counting, but the other three ways still do, so on
 limited for good. `GET /me/trust` says nothing of it until the seven days are over, since the moment of a report would tell
 the member who sent it: until then it answers as for any new member, the page way included. A report about an established member changes nothing here. A moderator's `restrict` puts any member
 back under the limits until a moderator's `release` (moderation, handoff item 9). A member who is limited because they
-are new or reported carries `newMember` on their profile (`GET /users/:actor/profile`), on their requests in the inbox
-(`GET /me/inbox`) and on their chat name (`POST /chat-door/names`); a moderator's restriction does not show.
+are new or reported carries `newMember` on their chat name (`POST /chat-door/names`); a moderator's restriction does not
+show. Their profile and their requests say nothing of it.
 
 Erasure deletes the row. A member who signs in again after erasing is a new Better Auth user, so new again.
 

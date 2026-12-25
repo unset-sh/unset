@@ -44,7 +44,7 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies }) =>
     ...(bell === undefined ? {} : { bell }),
     requests: requests?.ok
       ? requests.inbox.requests.map((each) =>
-          only(each, "did", "handle", "lastHandle", "displayName", "kind", "createdAt", "newMember", "request"),
+          only(each, "did", "handle", "lastHandle", "displayName", "kind", "createdAt", "request"),
         )
       : null,
     part,

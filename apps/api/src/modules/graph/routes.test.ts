@@ -109,12 +109,13 @@ describe("graph routes", () => {
     expect(ended).toHaveLength(2);
   });
 
-  test("the inbox marks an asker who is a new member", async () => {
+  test("the inbox says nothing of an asker being a new member", async () => {
+    const asked: string[] = [];
     const app = internalApi(
       testDeps({
         sessions: signedIn,
         authorizer: allowed,
-        trust: { ...testDeps().trust, newcomer: async (did) => did === OTHER },
+        trust: { ...testDeps().trust, newcomer: async (did) => asked.push(did) > 0 },
         graph: {
           inbox: async () => ({
             ok: true,
@@ -138,9 +139,13 @@ describe("graph routes", () => {
       }),
     );
     const body = (await (await app.handle(new Request("http://backend/me/inbox"))).json()) as {
-      requests: { did: string; newMember?: true }[];
+      requests: unknown[];
     };
-    expect(body.requests.map((request) => request.newMember)).toEqual([true, undefined]);
+    expect(body.requests).toEqual([
+      { did: OTHER, kind: "friend", createdAt: "2026-12-02T00:00:00Z" },
+      { did: ME, kind: "friend", createdAt: "2026-12-01T00:00:00Z" },
+    ]);
+    expect(asked).toEqual([]);
   });
 
   test("only a friend request is answered: a follow needs no answer, so one is refused with nothing done", async () => {

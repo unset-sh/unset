@@ -77,7 +77,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       };
     }
     return {
-      profile: only(shown.profile, "did", "handle", "lastHandle", "displayName", "description", "avatar", "newMember"),
+      profile: only(shown.profile, "did", "handle", "lastHandle", "displayName", "description", "avatar"),
       name: profileName(shown.profile),
       cards: [],
       publicCards: shown.cards,
