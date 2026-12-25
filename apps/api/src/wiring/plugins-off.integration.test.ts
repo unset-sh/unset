@@ -236,8 +236,16 @@ async function has(did: Did, plugin: string): Promise<void> {
   objects.set(pathOf(did, plugin), JSON.stringify({ note: { of: did }, $write: { id: "1" } }));
 }
 const headersOf = async (did: Did) => new Headers({ authorization: `Bearer ${await signedIn.signIn(did)}` });
+const BROWSER = {
+  id: crypto.randomUUID(),
+  label: "Firefox on Linux",
+  current: true,
+  createdAt: new Date(),
+  lastActiveAt: new Date(),
+  address: null,
+};
 const exported = async (settings: Readonly<Record<string, unknown>>, headers: Headers) => {
-  const answer = await api(settings).routes.exportOf(MEMBER, headers);
+  const answer = await api(settings).routes.exportOf(MEMBER, headers, [BROWSER], new AbortController().signal);
   if (typeof answer === "string") throw new Error(answer);
   return answer.plugins.map(({ name: plugin, values }) => ({ plugin, values }));
 };

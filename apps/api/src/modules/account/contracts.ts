@@ -3,9 +3,18 @@
 
 import type { MemberExport } from "./export.ts";
 import type { Did } from "../../shared/identity/index.ts";
+import type { SessionSummary } from "../session/contracts.ts";
 
-/** The caller's data export (modules/account/export.ts `exportMember`); throws when a store cannot answer. */
-export type ExportPort = (did: Did, headers: Headers) => Promise<MemberExport | "no_session" | "sign_in_again">;
+/**
+ * The caller's data export (modules/account/export.ts `exportMember`), with their signed-in browsers as the route has
+ * just read them; throws when a store cannot answer. Once `leaving` aborts, their own spaces are read no further.
+ */
+export type ExportPort = (
+  did: Did,
+  headers: Headers,
+  signedIn: readonly SessionSummary[],
+  leaving: AbortSignal,
+) => Promise<MemberExport | "no_session" | "sign_in_again">;
 
 /**
  * `no_session`: no live session. `session_ended`: their records were to go, but their grant is gone; they reconnect

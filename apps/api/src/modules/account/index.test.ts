@@ -4,14 +4,23 @@ import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
 import type { PasskeysPort } from "../security/passkey/contracts.ts";
+import type { SessionsPort } from "../session/contracts.ts";
 import { problemOf } from "../../app-tests/test-deps/requests.ts";
+import { withinTime } from "../../shared/change-time.ts";
+import type { ExportPort } from "./contracts.ts";
+import { type MemberExport, spacesOf } from "./export.ts";
+import { HELD } from "./held.ts";
 
 describe("downloading the caller's data", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const app = (passkeys: Partial<Pick<PasskeysPort, "takeStepUp">>, gathered: { count: number }) =>
+  const app = (
+    passkeys: Partial<Pick<PasskeysPort, "takeStepUp">>,
+    gathered: { count: number },
+    list: SessionsPort["list"] = async () => ({ ok: true, sessions: [] }),
+  ) =>
     internalApi(
       testDeps({
-        sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+        sessions: { current: async () => ({ did: ME, expiresAt: new Date() }), list },
         authorizer: { may: async () => "allow" },
         passkeys: { takeStepUp: async () => null, ...passkeys },
         exportOf: async () => {
@@ -20,7 +29,32 @@ describe("downloading the caller's data", () => {
         },
       }),
     );
-  const download = (api: ReturnType<typeof app>) => api.handle(new Request("http://backend/me/export"));
+  const download = (api: ReturnType<typeof app>, method = "POST") =>
+    api.handle(new Request("http://backend/me/export", { method }));
+
+  test("reading its address uses up no confirmation and gathers nothing", async () => {
+    for (const method of ["GET", "HEAD"]) {
+      const gathered = { count: 0 };
+      let taken = 0;
+      const response = await download(app({ takeStepUp: async () => (taken++, null) }, gathered), method);
+      expect([method, response.ok, taken, gathered.count]).toEqual([method, false, 0, 0]);
+    }
+  });
+
+  test("a sign-in that is over or too long ago is told so with its confirmation still there", async () => {
+    for (const [reason, status] of [
+      ["sign_in_again", 403],
+      ["no_session", 401],
+    ] as const) {
+      const gathered = { count: 0 };
+      let taken = 0;
+      const response = await download(
+        app({ takeStepUp: async () => (taken++, null) }, gathered, async () => ({ ok: false, reason })),
+      );
+      expect([response.status, taken, gathered.count]).toEqual([status, 0, 0]);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(reason);
+    }
+  });
 
   test("a confirmation comes first, and a refusal gathers nothing", async () => {
     for (const [gate, status, code] of [
@@ -50,6 +84,234 @@ describe("downloading the caller's data", () => {
     const gathered = { count: 0 };
     const response = await download(app({ takeStepUp }, gathered));
     expect([response.status, gathered.count]).toEqual([500, 0]);
+  });
+});
+
+describe("exports at once", () => {
+  /** The API with a member per letter and one confirmation each, whose gathering ends when the test says so. */
+  function waiting() {
+    const gathering: { readonly end: () => void; readonly fail: () => void }[] = [];
+    const confirmed = new Set(["a", "b", "c"]);
+    let more = () => {};
+    const memberOf = (headers: Headers) => headers.get("x-member") ?? "";
+    const api = internalApi(
+      testDeps({
+        sessions: {
+          current: async (headers) => ({
+            did: `did:plc:${memberOf(headers).repeat(24)}` as Did,
+            expiresAt: new Date(),
+          }),
+          list: async () => ({ ok: true, sessions: [] }),
+        },
+        authorizer: { may: async () => "allow" },
+        passkeys: { takeStepUp: async (headers) => (confirmed.delete(memberOf(headers)) ? null : "passkey_required") },
+        // Which answer it is does not matter here: `no_session` stands for the end of the gathering.
+        exportOf: () =>
+          new Promise((resolve, reject) => {
+            gathering.push({ end: () => resolve("no_session"), fail: () => reject(new Error("down")) });
+            more();
+          }),
+      }),
+    );
+    const send = async (member: string, signal?: AbortSignal) => {
+      const init = { method: "POST", headers: { "x-member": member }, ...(signal === undefined ? {} : { signal }) };
+      const response = await api.handle(new Request("http://backend/me/export", init));
+      // A caller who left gets an empty answer.
+      return [response.status, (JSON.parse((await response.text()) || "{}") as { code?: string }).code];
+    };
+    const running = async (count: number) => {
+      while (gathering.length < count) await new Promise<void>((next) => (more = next));
+    };
+    return { send, gathering, running, confirmed };
+  }
+  const ENDED = [401, "no_session"];
+
+  test("a member's second is told busy at once, and a confirmation they made since is still there", async () => {
+    const { send, gathering, running, confirmed } = waiting();
+    const first = send("a");
+    await running(1);
+    confirmed.add("a");
+    expect(await send("a")).toEqual([503, "busy"]);
+    expect([confirmed.has("a"), gathering.length]).toEqual([true, 1]);
+    gathering[0]?.end();
+    expect(await first).toEqual(ENDED);
+  });
+
+  test("another member is told busy at once too, with their confirmation there for when the place is free", async () => {
+    const { send, gathering, running, confirmed } = waiting();
+    const first = send("a");
+    await running(1);
+    const asked = performance.now();
+    expect(await send("b")).toEqual([503, "busy"]);
+    expect(performance.now() - asked).toBeLessThan(500);
+    expect([confirmed.has("b"), gathering.length]).toEqual([true, 1]);
+    gathering[0]?.end();
+    expect(await first).toEqual(ENDED);
+    const next = send("b");
+    await running(2);
+    gathering[1]?.end();
+    expect(await next).toEqual(ENDED);
+  });
+
+  test("the place comes back after a refusal, a failure and a member who left", async () => {
+    const { send, gathering, running, confirmed } = waiting();
+    expect(await send("x")).toEqual([403, "passkey_required"]);
+    const failing = send("a");
+    await running(1);
+    const leaving = new AbortController();
+    const left = send("b", leaving.signal);
+    leaving.abort();
+    await left;
+    expect([confirmed.has("b"), gathering.length]).toEqual([true, 1]);
+    gathering[0]?.fail();
+    expect(await failing).toEqual([500, "failed"]);
+    for (const [at, member] of ["b", "c"].entries()) {
+      const next = send(member);
+      await running(at + 2);
+      gathering[at + 1]?.end();
+      expect(await next).toEqual(ENDED);
+    }
+  });
+});
+
+describe("an export's file", () => {
+  /** What a member with one record in one space gets, `value` being the record. */
+  const heldWith = (did: Did, value: unknown): MemberExport => ({
+    account: {
+      did,
+      joinedAt: new Date(0),
+      agreed: null,
+      emailCheckedAt: null,
+      securityEmail: null,
+      authenticatorApp: false,
+    },
+    signIns: [],
+    passkeys: [],
+    agentConsents: [],
+    notifications: [],
+    notificationEvents: [],
+    notificationSettings: [],
+    searchAndAi: null,
+    newMemberLimits: null,
+    chat: null,
+    communities: [],
+    removals: [],
+    plugins: [],
+    spaces: [{ space: "s", available: true, records: [{ collection: "c", rkey: "r", value }] }],
+    chatServer: null,
+    coverage: { incomplete: [{ section: "spaces", space: "s", missing: "m" }], outside: ["o"] },
+    sections: HELD,
+  });
+  const exporting = (exportOf: ExportPort) => {
+    const api = internalApi(
+      testDeps({
+        sessions: {
+          current: async (headers) => ({
+            did: `did:plc:${(headers.get("x-member") ?? "").repeat(24)}` as Did,
+            expiresAt: new Date(),
+          }),
+          list: async () => ({ ok: true, sessions: [] }),
+        },
+        authorizer: { may: async () => "allow" },
+        passkeys: { takeStepUp: async () => null },
+        exportOf,
+      }),
+    );
+    return async (member: string, signal?: AbortSignal) =>
+      api.handle(
+        new Request("http://backend/me/export", {
+          method: "POST",
+          headers: { "x-member": member },
+          signal: signal ?? null,
+        }),
+      );
+  };
+
+  describe("from a data server that stops answering", () => {
+    /** Member a's server gives their page and then nothing, until the call to it is ended; everyone else's has nothing. */
+    const slow = (ms?: number) => {
+      const asked = Promise.withResolvers<void>();
+      const download = exporting(async (did, _headers, _signedIn, leaving) => ({
+        ...heldWith(did, null),
+        spaces: await spacesOf(
+          async (_did, type) => ({
+            spaces: type === "sh.unset.space.private" && did.endsWith("a") ? [`at:space/${did}/${type}/self`] : [],
+            whole: true,
+          }),
+          async (_viewer, _space, _repo, collection) => {
+            if (collection === "sh.unset.actor.page") return { ok: true, records: [{ rkey: "self", value: 1 }] };
+            const { promise, reject } = Promise.withResolvers<never>();
+            withinTime(15_000).addEventListener("abort", () => reject(new Error("ended")));
+            asked.resolve();
+            return promise;
+          },
+          did,
+          leaving,
+          ms,
+        ),
+      }));
+      return { download, asked: asked.promise };
+    };
+
+    test("the file comes in time with what was read, says what is missing, and the next member can begin", async () => {
+      const { download } = slow(50);
+      const answer = await download("a");
+      expect(answer.status).toBe(200);
+      expect(((await answer.json()) as MemberExport).spaces).toEqual([
+        {
+          space: "sh.unset.space.private/self",
+          available: true,
+          records: [{ collection: "sh.unset.actor.page", rkey: "self", value: 1 }],
+        },
+        { space: "sh.unset.space.private/self", available: false },
+        { space: "sh.unset.space.followers", available: true, records: [] },
+        { space: "sh.unset.space.friends", available: true, records: [] },
+        { space: "sh.unset.space.chosen", available: true, records: [] },
+      ]);
+      expect((await download("b")).status).toBe(200);
+    });
+
+    test("a member who leaves gives the place back at once", async () => {
+      const { download, asked } = slow();
+      const leaving = new AbortController();
+      const left = download("a", leaving.signal);
+      await asked;
+      expect((await download("b")).status).toBe(503);
+      leaving.abort();
+      await left;
+      expect((await download("b")).status).toBe(200);
+    });
+  });
+
+  test("the next export begins only once the one before it is a finished file", async () => {
+    const seen: string[] = [];
+    const download = exporting(async (did) => {
+      const member = did.at(-1) ?? "";
+      seen.push(`${member} gathered`);
+      return heldWith(did, { toJSON: () => (seen.push(`${member} encoded`), "潮") });
+    });
+    const answers = await Promise.all([download("a"), download("b")]);
+    expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+    expect(seen).toEqual(["a gathered", "a encoded", "b gathered", "b encoded"]);
+  });
+
+  test("is JSON text in UTF-8 with only what the answer's schema names, and none at all when a part is not as it says", async () => {
+    const download = exporting(async (did) => {
+      const { account, ...held } = heldWith(did, { t: "潮" });
+      if (did.endsWith("b")) return { ...held, account: { ...account, token: "secret" } };
+      return { ...held, account: did.endsWith("c") ? { ...account, authenticatorApp: "secret" as never } : account };
+    });
+    const good = await download("a");
+    expect([good.status, good.headers.get("content-type")]).toEqual([200, "application/json;charset=utf-8"]);
+    expect(((await good.json()) as MemberExport).spaces).toEqual([
+      { space: "s", available: true, records: [{ collection: "c", rkey: "r", value: { t: "潮" } }] },
+    ]);
+    const more = await download("b");
+    expect([more.status, (await more.text()).includes("secret")]).toEqual([200, false]);
+    const wrong = await download("c");
+    expect(wrong.status).toBe(500);
+    expect(((await problemOf(wrong)) as { code: string }).code).toBe("failed");
+    expect((await download("c")).status).toBe(500);
   });
 });
 

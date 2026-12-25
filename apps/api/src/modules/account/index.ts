@@ -1,10 +1,11 @@
 // The caller's unset.sh account: a copy of what unset.sh keeps about them (modules/account/export.ts), and deleting it. The route asks the authorizer, then wraps Better Auth's `deleteUser`
 // (src/libs/auth/accounts.ts), whose `beforeDelete` erases what unset.sh keeps about the member
 // (modules/account/erasure.ts). Their AT Protocol account and records stay on their sign-in server.
-import { Elysia, t } from "elysia";
+import { Elysia, t, Validator } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { createOneEach, createPlaces, type Taken, within } from "../../shared/http/places.ts";
 import { NoBody } from "../../shared/http/schema.ts";
 import { unreachable } from "../../utils/unreachable.ts";
 import type { MemberExport } from "./export.ts";
@@ -81,7 +82,7 @@ const exportBody = (held: MemberExport) => ({
     held.chat === null
       ? null
       : { ...held.chat, historyDeletedAt: iso(held.chat.historyDeletedAt), keyResetAt: iso(held.chat.keyResetAt) },
-  communities: held.communities.map((c) => ({ ...c, since: c.since.toISOString() })),
+  communities: held.communities.map((c) => ({ ...c, updatedAt: c.updatedAt.toISOString() })),
   removals: held.removals.map((r) => ({ ...r, askedAt: r.askedAt.toISOString() })),
   plugins: held.plugins.map((p) => ({
     name: p.name,
@@ -105,11 +106,25 @@ const exportBody = (held: MemberExport) => ({
           ...held.chatServer,
           devices: held.chatServer.devices.map((d) => ({ ...d, lastSeenAt: iso(d.lastSeenAt) })),
         },
+  coverage: { incomplete: held.coverage.incomplete.map((each) => ({ ...each })), outside: [...held.coverage.outside] },
   sections: held.sections,
 });
 
+const exportAnswer = Validator.create(ExportBody);
+type ExportAnswer = Parameters<typeof exportAnswer.EncodeFrom>[0];
+
+/**
+ * The finished file, checked against the answer's schema as Elysia checks an answer it encodes itself. The route makes
+ * it while it has its place: the object, its text and these bytes are the most memory an export takes. To the types it
+ * stays the body it holds, so the route's schema still checks what `exportBody` gives.
+ */
+const exportFile = (body: ExportAnswer): ExportAnswer =>
+  new Response(new TextEncoder().encode(JSON.stringify(exportAnswer.EncodeFrom(body, "response"))), {
+    headers: { "content-type": "application/json;charset=utf-8" },
+  }) as unknown as ExportAnswer;
+
 export type AccountDeps = {
-  readonly sessions: Pick<SessionsPort, "current">;
+  readonly sessions: Pick<SessionsPort, "current" | "list">;
   readonly accounts: AccountsPort;
   readonly clearRecords: MemberRecordsPort;
   readonly passkeys: Pick<PasskeysPort, "takeStepUp">;
@@ -117,6 +132,24 @@ export type AccountDeps = {
   readonly exportOf: ExportPort;
   readonly deletionRequests: DeletionRequestsPort;
 };
+
+/**
+ * Exports one API process gathers and encodes at once. With the 48 MB a member's spaces may take (export.ts) full of
+ * text of three bytes a character, one file is 142 MB before any plugin's values, and takes about 700 MB
+ * of this process's 1 GB.
+ */
+const EXPORTS_AT_ONCE = 1;
+
+/**
+ * Runs a member's one export in a place, or answers `busy` at once: a wait would come out of the time web gives the
+ * whole call, which the gathering may need, and a file that comes too late has used up the confirmation.
+ */
+function createExportPlaces() {
+  const places = createPlaces(EXPORTS_AT_ONCE, 0);
+  const alone = createOneEach();
+  return <T>(member: string, signal: AbortSignal, work: () => Promise<T>): Promise<Taken<T>> =>
+    alone(member, () => within(places, signal, async () => ({ ok: true, value: await work() })));
+}
 
 export function plugin({
   sessions,
@@ -127,12 +160,14 @@ export function plugin({
   exportOf,
   deletionRequests,
 }: AccountDeps) {
+  const exportPlaces = createExportPlaces();
   return new Elysia({ name: "account" })
     .use(authz({ sessions, authorizer }))
-    .get(
+    .post(
       "/me/export",
       {
         authz: { resource: "account", action: "export", whileInactive: "own account" },
+        body: NoBody,
         response: {
           200: ExportBody,
           401: ExportRefused[401],
@@ -145,24 +180,39 @@ export function plugin({
           description:
             "The caller's account, signed-in browsers with the address each signed in from (kept 30 days), " +
             "passkeys, notifications, Search and AI choices, new-member limits, chat account state, the communities " +
-            "unset.sh acts in for them, and each plugin's installation and stored values. Never a token, secret or " +
-            "key; records on the member's own PDS are in its own copy. Like the sessions list, it needs a session " +
-            "from the last day (`sign_in_again`). A member with a way to confirm must also have used one in the last " +
-            "five minutes, else `passkey_required`, and the request uses that confirmation up, so each download, a " +
-            "retry after a failure too, needs a new one. A member with none needs a sign-in within the last ten " +
-            "minutes instead, else `sign_in_again`. A store that does not answer fails the whole request, so no " +
-            "partial copy is given.",
+            "unset.sh acts in for them, each plugin's installation and stored values, and what unset.sh saved in the " +
+            "member's own spaces. Never a token, secret or key. `coverage` says what could not be read whole and what is " +
+            "never in the file, such as the public records. Like the sessions list, it needs a session " +
+            "from the last day (`sign_in_again`, which uses up no confirmation). A member with a way to confirm must " +
+            "also have used one in the last five minutes, else `passkey_required`, and the request uses that " +
+            "confirmation up, so each download, a retry after a failure too, needs a new one. A member with none " +
+            "needs a sign-in within the last ten minutes instead, else `sign_in_again`. `busy`: the caller already has an " +
+            "export under way, or this process gathers as many as it does at once; the confirmation is still there, " +
+            "so try again. A store of unset.sh that does not answer " +
+            "fails the whole request; a space or a chat server that does not is named in `coverage`.",
           tags: ["account"],
         },
       },
       async ({ request, session, status }) => {
-        const taken = await passkeys.takeStepUp(request.headers);
-        if (taken === "no_session") return status(401, problem(401, taken));
-        if (taken !== null) return status(403, problem(403, taken));
-        const held = await exportOf(session.did, request.headers);
-        if (held === "no_session") return status(401, problem(401, held));
-        if (held === "sign_in_again") return status(403, problem(403, held));
-        return status(200, exportBody(held));
+        // The sign-in's age first: a member who has to sign in again keeps the confirmation they made.
+        const listed = await sessions.list(request.headers);
+        if (!listed.ok) {
+          return listed.reason === "no_session"
+            ? status(401, problem(401, listed.reason))
+            : status(403, problem(403, listed.reason));
+        }
+        // The place before the confirmation, so a member told "busy" keeps theirs too.
+        const answered = await exportPlaces(session.did, request.signal, async () => {
+          const taken = await passkeys.takeStepUp(request.headers);
+          if (taken === "no_session") return status(401, problem(401, taken));
+          if (taken !== null) return status(403, problem(403, taken));
+          const held = await exportOf(session.did, request.headers, listed.sessions, request.signal);
+          if (held === "no_session") return status(401, problem(401, held));
+          if (held === "sign_in_again") return status(403, problem(403, held));
+          return exportFile(exportBody(held));
+        });
+        // A caller who left hears nothing, whatever it says.
+        return answered.ok ? answered.value : status(503, problem(503, "busy"));
       },
     )
     .delete(

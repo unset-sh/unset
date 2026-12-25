@@ -345,7 +345,7 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
   const { sessions } = members;
   return internalApi(
     testDeps({
-      sessions: { current: (headers) => sessions.current(headers) },
+      sessions: { current: (headers) => sessions.current(headers), list: (headers) => sessions.list(headers) },
       authorizer,
       publicPages,
       publicProfiles: createPublicProfiles(
@@ -1446,7 +1446,7 @@ const OWN_ROUTES: readonly [need: string, route: string, body: unknown, done: nu
     204,
   ],
   ["account delete", "GET /me/account/deletion-request", undefined, 200],
-  ["account export", "GET /me/export", undefined, 403],
+  ["account export", "POST /me/export", undefined, 403],
 ];
 const OPERATIONS: Parameters<typeof testDeps>[0] = {
   profiles: { get: forMember({ ok: false, reason: "failed" }) },

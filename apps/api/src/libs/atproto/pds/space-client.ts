@@ -320,10 +320,15 @@ export const usedOf = (did: Did, type: SpaceType, all: readonly string[]): strin
 
 /**
  * Every space of `type` the member has. Unset makes one of each; another app with the grant may have made more. It throws
- * where the list does not say that it ended, as a deletion or an export is whole by what is not listed.
+ * where they cannot be listed whole or the list does not say that it ended, as a deletion or an export is whole by what
+ * is not listed; `found` then holds those named until then.
  */
-export async function allSpaces(client: Client, did: Did, type: ListedSpaceType): Promise<string[]> {
-  const found: string[] = [];
+export async function allSpaces(
+  client: Client,
+  did: Did,
+  type: ListedSpaceType,
+  found: string[] = [],
+): Promise<string[]> {
   for await (const page of spacePages(client, did, type, true)) found.push(...page.map(({ space }) => space as string));
   return found;
 }

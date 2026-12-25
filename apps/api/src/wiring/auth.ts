@@ -33,6 +33,7 @@ import { createAgentBudget, createLocalAgentBudget } from "../libs/valkey/agent-
 import { eraseMember } from "../modules/account/erasure.ts";
 import { exportMember, spacesOf, pluginSpacesOf } from "../modules/account/export.ts";
 import { StoreError } from "../shared/store-error.ts";
+import type { SessionSummary } from "../modules/session/contracts.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { notify } from "../shared/notifications.ts";
 import { AGENT_CALLS_PER_HOUR } from "../modules/agents/contracts.ts";
@@ -203,7 +204,7 @@ export function wireAuth(
       accounts: createAccounts(auth, log, signInLock.exclusive),
       clearRecords: createMemberRecordsCleanup(underLease(pdsCall, signInLock)),
       deletionRequests,
-      exportOf: (did: Did, headers: Headers) =>
+      exportOf: (did: Did, headers: Headers, signedIn: readonly SessionSummary[], leaving: AbortSignal) =>
         exportMember(
           {
             sessions: (asked) => sessions.list(asked),
@@ -214,7 +215,7 @@ export function wireAuth(
             spaces: async (member) =>
               (
                 await Promise.all([
-                  spacesOf(createSpaceFinder(pdsCall), spaceReader.visit().list, member),
+                  spacesOf(createSpaceFinder(pdsCall), spaceReader.visit().list, member, leaving),
                   spaceValues === undefined ? [] : pluginSpacesOf((did) => spaceValues.kept(did), member),
                 ])
               ).flat(),
@@ -226,6 +227,7 @@ export function wireAuth(
           },
           did,
           headers,
+          signedIn,
         ),
       agents: createAgents({
         auth,
