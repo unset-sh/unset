@@ -18,6 +18,7 @@ workspace apps read it directly. These are the changes since v0.1.1, gathered fr
 - Card board: while editing, a code card's copy button and, on touch, a card's first row of link icons keep clear of the
   actions button.
 - Pictures: a new picture's file name and size stand above the carousel's controls instead of under "Add picture", in place of the icon.
+- The `tokens.json` export, a second name for `contract.json`, is gone. Nothing imported it.
 - The generated avatar takes the circle through a frame marked `data-avatar`, which lays a photo over it.
 - The generated avatar's glyphs can no longer be selected, so they stay out of copied text.
 - Add `NativeCheckbox` and `NativeRadioGroup` (gallery `src/lib/components/native-checkbox/` and `native-radio-group/`): shadcn-svelte's Checkbox and RadioGroup, with the same props, look and check icon, drawn on native inputs so forms work with no script. A checked native input keeps the primary fill (`extensions.css`).
