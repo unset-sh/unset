@@ -2,6 +2,11 @@
 // whatever the page's audience, so a result shows only those; the profile page still decides who sees the page.
 import { type Did, type HandleNames, type HandleVerdict, namesOf } from "../../shared/identity/index.ts";
 import { chosenAvatar, readField } from "../../shared/records/profile.ts";
+import { within } from "../../utils/within.ts";
+import { MAX_PEOPLE, type PeopleOrder, type PeopleSearchPort } from "./contracts.ts";
+
+/** How long the results wait for one person's handle: anyone can put a slow host behind theirs. */
+const NAME_PATIENCE_MS = 2_000;
 
 /**
  * A row the index proposes: the account and its profile record. The index's own handle finds it, and is never shown.
@@ -27,7 +32,7 @@ export type Person = HandleNames & {
  * Whether the words still find this candidate. One found by the indexed handle alone needs a handle that verifies now
  * and holds them: a name they gave up must not lead to them, so one that cannot be asked for finds nobody either.
  */
-export const isStillFound = (row: PersonCandidate, words: string | null, handle: HandleVerdict): boolean =>
+const isStillFound = (row: PersonCandidate, words: string | null, handle: HandleVerdict): boolean =>
   !row.byHandle || (handle.status === "verified" && handle.handle.includes((words ?? "").toLowerCase()));
 
 /** The candidate's public basics, each only when the lexicon allows it, and their handle only when it verifies. */
@@ -43,3 +48,27 @@ export function personOf(row: Omit<PersonCandidate, "byHandle">, handle: HandleV
     ...(avatar === undefined ? {} : { avatar }),
   };
 }
+
+type PeopleIndex = {
+  people(
+    words: string | null,
+    limit: number,
+    excluded: readonly string[],
+    offset: number,
+    order: PeopleOrder,
+  ): Promise<readonly PersonCandidate[]>;
+};
+
+export const createPeopleSearch =
+  (index: PeopleIndex, identity: { handleOf(did: Did): Promise<HandleVerdict> }): PeopleSearchPort =>
+  async (words, excluded, page, order) => {
+    const rows = await index.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE, order);
+    const people = await Promise.all(
+      rows.slice(0, MAX_PEOPLE).map(async (row) => {
+        const handle = await within(identity.handleOf(row.did), NAME_PATIENCE_MS, { status: "unavailable" });
+        return isStillFound(row, words, handle) ? [personOf(row, handle)] : [];
+      }),
+    );
+    // A page may come out shorter than the index's; `more` still says whether the index has another.
+    return { people: people.flat(), more: rows.length > MAX_PEOPLE };
+  };
