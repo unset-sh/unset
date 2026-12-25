@@ -5,6 +5,7 @@ import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { createOneEach, createPlaces, type Taken, within } from "../../shared/http/places.ts";
 import { NoBody } from "../../shared/http/schema.ts";
 import { unreachable } from "../../utils/unreachable.ts";
 import type { MemberExport } from "./export.ts";
@@ -115,8 +116,27 @@ export type AccountDeps = {
   readonly passkeys: Pick<PasskeysPort, "takeStepUp">;
   readonly authorizer: Authorizer;
   readonly exportOf: ExportPort;
+  readonly exportPlaces: ExportPlaces;
   readonly deletionRequests: DeletionRequestsPort;
 };
+
+/**
+ * Exports one API process gathers at once. With the 48 MB a member's spaces may take (export.ts) full of text of three
+ * bytes a character, one file is 142 MB, for which this process needs about 600 MB of its 1 GB.
+ */
+const EXPORTS_AT_ONCE = 1;
+/** How long an export waits for the place: well short of what web gives the whole call. */
+const EXPORT_WAIT_MS = 2_000;
+
+export type ExportPlaces = ReturnType<typeof createExportPlaces>;
+
+/** Runs a member's one export once the API has a place for it, or says why it did not. */
+export function createExportPlaces(waitMs = EXPORT_WAIT_MS) {
+  const places = createPlaces(EXPORTS_AT_ONCE, waitMs);
+  const alone = createOneEach();
+  return <T>(member: string, signal: AbortSignal, work: () => Promise<T>): Promise<Taken<T>> =>
+    alone(member, () => within(places, signal, async () => ({ ok: true, value: await work() })));
+}
 
 export function plugin({
   sessions,
@@ -125,6 +145,7 @@ export function plugin({
   passkeys,
   authorizer,
   exportOf,
+  exportPlaces,
   deletionRequests,
 }: AccountDeps) {
   return new Elysia({ name: "account" })
@@ -151,7 +172,9 @@ export function plugin({
             "from the last day (`sign_in_again`, which uses up no confirmation). A member with a way to confirm must " +
             "also have used one in the last five minutes, else `passkey_required`, and the request uses that " +
             "confirmation up, so each download, a retry after a failure too, needs a new one. A member with none " +
-            "needs a sign-in within the last ten minutes instead, else `sign_in_again`. A store that does not answer " +
+            "needs a sign-in within the last ten minutes instead, else `sign_in_again`. `busy`: the caller already has an " +
+            "export under way, or this process gathers as many as it does at once; the confirmation is still there, " +
+            "so try again. A store that does not answer " +
             "fails the whole request, so no partial copy is given.",
           tags: ["account"],
         },
@@ -164,13 +187,18 @@ export function plugin({
             ? status(401, problem(401, listed.reason))
             : status(403, problem(403, listed.reason));
         }
-        const taken = await passkeys.takeStepUp(request.headers);
-        if (taken === "no_session") return status(401, problem(401, taken));
-        if (taken !== null) return status(403, problem(403, taken));
-        const held = await exportOf(session.did, request.headers, listed.sessions);
-        if (held === "no_session") return status(401, problem(401, held));
-        if (held === "sign_in_again") return status(403, problem(403, held));
-        return status(200, exportBody(held));
+        // The place before the confirmation, so a member told "busy" keeps theirs too.
+        const answered = await exportPlaces(session.did, request.signal, async () => {
+          const taken = await passkeys.takeStepUp(request.headers);
+          if (taken === "no_session") return status(401, problem(401, taken));
+          if (taken !== null) return status(403, problem(403, taken));
+          const held = await exportOf(session.did, request.headers, listed.sessions);
+          if (held === "no_session") return status(401, problem(401, held));
+          if (held === "sign_in_again") return status(403, problem(403, held));
+          return status(200, exportBody(held));
+        });
+        // A caller who left hears nothing, whatever it says.
+        return answered.ok ? answered.value : status(503, problem(503, "busy"));
       },
     )
     .delete(

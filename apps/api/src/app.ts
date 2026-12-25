@@ -36,7 +36,7 @@ import { createUploadPlaces, type UploadPlaces } from "./shared/http/upload-plac
 /** What the internal API needs from the rest of the process: what each module needs, and web's origin. */
 export type InternalApiDeps = health.HealthDeps &
   session.SessionDeps &
-  account.AccountDeps &
+  Omit<account.AccountDeps, "exportPlaces"> &
   profile.ProfileDeps &
   page.PageDeps &
   preferences.PreferencesDeps &
@@ -97,6 +97,7 @@ export function internalApi(
   log?: Logger,
   uploadPlaces: UploadPlaces = createUploadPlaces(),
   previewPlaces: linkPreviews.PreviewPlaces = linkPreviews.createPreviewPlaces(),
+  exportPlaces: account.ExportPlaces = account.createExportPlaces(),
 ) {
   const given = { ...deps, authorizer: withDecision(deps.authorizer) };
   // Filled after the routes mount. A response-schema log may name one of these templates, never the request path.
@@ -161,7 +162,7 @@ export function internalApi(
     .use(health.plugin(given))
     .use(official.plugin(given))
     .use(session.plugin(given))
-    .use(account.plugin(given))
+    .use(account.plugin({ ...given, exportPlaces }))
     .use(profile.plugin(given))
     .use(page.plugin(given))
     .use(preferences.plugin(given))

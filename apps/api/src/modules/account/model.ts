@@ -118,7 +118,7 @@ export const ExportBody = closed({
 export const ExportRefused = {
   401: Problem(401, ["no_session"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required"]),
-  503: Problem(503, ["authorization_unavailable"]),
+  503: Problem(503, ["authorization_unavailable", "busy"]),
 } as const;
 
 const DeletionTimes = {

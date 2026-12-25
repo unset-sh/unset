@@ -107,6 +107,7 @@ test.each([
   ["an old sign-in", () => problem(403, "sign_in_again"), "export.sign_in_again"],
   ["no fresh confirmation", () => problem(403, "passkey_required"), "export.passkey_required"],
   ["a member who may not", () => problem(403, "forbidden"), "export.forbidden"],
+  ["an API that gathers as many as it can", () => problem(503, "busy"), "export.unavailable"],
   ["a store that is away", () => problem(503, "failed"), "export.unavailable"],
   ["an answer nobody planned", () => json({ odd: true }, 500), "export.unavailable"],
   ["an answer that is lost", () => Promise.reject(new Error("hung up")), "export.unavailable"],

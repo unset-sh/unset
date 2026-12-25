@@ -6,6 +6,7 @@ import { testDeps } from "../../app-tests/test-deps/index.ts";
 import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import { problemOf } from "../../app-tests/test-deps/requests.ts";
+import { createExportPlaces } from "./index.ts";
 
 describe("downloading the caller's data", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -80,6 +81,96 @@ describe("downloading the caller's data", () => {
     const gathered = { count: 0 };
     const response = await download(app({ takeStepUp }, gathered));
     expect([response.status, gathered.count]).toEqual([500, 0]);
+  });
+});
+
+describe("exports at once", () => {
+  /** The API with a member per letter and one confirmation each, whose gathering ends when the test says so. */
+  function waiting(waitMs: number) {
+    const gathering: { readonly end: () => void; readonly fail: () => void }[] = [];
+    const confirmed = new Set(["a", "b", "c"]);
+    let more = () => {};
+    const memberOf = (headers: Headers) => headers.get("x-member") ?? "";
+    const api = internalApi(
+      testDeps({
+        sessions: {
+          current: async (headers) => ({
+            did: `did:plc:${memberOf(headers).repeat(24)}` as Did,
+            expiresAt: new Date(),
+          }),
+          list: async () => ({ ok: true, sessions: [] }),
+        },
+        authorizer: { may: async () => "allow" },
+        passkeys: { takeStepUp: async (headers) => (confirmed.delete(memberOf(headers)) ? null : "passkey_required") },
+        // Which answer it is does not matter here: `no_session` stands for the end of the gathering.
+        exportOf: () =>
+          new Promise((resolve, reject) => {
+            gathering.push({ end: () => resolve("no_session"), fail: () => reject(new Error("down")) });
+            more();
+          }),
+      }),
+      undefined,
+      undefined,
+      undefined,
+      createExportPlaces(waitMs),
+    );
+    const send = async (member: string, signal?: AbortSignal) => {
+      const init = { method: "POST", headers: { "x-member": member }, ...(signal === undefined ? {} : { signal }) };
+      const response = await api.handle(new Request("http://backend/me/export", init));
+      // A caller who left gets an empty answer.
+      return [response.status, (JSON.parse((await response.text()) || "{}") as { code?: string }).code];
+    };
+    const running = async (count: number) => {
+      while (gathering.length < count) await new Promise<void>((next) => (more = next));
+    };
+    return { send, gathering, running, confirmed };
+  }
+  const ENDED = [401, "no_session"];
+
+  test("a member's second is told busy at once, and a confirmation they made since is still there", async () => {
+    const { send, gathering, running, confirmed } = waiting(60_000);
+    const first = send("a");
+    await running(1);
+    confirmed.add("a");
+    expect(await send("a")).toEqual([503, "busy"]);
+    expect([confirmed.has("a"), gathering.length]).toEqual([true, 1]);
+    gathering[0]?.end();
+    expect(await first).toEqual(ENDED);
+  });
+
+  test("another member waits for the place, and is told busy with their confirmation there when it does not come", async () => {
+    const { send, gathering, running, confirmed } = waiting(50);
+    const first = send("a");
+    await running(1);
+    expect(await send("b")).toEqual([503, "busy"]);
+    expect([confirmed.has("b"), gathering.length]).toEqual([true, 1]);
+    const next = send("b");
+    gathering[0]?.end();
+    await running(2);
+    gathering[1]?.end();
+    expect([await first, await next]).toEqual([ENDED, ENDED]);
+  });
+
+  test("the place comes back after a refusal, a failure and a member who left", async () => {
+    const { send, gathering, running, confirmed } = waiting(60_000);
+    expect(await send("x")).toEqual([403, "passkey_required"]);
+    const failing = send("a");
+    await running(1);
+    const leaving = new AbortController();
+    const left = send("b", leaving.signal);
+    // In line by now: everything before the place answers at once.
+    await Bun.sleep(5);
+    leaving.abort();
+    await left;
+    expect([confirmed.has("b"), gathering.length]).toEqual([true, 1]);
+    gathering[0]?.fail();
+    expect(await failing).toEqual([500, "failed"]);
+    for (const [at, member] of ["b", "c"].entries()) {
+      const next = send(member);
+      await running(at + 2);
+      gathering[at + 1]?.end();
+      expect(await next).toEqual(ENDED);
+    }
   });
 });
 
