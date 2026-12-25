@@ -3,8 +3,8 @@
 // confirmation (`passkey_required`, a passkey alone for a rename; `strong_confirmation_required`, any but a code by
 // email, once the member has a passkey or an authenticator app); the first passkey needs a recent sign-in
 // (`sign_in_again`). This browser signs out at /logout so the AT Protocol grant ends with the account's last session.
-import { type Cookies, type RequestEvent, fail } from "@sveltejs/kit";
-import { messageOf } from "#lib/errors/index.ts";
+import { fail } from "@sveltejs/kit";
+import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import {
   authFinish,
   authRemove,
@@ -13,43 +13,14 @@ import {
   emailRemove,
   emailStart,
   emailVerify,
-  stepUpFor,
 } from "#lib/server/confirm-methods.ts";
 import { only } from "#lib/server/only.ts";
 import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
-import { ERROR_CODES } from "#lib/errors/index.ts";
-import type { Refusal } from "#lib/server/accounts/index.ts";
+import { addPasskey, passkeyName, passkeyRefused, startPasskey } from "#lib/server/passkey-form.ts";
 import { services } from "#lib/server/compose.ts";
-import { cookieValue, dropCookie, putCookie } from "#lib/server/sign-in/cookies.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { memberOf, refusalCode, shown } from "#lib/server/route.ts";
-
-const refused = (refusal: Refusal, cookies: Cookies) =>
-  fail(ERROR_CODES[refusal.code].status, {
-    error: shown(refusal, cookies),
-    signInAgain: refusal.code === "security.sign_in_again",
-    // The page's script runs the passkey step (#lib/passkey/confirm.ts), then sends the same form again.
-    ...stepUpFor(refusal.code),
-  });
-
-/** A name as backend takes it: 1 to 64 characters, not only spaces. */
-const nameOf = (form: FormData): string | null => {
-  const name = single(form, "name")?.trim() ?? "";
-  return name.length > 0 && name.length <= 64 ? name : null;
-};
-
-/** The authenticator's answer, a JSON object, or null for anything else. */
-function answerOf(form: FormData): Record<string, unknown> | null {
-  try {
-    const value: unknown = JSON.parse(single(form, "response") ?? "");
-    return typeof value === "object" && value !== null && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);
@@ -93,40 +64,15 @@ export const actions = {
   emailVerify,
   emailRemove,
 
-  /** Starts adding a passkey: the options go to the page's script, the ceremony into this browser's cookie only. */
-  start: async ({ locals, cookies }: Pick<RequestEvent, "locals" | "cookies">) => {
-    const member = memberOf(locals);
-    const started = await services().accounts.startPasskey(member.token, locals.deadline);
-    if (!started.ok) return refused(started, cookies);
-    putCookie(cookies, "passkey", started.registration.ceremony);
-    return { options: started.registration.options };
-  },
-
-  /** Finishes it with the authenticator's answer, bound to the start by the cookie, which is then spent. */
-  add: async ({ request, locals, cookies }: Pick<RequestEvent, "request" | "locals" | "cookies">) => {
-    const member = memberOf(locals);
-    const form = await request.formData();
-    const ceremony = cookieValue(request.headers.get("cookie"), "passkey");
-    dropCookie(cookies, "passkey");
-    if (ceremony === null) return fail(400, { error: messageOf("security.expired") });
-    const response = answerOf(form);
-    if (response === null) return fail(400, { error: messageOf("security.refused") });
-    const name = single(form, "name")?.trim() ? nameOf(form) : undefined;
-    if (name === null) return fail(400, { error: messageOf("security.invalid") });
-    const added = await services().accounts.addPasskey(
-      member.token,
-      { ceremony, response, ...(name === undefined ? {} : { name }) },
-      locals.deadline,
-    );
-    if (!added.ok) return refused(added, cookies);
-    return { added: added.passkey.id };
-  },
+  // Adding a passkey (lib/server/passkey-form.ts).
+  start: startPasskey,
+  add: addPasskey,
 
   rename: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const form = await request.formData();
     const id = single(form, "id");
-    const name = nameOf(form);
+    const name = passkeyName(form);
     if (id === null) return fail(400, { error: messageOf("security.not_found") });
     if (name === null) return fail(400, { error: messageOf("security.invalid"), renaming: id });
     const renamed = await services().accounts.renamePasskey(member.token, id, name, locals.deadline);
@@ -137,7 +83,7 @@ export const actions = {
         stepUp: true,
       });
     }
-    if (!renamed.ok) return refused(renamed, cookies);
+    if (!renamed.ok) return passkeyRefused(renamed, cookies);
     return { renamed: renamed.passkey.id };
   },
 
@@ -146,7 +92,7 @@ export const actions = {
     const id = single(await request.formData(), "id");
     if (id === null) return fail(400, { error: messageOf("security.not_found") });
     const removed = await services().accounts.removePasskey(member.token, id, locals.deadline);
-    if (!removed.ok) return refused(removed, cookies);
+    if (!removed.ok) return passkeyRefused(removed, cookies);
     return { removed: id };
   },
 

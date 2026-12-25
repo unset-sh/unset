@@ -1,16 +1,35 @@
-// The profile form of Settings › Profile and of setup: the member's display name and description, read from the post once
-// and saved to their PDS record through backend.
+// The profile form of Settings › Profile and of setup: the member's profile as it is shown, and their display name and
+// description, read from the post once and saved to their PDS record through backend.
 import { type RequestEvent, fail } from "@sveltejs/kit";
 import { PROFILE_LIMITS, profileFieldProblem, withinProfileLimit } from "#lib/profile-limits.ts";
-import { ERROR_CODES, isUnanswered, messageOf } from "#lib/errors/index.ts";
+import { AppError, ERROR_CODES, isUnanswered, messageOf } from "#lib/errors/index.ts";
 import { plainLines } from "#lib/profile/opened-words.ts";
 import type { ProfileEdit, ProfileField } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { openedProfile } from "#lib/server/opened-profile.ts";
 import { memberOf, shown } from "#lib/server/route.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 
 const LABELS = { displayName: "Display name", description: "Description" } as const;
+
+/** What the form shows; null, with the reason, when the profile could not be read. */
+export async function readProfileForm({
+  request,
+  locals,
+  cookies,
+}: Pick<RequestEvent, "request" | "locals" | "cookies">) {
+  const member = memberOf(locals);
+  try {
+    const read = await services().accounts.profile(member.token, locals.deadline);
+    if (!read.ok) return { profile: null, error: shown(read, cookies) };
+    return { profile: only(read.profile, "did", "cid", "handle", "displayName", "description", "avatar"), error: null };
+  } catch (cause) {
+    // A failed read after an action must not replace the draft with Kit's error page; only backend unavailability is recoverable.
+    if (request.method !== "POST" || !(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
+    return { profile: null, error: messageOf(cause.code) };
+  }
+}
 
 /**
  * Saves the fields the member changed. `nameRequired` refuses a form without exactly one name that is not blank;

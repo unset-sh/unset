@@ -1,9 +1,9 @@
-// GET and POST /setup/profile: Settings › Profile's own read and save, then the privacy page, the rest of this step.
+// GET and POST /setup/profile: the form of Settings › Profile, then the privacy page, the rest of this step.
 import { redirect } from "@sveltejs/kit";
-import { saveProfileForm } from "#lib/server/profile-form.ts";
-import type { Actions } from "./$types";
+import { readProfileForm, saveProfileForm } from "#lib/server/profile-form.ts";
+import type { Actions, PageServerLoad } from "./$types";
 
-export { load } from "../../(app)/settings/profile/+page.server.ts";
+export const load: PageServerLoad = (event) => readProfileForm(event);
 
 export const actions = {
   default: async (event) => {
