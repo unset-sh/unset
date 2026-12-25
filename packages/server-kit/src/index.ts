@@ -6,7 +6,6 @@ export {
   checkRules,
   ConfigError,
   declarations,
-  describeConfig,
   exitOnConfigError,
   fieldValue,
   loadConfig,

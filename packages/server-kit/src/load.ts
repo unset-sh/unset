@@ -156,19 +156,6 @@ export function checkRules<F extends Fields>(schema: Schema<F>, values: Readonly
   return deepFreeze(config);
 }
 
-/** Each key, its kind and whether it is set, for the health board. Never a value. */
-export function describeConfig<F extends Fields>(
-  schema: Schema<F>,
-  env: Env = process.env,
-): { key: string; kind: Kind; set: boolean }[] {
-  return Object.entries(schema.fields)
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([key, field]) => {
-      const source = lookup(env, field.kind === "secretFile" ? `${key}_FILE` : key);
-      return { key, kind: field.kind, set: source !== undefined && source.trim() !== "" };
-    });
-}
-
 export type Declaration = {
   key: string;
   variable: string;
