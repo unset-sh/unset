@@ -1108,6 +1108,7 @@ export function createMemberRecordsCleanup(
     stop?: AbortSignal,
     leaving: () => Promise<void> = () => Promise.resolve(),
     starting: () => Promise<void> = () => Promise.resolve(),
+    unfinished: Parameters<MemberRecordsPort>[4] = () => undefined,
   ): ReturnType<MemberRecordsPort> => {
     for (const [member, { at }] of earlier) if (at < Date.now() - EARLIER_MS) earlier.delete(member);
     const { cleared } = earlier.get(did) ?? { cleared: new Set<string>() };
@@ -1115,6 +1116,13 @@ export function createMemberRecordsCleanup(
     const inboxes = new Set<string>();
     let recorded: Promise<void> | undefined;
     let begun: Promise<void> | undefined;
+    let finished = 0;
+    let hasUnclearEnd = false;
+    /** Notes that `error` is a list without a clear end, which pdsCall answers like any other failure. */
+    const noted = (error: unknown) => {
+      hasUnclearEnd ||= error instanceof UnclearEndError;
+      throw error;
+    };
     const ctx = context(timeoutMs);
     const deadline = stop === undefined ? ctx.deadline : AbortSignal.any([ctx.deadline, stop]);
     const keeping: Keeping = {
@@ -1135,7 +1143,7 @@ export function createMemberRecordsCleanup(
       { ...ctx, deadline },
       did,
       async (agent, client) => {
-        await clearInboxes(client, did, cleared, keeping);
+        await clearInboxes(client, did, cleared, keeping).catch(noted);
         let left = 0;
         /** Runs `empty` for a collection; one that nobody's sign-in may delete there goes into `refused` instead. */
         const orLeave = async (
@@ -1214,10 +1222,11 @@ export function createMemberRecordsCleanup(
               for (const collection of (await asFarAsListed(there)) ?? []) await empty(collection);
             if (unclear !== undefined) throw unclear;
             onlyRefused((await there()) ?? [], refused);
+            finished += 1;
           };
-          const spaces = await allSpaces(client, did, type);
+          const spaces = await allSpaces(client, did, type).catch(noted);
           for (let at = 0; at < spaces.length; at += SPACES_AT_ONCE)
-            await together(spaces.slice(at, at + SPACES_AT_ONCE), emptySpace);
+            await together(spaces.slice(at, at + SPACES_AT_ONCE), emptySpace).catch(noted);
         }
         onlyRefused(await publicOnes(), refusedInPublic);
         return left;
@@ -1231,6 +1240,10 @@ export function createMemberRecordsCleanup(
       return left > 0 ? { left } : "ok";
     }
     if (result.kind === "auth_dead") return "session_ended";
-    return result.kind === "scope_missing" ? "refused" : "failed";
+    if (result.kind === "scope_missing") return "refused";
+    const ended = result.kind === "transient" ? result.code : result.kind;
+    const reason = ctx.deadline.aborted ? "time_up" : hasUnclearEnd ? "unclear_end" : ended;
+    if (stop?.aborted !== true) unfinished({ reason, count: finished });
+    return "failed";
   };
 }

@@ -153,6 +153,7 @@ let beforeItBegins: () => Promise<void> = () => Promise.resolve();
 /** How their PDS clears them. */
 let clearing = async (
   _leaving?: () => Promise<void>,
+  _unfinished?: (why: { reason: string; count: number }) => void,
 ): Promise<"ok" | { left: number } | "session_ended" | "refused" | "failed"> => "ok";
 const announced: string[] = [];
 /** Where a deletion request is locked: a call from another copy of the API has its own connections. */
@@ -375,7 +376,7 @@ beforeAll(async () => {
         aloneWithWays: (_userId, work) => work(async () => true),
         leaving: (did) => erasedMembers.leaving(did),
       }),
-      clearRecords: async (did, _stop, leaving, starting) => {
+      clearRecords: async (did, _stop, leaving, starting, unfinished) => {
         if (stopsFirst !== undefined) return stopsFirst;
         await beforeItBegins();
         try {
@@ -384,7 +385,7 @@ beforeAll(async () => {
           return "failed";
         }
         recordsCleared.push(did);
-        return clearing(leaving);
+        return clearing(leaving, unfinished);
       },
       exportOf: (did, headers) =>
         exportMember(
@@ -2340,6 +2341,21 @@ describe("deleting the account", () => {
       clearing = async () => outcome;
       expect(await remove(token, "?records=delete")).toEqual([status, code]);
       expect([await userIdOf(DID_C), forgotten, await pendingRow(DID_C)]).toEqual([userId, [], "0"]);
+      await signOutEverywhere(DID_C);
+    });
+
+    test("why a clean-up did not finish is logged, without whose it was", async () => {
+      const token = await signIn(DID_C);
+      const from = lines.length;
+      clearing = async (_leaving, unfinished) => {
+        unfinished?.({ reason: "time_up", count: 40 });
+        return "failed";
+      };
+      expect(await remove(token, "?records=delete")).toEqual([503, "records_failed"]);
+      const logged = lines.slice(from).filter((line) => line.includes("account.records_failed"));
+      expect(logged).toHaveLength(1);
+      expect(JSON.parse(logged[0] ?? "")).toMatchObject({ reason: "time_up", count: 40 });
+      expect(logged[0]).not.toContain("did:");
       await signOutEverywhere(DID_C);
     });
 

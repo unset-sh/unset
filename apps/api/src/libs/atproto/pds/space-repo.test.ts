@@ -885,9 +885,13 @@ describe("erasing what lies in the member's own spaces", () => {
       before = () => undefined,
       cursor = () => undefined,
     }: {
-      readonly before?: (asked: Asked, records: Map<string, Set<string>>) => Response | undefined;
+      readonly before?: (
+        asked: Asked,
+        records: Map<string, Set<string>>,
+      ) => Response | undefined | Promise<Response | undefined>;
       readonly cursor?: (asked: Asked) => string | undefined;
     } = {},
+    timeoutMs?: number,
   ) {
     const records = new Map(held.map((keys, n) => [spaceAt(n), new Set(keys)]));
     const asked: Asked[] = [];
@@ -936,7 +940,7 @@ describe("erasing what lies in the member's own spaces", () => {
             most = Math.max(most, now);
             await Promise.resolve();
             now -= 1;
-            return before(one, records) ?? Response.json(answer(one, url, body));
+            return (await before(one, records)) ?? Response.json(answer(one, url, body));
           },
         }),
       },
@@ -950,7 +954,7 @@ describe("erasing what lies in the member's own spaces", () => {
       /** The most calls under way together. */
       most: () => most,
       left: () => [...records.values()].flatMap((keys) => [...keys]),
-      erase: createMemberRecordsCleanup(pdsCall, undefined, [PLUGINS]),
+      erase: createMemberRecordsCleanup(pdsCall, timeoutMs, [PLUGINS]),
     };
   }
   const listsWhole = ({ nsid, collection }: Asked) => nsid === "com.atproto.space.listRecords" && collection === null;
@@ -998,6 +1002,30 @@ describe("erasing what lies in the member's own spaces", () => {
     expect(w.left()).toEqual(["sh.unset.card/late"]);
     expect(await w.erase(DID)).toBe("ok");
     expect(w.left()).toEqual([]);
+  });
+
+  test("says why a try did not finish and how many of the spaces it did, and never whose", async () => {
+    const why: unknown[] = [];
+    const erase = (w: ReturnType<typeof world>, stop?: AbortSignal) =>
+      w.erase(DID, stop, undefined, undefined, (reason) => why.push(reason));
+    const kept = [[], [`${VALUE}/k.a`]];
+    const down = ({ nsid }: Asked) =>
+      nsid === "com.atproto.space.applyWrites" ? Response.json({ error: "Down" }, { status: 503 }) : undefined;
+    expect(await erase(world(kept, { before: down }))).toBe("failed");
+    expect(await erase(world(kept, { cursor: ({ collection }) => (collection === VALUE ? "" : undefined) }))).toBe(
+      "failed",
+    );
+    const slow = world(kept, { before: () => Bun.sleep(60_000).then(() => undefined) }, 20);
+    expect(await erase(slow)).toBe("failed");
+    expect(why).toEqual([
+      { reason: "pds_unavailable", count: 1 },
+      { reason: "unclear_end", count: 1 },
+      { reason: "time_up", count: 0 },
+    ]);
+    // Whoever stopped it knows why.
+    expect(await erase(world(kept), AbortSignal.abort())).toBe("failed");
+    expect(await erase(world(kept))).toBe("ok");
+    expect(why).toHaveLength(3);
   });
 
   test("is not done when a delete is refused, and says so however many others went", async () => {
