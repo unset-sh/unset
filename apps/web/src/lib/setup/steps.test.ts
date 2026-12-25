@@ -32,6 +32,20 @@ describe("setup steps", () => {
     expect(after({ ...saved, privacy: true })).toBe("/home");
   });
 
+  test("a_privacy_choice_that_could_not_be_read_is_neither_done_nor_asked_for", () => {
+    const saved = { legal: true, profile: true, privacy: null, passkey: true, chat: false };
+    expect(steps(saved)[1]).toMatchObject({ state: "unread", href: "/setup/privacy" });
+    expect(steps({ ...saved, profile: null })[1]).toMatchObject({ state: "unread", href: "/setup/profile" });
+    for (const each of [saved, { ...saved, profile: null }]) {
+      expect(nextStep(steps(each))).toBeNull();
+      expect(requiredLeft(steps(each))).toBe(false);
+      expect(reminder(steps(each))).toBeNull();
+      expect(after(each)).toBe("/home");
+    }
+    // What was read still counts: a page known to have no name goes on asking for one.
+    expect(nextStep(steps({ ...saved, profile: false }))?.href).toBe("/setup/profile");
+  });
+
   test("with_the_required_steps_done_messages_comes_next_or_home_when_chat_is_off", () => {
     expect(nextStep(steps({ legal: true, profile: true, passkey: true, chat: true }))).toBeNull();
     expect(after({ legal: true, profile: true, passkey: true, chat: true })).toBe("/setup/messages");

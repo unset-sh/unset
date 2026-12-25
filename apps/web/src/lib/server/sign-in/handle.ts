@@ -1,11 +1,10 @@
 // The handle a visitor types, as backend's sign-in takes it. Checked here too, so a typo is "not a handle" rather than
 // "no account uses it" (backend answers handle_not_found for both).
-/** The handle syntax: labels of letters, digits and inner hyphens, a letter TLD. */
-const HANDLE = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
-const MAX = 253;
+import { isHandle } from "#lib/handle.ts";
 
-/** The typed text as a handle (trimmed, a leading `@` dropped, lowercased), or null when it is not one. */
+/** The typed text as a handle (trimmed, a leading `@` dropped, then lowercased), or null when it is not one. */
 export function typedHandle(typed: string): string | null {
-  const handle = typed.trim().replace(/^@/, "").toLowerCase();
-  return handle.length <= MAX && HANDLE.test(handle) ? handle : null;
+  const handle = typed.trim().replace(/^@/, "");
+  // Checked as typed: some letters outside ASCII lowercase to one inside it, which would name another handle.
+  return isHandle(handle) ? handle.toLowerCase() : null;
 }

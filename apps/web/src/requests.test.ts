@@ -566,7 +566,8 @@ describe("what a browser never receives", () => {
     const files = readdirSync(client, { recursive: true, encoding: "utf8" }).filter((name) =>
       /\.(?:js|css|html|json|map)$/.test(name),
     );
-    expect(files.length).toBeGreaterThan(20);
+    // The build is there: it holds the script every page starts with.
+    expect(files).toContainEqual(expect.stringMatching(/^_app\/immutable\/entry\/start\.[^/]+\.js$/));
     for (const name of files) {
       const text = readFileSync(join(client, name), "utf8");
       expect({ name, found: PRIVATE.filter((word) => text.includes(word)) }).toEqual({ name, found: [] });

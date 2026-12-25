@@ -115,6 +115,7 @@ const freshState = () => ({
   broken: false as false | 500 | 503,
   profileWriteBroken: false,
   profileReadBroken: false,
+  pageReadBroken: false,
   profileWriteDropped: false,
   profileReadDropped: false,
   /** What the public read (`/users/:actor/profile`) answers: a profile and its public cards, or a failure. */
@@ -439,6 +440,7 @@ function answer(
     }));
     return json(200, { data });
   }
+  if (method === "GET" && path === "/me/page" && state.pageReadBroken) return problem(503, "unavailable");
   if (method === "GET" && path === "/me/page")
     return json(200, {
       visibility: state.visibility,
@@ -1256,6 +1258,10 @@ describe("signing in", () => {
 
   test("refusals_go_back_to_the_form_with_their_text", async () => {
     const browser = await atTheForm();
+    const before = state.started.length;
+    const kelvin = await browser.call("/login", { form: { handle: "\u212Aate.example.com" } });
+    expect(kelvin.headers.location).toBe("/login?error=login.handle_invalid");
+    expect(state.started.length).toBe(before);
     const typo = await browser.call("/login", { form: { handle: "not a handle" } });
     expect(typo.headers.location).toBe("/login?error=login.handle_invalid");
     const gone = await browser.call("/login", { form: { handle: "gone.example.com" } });
@@ -1748,6 +1754,26 @@ describe("first-run setup", () => {
     await levelled.browser.send("/setup/privacy?/visibility", { form: { visibility: "friends" } });
     // What is left can wait: the sign-in goes home, and the roadmap still offers it.
     expect(await back()).toMatchObject({ landed: "/home", next: "/setup/passkey" });
+  });
+
+  test("a_page_whose_privacy_cannot_be_read_is_not_done_and_sends_nobody_back_to_setup", async () => {
+    const passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
+    Object.assign(state, { displayName: "River", passkeys, chosen: false, pageReadBroken: true });
+    const browser = await signedIn();
+    for (const displayName of ["River", undefined]) {
+      state.displayName = displayName;
+      expect((await browser.call("/setup/continue")).headers.location).toBe("/home");
+      const roadmap = (await browser.call("/setup")).body;
+      expect(roadmap).not.toContain("Your account is ready");
+      expect(roadmap).toContain("Needs attention");
+      expect(roadmap).not.toContain("Continue setup");
+    }
+    // The page it leads to says the read failed and offers no choice to save over the one there may be.
+    expect((await browser.call("/setup/privacy")).body).not.toContain("Save and continue");
+    Object.assign(state, { displayName: "River", pageReadBroken: false });
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/setup");
+    expect((await browser.call("/setup")).body).toContain("Continue setup");
+    expect(state.calls.filter(({ method, path }) => method !== "GET" && path.startsWith("/me/page"))).toEqual([]);
   });
 
   test("a_first_profile_that_is_refused_keeps_the_draft_and_a_retry_goes_on", async () => {
