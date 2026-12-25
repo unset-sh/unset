@@ -1,9 +1,16 @@
 import { userEvent } from "@testing-library/user-event";
-import { render, screen } from "@testing-library/svelte";
-import { expect, test } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { afterEach, expect, test, vi } from "vitest";
 import { NEUTRAL_SEARCH_FILTERS } from "#lib/search.ts";
 import SearchFilters from "./search-filters.svelte";
 
+const arrived = vi.hoisted(() => [] as (() => void)[]);
+vi.mock("$app/navigation", () => ({ afterNavigate: (run: () => void) => void arrived.push(run) }));
+afterEach(() => {
+  arrived.length = 0;
+});
+
+let shown: ReturnType<typeof render<typeof SearchFilters>>;
 const show = (count: number, chosen: number) => {
   const engines = Array.from({ length: count }, (_, i) => ({
     name: `source${i}`,
@@ -16,7 +23,7 @@ const show = (count: number, chosen: number) => {
     freshness: false,
     safeSearch: false,
   }));
-  render(SearchFilters, {
+  shown = render(SearchFilters, {
     props: {
       query: "garden",
       category: "web",
@@ -47,4 +54,29 @@ test("a thirteenth source can be chosen only once another is let go", async () =
 test("a category one search can ask whole keeps its choice of all sources", () => {
   show(12, 3);
   expect(all()).not.toBeNull();
+});
+
+test("opened again after a search with other filters, it shows those, also when it was changed while that search ran", async () => {
+  const boxes = show(3, 3);
+  const panel = screen.getByRole("dialog", { hidden: true });
+  const hide = vi.fn();
+  panel.hidePopover = hide;
+  const toggle = (newState: string) => fireEvent(panel, Object.assign(new Event("beforetoggle"), { newState }));
+  const strict = () => screen.getByLabelText<HTMLSelectElement>("SafeSearch");
+  const picked = () => boxes.map((box) => box.checked);
+  await toggle("open");
+  await userEvent.click(boxes[2] as HTMLInputElement);
+  expect(picked()).toEqual([true, true, false]);
+  await shown.rerender({ filters: { ...NEUTRAL_SEARCH_FILTERS, safeSearch: 1, engines: ["source1"] } });
+  for (const run of arrived) run();
+  expect(hide).toHaveBeenCalledOnce();
+  await toggle("closed");
+  await toggle("open");
+  expect(picked()).toEqual([false, true, false]);
+  expect(strict().value).toBe("1");
+  // What is changed and not searched for is gone at the next opening.
+  await userEvent.click(boxes[0] as HTMLInputElement);
+  await toggle("closed");
+  await toggle("open");
+  expect(picked()).toEqual([false, true, false]);
 });
