@@ -9,21 +9,15 @@ import {
   createWebSearch,
   SEARCH_MEDIA_TYPES,
 } from "../libs/searxng/index.ts";
-import { isStillFound, personOf } from "../modules/search/people.ts";
+import { createPeopleSearch } from "../modules/search/people.ts";
 import {
   MAX_MEDIA_BYTES,
-  MAX_PEOPLE,
   NO_SEARCH_CAPABILITIES,
-  type PeopleSearchPort,
   type SearchCapabilitiesPort,
   type SearchMediaPort,
   type WebSearchPort,
 } from "../modules/search/contracts.ts";
-import { within } from "../utils/within.ts";
 import type { Stores } from "./stores.ts";
-
-/** How long the results wait for one person's handle: anyone can put a slow host behind theirs. */
-const NAME_PATIENCE_MS = 2_000;
 
 type SearxngPorts = {
   readonly searchWeb: WebSearchPort;
@@ -58,21 +52,10 @@ function searxngAt(origin: string, guard: Stores["guard"]): SearxngPorts {
 
 export function wireSearch({ config, guard, publicGuard, appview, identity }: Stores) {
   const searxng = config.SEARXNG_URL === undefined ? NO_SEARXNG : searxngAt(new URL(config.SEARXNG_URL).origin, guard);
-  const searchPeople: PeopleSearchPort = async (words, excluded, page, order) => {
-    const rows = await appview.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE, order);
-    const people = await Promise.all(
-      rows.slice(0, MAX_PEOPLE).map(async (row) => {
-        const handle = await within(identity.handleOf(row.did), NAME_PATIENCE_MS, { status: "unavailable" });
-        return isStillFound(row, words, handle) ? [personOf(row, handle)] : [];
-      }),
-    );
-    // A page may come out shorter than the index's; `more` still says whether the index has another.
-    return { people: people.flat(), more: rows.length > MAX_PEOPLE };
-  };
   return {
     routes: {
       ...searxng,
-      searchPeople,
+      searchPeople: createPeopleSearch(appview, identity),
       linkPreview: createLinkPreview({
         guard: publicGuard,
         timeoutMs: 8_000,

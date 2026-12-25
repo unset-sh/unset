@@ -190,6 +190,10 @@ const fits = (value: string | undefined, max: number, shape = KEY): boolean =>
 
 export type NotifyResult = { readonly ok: true } | { readonly ok: false; readonly error: "notification_invalid" };
 
+/** Whether the store gets it: a muted one for an event does too, which hides it and notes the event as told. */
+export const isKept = (notification: Notification, wanted: boolean): boolean =>
+  wanted || notification.sourceKey !== undefined;
+
 /** Where a sent notification is stored. */
 export type Outbox = { readonly insert: (notification: Notification) => Promise<void> };
 

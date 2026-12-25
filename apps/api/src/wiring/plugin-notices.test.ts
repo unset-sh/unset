@@ -35,6 +35,13 @@ describe("plugin notices", () => {
     expect(counted()).toBe(1);
   });
 
+  test("a muted plugin's notice for an event is counted and stored, which notes it as told, and is told it was sent", async () => {
+    const { deliver, stored, counted } = send(false);
+    expect(await deliver(member, plugin, { text: "hi" }, { ...stillAllowed, once: "event/1" })).toBe("sent");
+    expect(stored).toMatchObject([{ text: "hi", sourceKey: "hello/event/1" }]);
+    expect(counted()).toBe(1);
+  });
+
   test("a muted plugin past its hourly limit is told so, as an unmuted one is", async () => {
     expect(await send(false, false).deliver(member, plugin, { text: "hi" }, stillAllowed)).toBe("rate_limited");
     expect(await send(true, false).deliver(member, plugin, { text: "hi" }, stillAllowed)).toBe("rate_limited");

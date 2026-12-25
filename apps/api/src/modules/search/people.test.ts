@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
-import type { Did, Handle } from "../../shared/identity/index.ts";
-import { personOf } from "./people.ts";
+import { describe, expect, jest, test } from "bun:test";
+import type { Did, Handle, HandleVerdict } from "../../shared/identity/index.ts";
+import { MAX_PEOPLE } from "./contracts.ts";
+import { createPeopleSearch, personOf, type PersonCandidate } from "./people.ts";
 
 const ADA = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 
@@ -25,5 +26,66 @@ describe("a person found", () => {
     expect(personOf(row, { status: "verified", handle })).toEqual({ did: ADA, handle });
     expect(personOf(row, { status: "unavailable" })).toEqual({ did: ADA });
     expect(personOf(row, { status: "last_known", handle })).toEqual({ did: ADA, lastHandle: handle });
+  });
+});
+
+describe("a search for people", () => {
+  const verified = (handle: string): HandleVerdict => ({ status: "verified", handle: handle as Handle });
+  const didAt = (at: number) => `did:plc:${String.fromCharCode(97 + at).repeat(24)}` as Did;
+  /** Searches an index of `rows` accounts, all found by their indexed handle alone unless `byHandle` says otherwise. */
+  const searching = (rows: number, handleOf: (did: Did) => Promise<HandleVerdict>, byHandle = true) => {
+    const all = Array.from({ length: rows }, (_, at): PersonCandidate => ({ did: didAt(at), value: {}, byHandle }));
+    const index = {
+      people: async (_words: string | null, limit: number, excluded: readonly string[], offset: number) =>
+        all.filter(({ did }) => !excluded.includes(did)).slice(offset, offset + limit),
+    };
+    return createPeopleSearch(index, { handleOf });
+  };
+
+  test("whose first page nobody is left on still says that another follows", async () => {
+    const search = searching(MAX_PEOPLE + 1, async (did) =>
+      verified(did === didAt(MAX_PEOPLE) ? "heron.net" : "x.net"),
+    );
+    expect(await search("heron", [], 1, "updated")).toEqual({ people: [], more: true });
+    expect(await search("heron", [], 2, "updated")).toEqual({
+      people: [{ did: didAt(MAX_PEOPLE), handle: "heron.net" }],
+      more: false,
+    });
+  });
+
+  test("lists each person on one page only, and a last page that is full names no other", async () => {
+    const search = searching(MAX_PEOPLE + 2, async () => verified("heron.net"), false);
+    const [first, second] = [await search(null, [], 1, "updated"), await search(null, [], 2, "updated")];
+    expect([first.people.length, first.more, second.people.length, second.more]).toEqual([MAX_PEOPLE, true, 2, false]);
+    expect(new Set([...first.people, ...second.people].map(({ did }) => did)).size).toBe(MAX_PEOPLE + 2);
+    expect((await search(null, [didAt(0), didAt(1)], 1, "updated")).more).toBe(false);
+  });
+
+  test("leaves out someone whose handle changed, unless their name or description holds the words", async () => {
+    const renamed = async () => verified("wren.net");
+    expect((await searching(1, renamed)("heron", [], 1, "updated")).people).toEqual([]);
+    expect((await searching(1, renamed)("WREN", [], 1, "updated")).people).toHaveLength(1);
+    expect((await searching(1, renamed, false)("heron", [], 1, "updated")).people).toHaveLength(1);
+  });
+
+  test("waits two seconds for a handle, then shows the person without one, or not at all when only it found them", async () => {
+    jest.useFakeTimers();
+    try {
+      const never = () => new Promise<HandleVerdict>(() => {});
+      const answers: unknown[] = [];
+      for (const byHandle of [false, true])
+        void searching(1, never, byHandle)("heron", [], 1, "updated").then(({ people }) => answers.push(people));
+      const pass = async (ms: number) => {
+        jest.advanceTimersByTime(ms);
+        for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+      };
+      await pass(0);
+      await pass(1_999);
+      expect(answers).toEqual([]);
+      await pass(1);
+      expect(answers).toEqual([[{ did: didAt(0) }], []]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
