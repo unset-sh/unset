@@ -1,5 +1,5 @@
 // A member's new picture: `POST /me/images` makes a draft the next save can publish to their PDS, and
-// `GET /users/:actor/images/...` serves a library image from its owner's PDS, only for accounts unset.sh knows, or from a
+// `GET /users/:actor/images/...` serves a library image from its owner's PDS, only for a member, or from a
 // community's tab on unset's group host.
 import { inReadTime, READ_MS } from "../../shared/change-time.ts";
 import { Elysia, t } from "elysia";
@@ -21,9 +21,10 @@ import type {
   LibraryImagesPort,
   PagePictureScreen,
   PictureAt,
+  PictureServersPort,
   PrivateImagesPort,
 } from "./contracts.ts";
-import type { MembersPort, OwnerPage, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
+import type { OwnerPage, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { TrustPort } from "../account/trust/contracts.ts";
 import {
@@ -51,7 +52,7 @@ export type ImageDeps = {
   readonly publicProfiles: PublicProfilesPort;
   readonly visibleCards: VisibleCardsPort;
   readonly narrowings: Pick<Narrowings, "of">;
-  readonly members: Pick<MembersPort, "standing">;
+  readonly pictureServers: PictureServersPort;
   readonly trust: Pick<TrustPort, "allow" | "refund">;
   readonly uploadPlaces: UploadPlaces;
   /** READ_MS unless a test is in a hurry. */
@@ -86,19 +87,19 @@ export function plugin({
   publicProfiles,
   visibleCards,
   narrowings,
-  members,
+  pictureServers,
   trust,
   uploadPlaces,
   readMs = READ_MS,
 }: ImageDeps) {
-  /** `known` also for the member of a hidden account; unavailable when the database cannot tell. */
-  const ownerFor = async (actor: string, headers: Headers): Promise<"known" | "hidden" | "unknown" | "unavailable"> => {
+  /** Whose picture is asked for: `unavailable` when the database cannot tell. */
+  const ownerFor = async (actor: string): Promise<"member" | "refused" | "unknown" | "unavailable"> => {
     const did = parseDid(actor);
     if (did === null) return "unknown";
     try {
-      const standing = await members.standing(did);
-      if (standing !== "hidden") return standing;
-      return (await sessions.current(headers))?.did === did ? "known" : "hidden";
+      const may = await pictureServers.mayAsk(did);
+      if (may === "unknown") return may;
+      return may === "yes" ? "member" : "refused";
     } catch {
       return "unavailable";
     }
@@ -177,7 +178,6 @@ export function plugin({
   const memberAvatar = async (
     owner: Did,
     cid: string | undefined,
-    headers: Headers,
     again = true,
   ): ReturnType<LibraryImagesPort["readAvatar"]> => {
     const deletions = async () =>
@@ -199,11 +199,11 @@ export function plugin({
     if (!file.ok) return file;
     // The changes first: deleting the account removes them, and its standing, read after, says why.
     const now = await deletions();
-    const standing = await ownerFor(owner, headers);
+    const standing = await ownerFor(owner);
     if (now === undefined || standing === "unavailable") return { ok: false, reason: "unavailable" };
-    if (standing !== "known") return { ok: false, reason: "not_found" };
+    if (standing !== "member") return { ok: false, reason: "not_found" };
     if (now.every((row) => known.some((each) => each.version === row.version))) return file;
-    return again ? memberAvatar(owner, cid, headers, false) : { ok: false, reason: "unavailable" };
+    return again ? memberAvatar(owner, cid, false) : { ok: false, reason: "unavailable" };
   };
   // A copy of the headers: the session read for these very ones is kept, and would answer as it was.
   const stillSignedIn = (did: Did, headers: Headers) => async () =>
@@ -229,7 +229,7 @@ export function plugin({
             "The WebP file of `actor`'s `sh.unset.embed.image` record `rkey` at version `cid`, as a card's image use " +
             "names it (`application/octet-stream`). Read from the owner's PDS with no session, and answered only " +
             "when it is WebP by its own bytes, at most 1,500,000 bytes, and the very file the record's blob CID " +
-            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken, and a DID unset.sh does not know is `not_found` with nothing fetched, unless it is a community on unset's group host: then the picture comes from its Public tab for anyone, or its Members tab for a signed-in caller the host lets read it, as the host serves it (org.atgrp.internal.getSpaceBlob). A member's picture is answered only to its owner, or with a card of the owner's that the caller is shown and that names this version, wherever the picture is kept; one kept outside the repo also needs a signed-in caller. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check or the known-abuse screen refused it. " +
+            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken, and a DID that is no member's is `not_found` with nothing fetched, unless it is a community on unset's group host: then the picture comes from its Public tab for anyone, or its Members tab for a signed-in caller the host lets read it, as the host serves it (org.atgrp.internal.getSpaceBlob). A member's picture is answered only to its owner, or with a card of the owner's that the caller is shown and that names this version, wherever the picture is kept; one kept outside the repo also needs a signed-in caller. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check or the known-abuse screen refused it. " +
             "`failed`: the PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not " +
             "be read, who may see the owner's cards could not be told, no picture check is mounted or answered (modules/image/served.ts), or the picture was not screened yet and will be soon (modules/image/page-pictures.ts).",
           tags: ["images"],
@@ -238,9 +238,9 @@ export function plugin({
       async ({ params, request, set, status }) =>
         inReadTime(
           async () => {
-            const owner = await ownerFor(params.actor, request.headers);
+            const owner = await ownerFor(params.actor);
             if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
-            if (owner === "hidden") return status(404, problem(404, "not_found"));
+            if (owner === "refused") return status(404, problem(404, "not_found"));
             let result: Awaited<ReturnType<LibraryImagesPort["read"]>>;
             if (owner === "unknown") {
               // Not a member: a community unset's group host keeps, whose host decides who reads each tab.
@@ -306,17 +306,17 @@ export function plugin({
           tags: ["images"],
         },
       },
-      async ({ params, query, request, set, status }) => {
-        const owner = await ownerFor(params.actor, request.headers);
+      async ({ params, query, set, status }) => {
+        const owner = await ownerFor(params.actor);
         if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
-        if (owner === "hidden") return status(404, problem(404, "not_found"));
+        if (owner === "refused") return status(404, problem(404, "not_found"));
         let result: Awaited<ReturnType<LibraryImagesPort["readAvatar"]>>;
         if (owner === "unknown") {
           // Not a member: a community unset's group host keeps, whose about record names its avatar.
           const group = parseDid(params.actor);
           if (communityAvatars === undefined || group === null) return status(404, problem(404, "not_found"));
           result = await communityAvatars(group, query.cid);
-        } else result = await memberAvatar(params.actor as Did, query.cid, request.headers);
+        } else result = await memberAvatar(params.actor as Did, query.cid);
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
           return result.bytes.slice().buffer;

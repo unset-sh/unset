@@ -20,7 +20,7 @@ import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
-import { createMembers } from "../libs/postgres/members.ts";
+import { createPictureServers } from "../libs/postgres/picture-servers.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { TestPostgres } from "../libs/postgres/test-database.ts";
 import type { TapEvent } from "../libs/tap/event.ts";
@@ -178,7 +178,7 @@ export async function startSetupApp(
       authorizer,
       publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000) }),
       publicProfiles,
-      members: createMembers(pool),
+      pictureServers: createPictureServers(pool),
       narrowings,
       searchPeople: async (words, excluded) => ({
         people: (await index.people(words, 50, excluded)).map((row) => personOf(row, { status: "invalid" })),

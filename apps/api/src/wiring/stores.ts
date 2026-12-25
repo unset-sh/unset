@@ -17,7 +17,7 @@ import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { createGroupGrantEnds } from "../libs/postgres/group-grant-ends.ts";
 import { endedGrantOf } from "../libs/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
-import { createMembers } from "../libs/postgres/members.ts";
+import { createPictureServers } from "../libs/postgres/picture-servers.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { BackendConfig } from "../config.ts";
 import { createAtprotoRuntime } from "./atproto-runtime.ts";
@@ -76,7 +76,7 @@ export async function wireStores({ config, log }: Base) {
     appview,
     accountChecks: createAccountChecks(pool),
     publicProfiles,
-    members: createMembers(pool),
+    pictureServers: createPictureServers(pool),
     memberUser,
     memberEmail: createMemberEmail(authDatabase),
     settledMember: createSettled({

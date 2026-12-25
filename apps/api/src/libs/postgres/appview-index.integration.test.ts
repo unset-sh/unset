@@ -3,7 +3,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
 import { createAppviewIndex } from "./appview-index.ts";
-import { createMembers } from "./members.ts";
 import { signUp } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
@@ -102,18 +101,17 @@ describe("the AppView index", () => {
 
   test("misses a record nobody has confirmed, so that its PDS is asked, and does not find its owner by it", async () => {
     const [profile, page] = ["sh.unset.actor.profile", "sh.unset.actor.page"];
-    const members = createMembers(await postgres.connectAs(database, "backend", 1));
     await indexAda();
     const mark = (collection: string, unconfirmed: boolean) =>
       postgres.sql(
         database,
         `UPDATE appview.record SET unconfirmed = ${unconfirmed} WHERE did = '${DID}' AND collection = '${collection}'`,
       );
-    expect([await members.standing(DID), (await index.people("ada", 10, [])).length]).toEqual(["known", 1]);
+    expect(await index.people("ada", 10, [])).toHaveLength(1);
     await mark(profile, true);
     expect(await index.read(DID, profile, "self")).toMatchObject({ state: "missing" });
     expect((await index.open(DID, "self", [profile])).records).toMatchObject([{ state: "missing" }]);
-    expect([await members.standing(DID), await index.people("ada", 10, [])]).toEqual(["unknown", []]);
+    expect(await index.people("ada", 10, [])).toEqual([]);
     // Nor by a page that says it is public: without any, theirs would read as public too.
     await mark(profile, false);
     await postgres.sql(
@@ -325,12 +323,10 @@ describe("the AppView index", () => {
     async (into) => {
       await indexAda();
       expect(await index.people("ada", 10, [])).toHaveLength(1);
-      expect(await createMembers(await postgres.connectAs(database, "backend", 1)).standing(DID)).toBe("known");
       await postgres.sql(database, `INSERT INTO ${into}${into.endsWith("VALUES") ? "(" : ""}'${DID}')`);
       expect(await index.people("ada", 10, [])).toEqual([]);
       expect(await index.standing(DID)).toBe("erased");
       expect(await index.read(DID, "sh.unset.actor.profile", "self")).toEqual({ state: "hidden" });
-      expect(await createMembers(await postgres.connectAs(database, "backend", 1)).standing(DID)).toBe("unknown");
     },
   );
 

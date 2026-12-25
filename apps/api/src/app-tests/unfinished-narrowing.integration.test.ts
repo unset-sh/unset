@@ -853,7 +853,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     },
   };
   const blocked = new Set<Did>();
-  let standing: () => Promise<"known" | "hidden"> = async () => "known";
+  let mayAsk: () => Promise<"yes" | "never"> = async () => "yes";
   const profiles: ReturnType<typeof createPublicProfiles> = createPublicProfiles(
     online({
       index: createAppviewIndex(pool),
@@ -952,7 +952,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
         ...testDeps().images,
         draft: async () => ({ webp: BYTES, width: 4, height: 3, saved: async () => undefined }),
       },
-      members: { standing: () => standing() },
+      pictureServers: { mayAsk: () => mayAsk() },
       discoverability: {
         get: async () => ({ searchEngines: true, aiSearch: false, title: "Found by this", description: "" }),
       },
@@ -1046,7 +1046,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     },
     /** What our own database says of the account from now on. */
     stand: (now: "hidden" | "no answer") => {
-      standing = async () => (now === "hidden" ? now : noAnswer());
+      mayAsk = async () => (now === "hidden" ? "never" : noAnswer());
     },
     block: (viewer: "stranger" | "follower" | "friend") => blocked.add(VIEWERS[viewer]),
     /** Whether the page says it is kept from `viewer`. */

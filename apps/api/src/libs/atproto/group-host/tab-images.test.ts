@@ -266,7 +266,7 @@ describe("a community picture opened by its address", () => {
     const { read } = images(host);
     const api = internalApi(
       testDeps({
-        members: { standing: async () => "unknown" },
+        pictureServers: { mayAsk: async () => "unknown" },
         sessions: { current: async () => (viewer === undefined ? null : { did: viewer, expiresAt: new Date() }) },
         authorizer: { may: async () => "allow" },
         communityImages: checkedOnTab(read, check ?? (async () => "clear"), undefined, () => "at://picture"),

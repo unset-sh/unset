@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { PictureServersPort } from "./contracts.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { pictureRow } from "../../shared/documents/narrowing.ts";
 import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
@@ -460,7 +461,7 @@ describe("a library image", () => {
       return { ok: true as const, bytes: FILE };
     };
     const cards = (await shown.publicProfiles.read()).cards;
-    const statusOf = async (known: "known" | "unknown") => {
+    const statusOf = async (may: "yes" | "unknown") => {
       const began = performance.now();
       const response = await read(
         internalApi(
@@ -470,7 +471,7 @@ describe("a library image", () => {
               ...testDeps().graph,
               safety: async () => ({ ok: true, value: { blocked: false, muted: false } }),
             },
-            members: { ...testDeps().members, standing: async () => known },
+            pictureServers: { mayAsk: async () => may },
             privateImages: { read: late },
             communityImages: late,
             publicProfiles: { read: async () => ({ ...(await shown.publicProfiles.read()), cards: [] }) },
@@ -483,7 +484,7 @@ describe("a library image", () => {
       expect(performance.now() - began).toBeLessThan(250);
       return response.status;
     };
-    expect([await statusOf("known"), await statusOf("unknown")]).toEqual([503, 503]);
+    expect([await statusOf("yes"), await statusOf("unknown")]).toEqual([503, 503]);
   });
 
   test("a_picture_is_read_from_the_store_of_the_card_that_shows_it_and_from_no_other", async () => {
@@ -596,10 +597,10 @@ describe("a library image", () => {
 
   test("an_account_unset_does_not_know_is_not_found_and_nothing_is_fetched", async () => {
     const fetched: string[] = [];
-    const app = (standing: () => Promise<"known" | "hidden" | "unknown">) =>
+    const app = (mayAsk: PictureServersPort["mayAsk"]) =>
       internalApi(
         testDeps({
-          members: { standing },
+          pictureServers: { mayAsk },
           sessions: { current: async () => null },
           libraryImages: {
             read: async (did) => {
@@ -630,46 +631,41 @@ describe("a library image", () => {
     expect(fetched).toEqual([]);
   });
 
-  test("a_hidden_member's_pictures_reach_only_the_member_and_are_never_asked_of_a_community", async () => {
+  test("a_refused_account's_pictures_reach_nobody_and_are_asked_of_no_server_nor_community", async () => {
     const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
     const asked: string[] = [];
-    const community = async () => {
-      asked.push("community");
+    // Each would answer: a group of the same address too.
+    const file = (from: string) => async () => {
+      asked.push(from);
       return { ok: true as const, bytes: FILE };
     };
-    const app = (viewer: Did | null) =>
+    const app = (viewer: Did | null, mayAsk: PictureServersPort["mayAsk"]) =>
       internalApi(
         testDeps({
-          members: { standing: async () => "hidden" },
+          pictureServers: { mayAsk },
           sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) },
-          communityImages: community,
-          communityAvatars: community,
-          libraryImages: {
-            read: async () => {
-              asked.push("library");
-              return { ok: true, bytes: FILE };
-            },
-            readAvatar: async () => {
-              asked.push("avatar");
-              return { ok: true, bytes: FILE };
-            },
-          },
+          communityImages: file("community"),
+          communityAvatars: file("community avatar"),
+          libraryImages: { read: file("library"), readAvatar: file("avatar") },
+          privateImages: { read: file("space") },
         }),
       );
-    for (const viewer of [null, OTHER])
-      for (const path of [`/users/${DID}/images/${RKEY}/${VERSION}`, `/users/${DID}/avatar`])
-        expect((await read(app(viewer), path)).status).toBe(404);
+    // The owner is no exception.
+    for (const viewer of [null, OTHER, DID as Did])
+      for (const path of [`/users/${DID}/images/${RKEY}/${VERSION}`, `/users/${DID}/avatar`]) {
+        const never = app(viewer, async () => "never");
+        expect((await read(never, path)).status).toBe(404);
+        const noAnswer = app(viewer, () => Promise.reject(new Error("down")));
+        expect((await read(noAnswer, path)).status).toBe(503);
+      }
     expect(asked).toEqual([]);
-    expect((await read(app(DID as Did))).status).toBe(200);
-    expect((await read(app(DID as Did), `/users/${DID}/avatar`)).status).toBe(200);
-    expect(asked).toEqual(["library", "avatar"]);
   });
 
   test("a_did_unset_does_not_know_has_its_avatar_asked_of_the_group_host_as_a_community", async () => {
     const asked: unknown[][] = [];
     const app = internalApi(
       testDeps({
-        members: { standing: async () => "unknown" },
+        pictureServers: { mayAsk: async () => "unknown" },
         sessions: { current: async () => null },
         communityAvatars: async (...args) => {
           asked.push(args);
@@ -689,7 +685,7 @@ describe("a library image", () => {
       const asked: unknown[][] = [];
       const app = internalApi(
         testDeps({
-          members: { standing: async () => "unknown" },
+          pictureServers: { mayAsk: async () => "unknown" },
           sessions: { current: async () => (viewer === null ? null : { did: viewer as Did, expiresAt: new Date() }) },
           authorizer: { may: async () => active },
           communityImages: async (...args) => {

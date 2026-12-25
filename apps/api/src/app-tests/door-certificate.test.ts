@@ -34,12 +34,12 @@ const AS_A_VISITOR: Readonly<Record<string, readonly string[]>> = {
   "GET /users/:actor/profile": ["sessions.current", `publicProfiles.read ${ACTOR} nobody`],
   "GET /discoverable-profiles": ["discoverability.listed ai-search"],
   "GET /users/:actor/images/:rkey/:cid": [
-    `members.standing ${ACTOR}`,
+    `pictureServers.mayAsk ${ACTOR}`,
     "sessions.current",
     `publicProfiles.read ${ACTOR}`,
   ],
   "GET /users/:actor/avatar": [
-    `members.standing ${ACTOR}`,
+    `pictureServers.mayAsk ${ACTOR}`,
     `narrowings.of ${ACTOR}`,
     `libraryImages.readAvatar ${ACTOR} nobody`,
   ],

@@ -26,5 +26,5 @@ export const communityDefaults = {
     read: unused("joinForms.read"),
     write: unused("joinForms.write"),
   },
-  members: { standing: () => Promise.resolve("known" as const) },
+  pictureServers: { mayAsk: () => Promise.resolve("yes" as const) },
 } satisfies Partial<InternalApiDeps>;

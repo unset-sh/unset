@@ -102,14 +102,10 @@ export type AudiencePagesPort = {
 };
 
 /**
- * `has`: whether an account is an unset member (it signed in, or holds a chat account), for one with no records yet.
- * `standing`: `known` when unset.sh knows the account, as a member or through its records in the AppView index, and it
- * has not deleted its unset.sh account; `hidden` while its host does not serve it, which only the member may look
- * past; else `unknown`. Both throw when the database cannot answer.
+ * `has`: whether an account is an unset member (it signed in, or holds a chat account).
  */
 export type MembersPort = {
   has(did: Did): Promise<boolean>;
-  standing(did: Did): Promise<"known" | "hidden" | "unknown">;
 };
 
 /**

@@ -39,7 +39,7 @@ import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createPostgresAuthorizer, createStandings } from "../libs/postgres/authorizer.ts";
 import { createDiscoverabilityStore } from "../libs/postgres/discoverability-store.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
-import { createMembers } from "../libs/postgres/members.ts";
+import { createPictureServers } from "../libs/postgres/picture-servers.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -303,7 +303,7 @@ async function world() {
       publicPages,
       publicProfiles,
       narrowings: createPageNarrowings(pool),
-      members: createMembers(pool),
+      pictureServers: createPictureServers(pool),
       discoverability: createDiscoverability({
         store: createDiscoverabilityStore(pool),
         pageVisibility: (did: Did) => publicProfiles.pageVisibility(did),
