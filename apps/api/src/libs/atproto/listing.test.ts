@@ -437,6 +437,24 @@ describe("records others wrote in a space", () => {
     },
   );
 
+  test.each([
+    ["without its content are in an export, which says some may be missing", {}, []],
+    ["that is null are in an export with it, as null is a value", { value: null }, [["odd", null]]],
+  ])("beside one %s", async (_what, content, odd) => {
+    const { pdsCall } = memberPds(full(0));
+    const { value: _, ...bare } = entry("odd");
+    const { reader } = await network(pdsCall, () => (query) => {
+      if (query.get("collection") === "sh.unset.fence") return full(1)(query);
+      const isCard = query.get("collection") === "sh.unset.card";
+      return Response.json({ records: isCard ? [entry("a"), { ...bare, ...content }, entry("b")] : [] });
+    });
+    const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME);
+    const records = [["a", {}], ...odd, ["b", {}], ["0", {}]];
+    expect(held.map((each) => (each.available ? each.records.map(({ rkey, value }) => [rkey, value]) : null))).toEqual(
+      Object.keys(SPACE_COLLECTIONS).flatMap(() => (odd.length === 0 ? [records, null] : [records])),
+    );
+  });
+
   test.each(unclear)(
     "in spaces whose own list %s are in an export, which says some spaces may be missing",
     async (_how, answers, count) => {

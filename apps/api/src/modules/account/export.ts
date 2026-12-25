@@ -194,8 +194,10 @@ export async function spacesOf(
         () => ({ ok: false, reason: "unavailable" }) as const,
       );
       if (listed.ok) {
-        records.push(...listed.records.map((record) => ({ collection, ...record })));
-        whole &&= listed.whole !== false;
+        // One that the server names without its content would vanish from the file unseen. Null is a value.
+        const read = listed.records.filter(({ value }) => value !== undefined);
+        records.push(...read.map((record) => ({ collection, ...record })));
+        whole &&= listed.whole !== false && read.length === listed.records.length;
       } else if (listed.reason !== "not_found") {
         whole = false;
         break;
