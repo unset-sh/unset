@@ -872,6 +872,22 @@ describe("an account with cards Tap sent after a newer delete", () => {
     expect(new Set(looks.flat()).size).toBe(21);
   });
 
+  test("stays due with nothing left that waits while there is more to ask, or more came in meanwhile", async () => {
+    await postgres.sql(
+      database,
+      `INSERT INTO appview.comparison_due (did, due_at, attempts) VALUES ('${ADA}', now() + interval '1 hour', 2)`,
+    );
+    const state = () =>
+      postgres.sql(database, "SELECT attempts, due_at < now() + interval '10 seconds' FROM appview.comparison_due");
+    const version = await due.version(ADA, inTime());
+    await due.settle(ADA, version, inTime(), true);
+    expect(await state()).toBe("0|t");
+    await due.settle(ADA, crypto.randomUUID(), inTime());
+    expect(await isDue()).toBe(true);
+    await due.settle(ADA, version, inTime());
+    expect(await isDue()).toBe(false);
+  });
+
   test("stays due when another comes while its PDS is read", async () => {
     await deleted();
     await send(GONE, OLD);
