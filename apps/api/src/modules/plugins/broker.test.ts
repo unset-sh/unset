@@ -18,7 +18,7 @@ import {
 } from "./broker.ts";
 import { createStoredValues } from "./stored.ts";
 import { heldAs, memoryData, neverOff, versionOfSaved, runOpened, heldMap } from "./test-ports.ts";
-import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
+import { lexiconCheckedCall } from "../../app-tests/test-deps/xrpc-output.ts";
 
 /** The plugins domain, with every answer to a plugin's call held to the method's output lexicon. */
 const createPlugins = (ports: PluginPorts) =>
