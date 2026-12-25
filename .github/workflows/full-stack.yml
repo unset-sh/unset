@@ -90,7 +90,7 @@ jobs:
       - name: Stop that Postgres and remove its volume
         if: always()
         run: docker compose -p unset-built-web down -v
-      - name: Real-PDS checks (space copy, spaces, PDS contract, new card race, bookmarks)
+      - name: Real-PDS checks (space copy, spaces, PDS contract, new card race, bookmarks, plugin spaces)
         if: ${{ !cancelled() }}
         working-directory: deploy/environments/chatbrowser
         run: |
@@ -101,7 +101,7 @@ jobs:
             -w /app pds-setup test ./apps/api/src/libs/atproto/spaces.check.ts \
               ./apps/api/src/libs/atproto/space-reader.check.ts \
               ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts \
-              ./apps/api/src/wiring/bookmarks.check.ts
+              ./apps/api/src/wiring/bookmarks.check.ts ./apps/api/src/wiring/plugin-spaces.check.ts
       - name: Service logs on failure
         if: failure()
         working-directory: deploy/environments/chatbrowser

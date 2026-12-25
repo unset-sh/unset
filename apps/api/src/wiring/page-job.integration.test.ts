@@ -203,8 +203,11 @@ async function member() {
 }
 type Member = Awaited<ReturnType<typeof member>>;
 
-const queued = async ({ did }: Member) =>
-  (await sql(`SELECT count(*) FROM appview.page_change WHERE did = '${did}'`)) !== "0";
+/** Over the open pool, as it is asked again and again and `sql` connects anew each time. */
+const queued = async ({ did }: Member) => {
+  const rows: unknown[] = await pool`SELECT 1 FROM appview.page_change WHERE did = ${did}`;
+  return rows.length > 0;
+};
 const owed = async ({ did }: Member) =>
   (await sql(`SELECT count(*) FROM app.page_unpublished WHERE did = '${did}'`)) !== "0";
 /** Passes the time until every page's next try. */
