@@ -28,7 +28,7 @@ export const HELD = {
 
 /** What a part that could not be read whole lacks. */
 export const MISSING = {
-  spaces: "Your sign-in server did not name all of these spaces, so some may be missing.",
+  spaces: "Your account provider did not name all of these spaces, so some may be missing.",
   records: "This space could not be read in full, so some or all of its records are missing.",
   chatServer: "The chat server did not answer, so your devices and rooms there are missing.",
 } as const;
@@ -39,7 +39,7 @@ export const OUTSIDE = [
   "Pictures and other files. The records in this file only name them.",
   "Your messages, which are encrypted. You can download them from the chat page.",
   "What you left in other people's spaces, such as follow and friend requests.",
-  "What other apps saved in your account.",
+  "Records other apps saved in your account where unset keeps nothing of that kind.",
   "Sign-in tokens, keys, your authenticator secret and backup codes.",
   "Counts we keep for two days at most, such as how much you uploaded today.",
   "Notifications and sign-in addresses more than 30 days old, which we delete.",
