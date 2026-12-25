@@ -32,7 +32,8 @@ import { wireGraphJob } from "./graph-job.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { type MemberNoticeDeps, memberNotices } from "./member-notices.ts";
 import { createNotificationChoices } from "../libs/postgres/notification-choices.ts";
-import { memberNotificationSettings } from "./notification-settings.ts";
+import { createNotificationSettings } from "../modules/preferences/notification-settings/settings.ts";
+import { PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
 import { memberPreferencesRecord } from "./preferences-record.ts";
 import { type Logger, warnOf, warnOnFailure } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
@@ -109,12 +110,14 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
   // Not on graphLockPool: work there may hold all of its connections while its notices ask for this lock.
   const preferencesRecord = memberPreferencesRecord(pdsCall, turns, memberServerLockPool);
   // Which senders' notifications the member wants shown and counted, from their private space, as last read.
-  const notificationSettings = memberNotificationSettings(
-    preferencesRecord,
-    createNotificationChoices(pool),
-    log,
-    spaceReader,
-  );
+  const notificationSettings = createNotificationSettings({
+    ...preferencesRecord,
+    choices: createNotificationChoices(pool),
+    watch: warnOnFailure(log, "notification.settings_watch_failed", async (did) => {
+      await spaceReader.watch(did, `at:space/${did}/${PRIVATE_SPACE}/self`);
+    }),
+    now: () => new Date().toISOString(),
+  });
   const ports: GraphJobPorts = {
     ...spaces,
     reader: spaceReader,
