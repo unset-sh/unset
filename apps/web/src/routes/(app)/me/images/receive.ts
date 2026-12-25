@@ -1,6 +1,7 @@
 // What POST /me/images does with one picture: takes the member's one place among the process's few (upload-places.ts)
 // before reading a byte, reads the form within its budget, and hands the file to backend under its own deadline. The
 // place is held while the body can be in memory. Answers are a catalog code as plain text, or the draft as JSON.
+import { untilAbort } from "@unset-sh/server-kit";
 import { MAX_PICTURE_BYTES } from "#lib/image-library/picture-limit.ts";
 import type { ImageDraft, Refusal } from "#lib/server/accounts/index.ts";
 import { BACKEND_MS, BODY_READ_MS, CUT_AFTER_MS } from "./limits.ts";
@@ -8,13 +9,6 @@ import type { UploadPlaces } from "./upload-places.ts";
 import { asRefusal, plainRefusal as refused } from "#lib/server/route.ts";
 
 type Upload = (picture: Blob, deadline: AbortSignal) => Promise<{ ok: true; draft: ImageDraft } | Refusal>;
-
-/** What `read` settles to, or "deadline" when it has not settled within `ms`. */
-function within<T>(read: Promise<T>, ms: number): Promise<T | "deadline"> {
-  const late = AbortSignal.timeout(ms);
-  const waited = new Promise<"deadline">((done) => late.addEventListener("abort", () => done("deadline")));
-  return Promise.race([read, waited]);
-}
 
 /**
  * The form in `request`'s body, or null when it holds none, breaks off, or `cut` aborts, which ends the read. `arrived`
@@ -49,7 +43,10 @@ export async function receivePicture(input: {
   if (place === "crowded") return refused("picture.crowded");
   const cut = new AbortController();
   const read = formOf(request, cut.signal, (bytes) => place.arrived(bytes));
-  const form = await Promise.race([within(read, input.bodyReadMs ?? BODY_READ_MS), place.tooSlow]);
+  const late = AbortSignal.timeout(input.bodyReadMs ?? BODY_READ_MS);
+  // `formOf` never rejects, so a rejection here is the deadline's. The read itself goes on until it is cut off below.
+  const inTime = untilAbort(read, late).catch(() => "deadline" as const);
+  const form = await Promise.race([inTime, place.tooSlow]);
   if (form === "deadline" || form === "too_slow") {
     // Closing the connection does not end the read (seen on Bun 1.4.5 and Node), so it is cut off. That destroys the
     // socket too, hence only once the answer is out. The place stays taken until the read has settled.
