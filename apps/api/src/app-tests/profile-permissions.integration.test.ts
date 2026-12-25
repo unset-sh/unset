@@ -2,7 +2,7 @@
 // the AppView index in Postgres, the decisions made there, and the pages the real publishing leaves in each space. Only the network stands in: the DID
 // directory, the owner's PDS, and the space hosts, which admit whoever `ADMITTED` names. Fails, never skips, without
 // Postgres.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { type Authorizer, principalOf, type ProfileVisibility } from "../shared/authz/index.ts";
 import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
@@ -294,6 +294,10 @@ const served = new Map<Did, ReadonlyMap<string, unknown>>();
 const REV = "3n3pfgfshrz2d";
 const COMMIT = "bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq";
 const heads = new Map<Did, string>();
+/** What a member's PDS says of the account when it is asked: active, unless it is named here. */
+const hosted = new Map<Did, "inactive" | "no answer">();
+/** The accounts whose PDS was asked whether it serves them, in turn. */
+const statusAsked: string[] = [];
 const sql = { run: async (_text: string): Promise<unknown> => undefined };
 
 const indexed = (owner: Did, collection: string, value: unknown, rkey = MAIN_PAGE) =>
@@ -351,8 +355,14 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
           // The directory knows every DID; the PDS holds only what `served` says.
           fetch: async (input) => {
             const url = new URL(input instanceof Request ? input.url : String(input));
-            if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus")
-              return Response.json({ did: url.searchParams.get("did"), active: true });
+            if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus") {
+              const who = url.searchParams.get("did") as Did;
+              statusAsked.push(who);
+              const says = hosted.get(who);
+              return says === "no answer"
+                ? Response.json({ error: "InternalServerError" }, { status: 503 })
+                : Response.json({ did: who, active: says === undefined, ...(says && { status: "deactivated" }) });
+            }
             if (url.pathname === "/xrpc/com.atproto.sync.getLatestCommit") {
               const head = heads.get(url.searchParams.get("did") as Did) ?? REV;
               return head === "no answer"
@@ -1130,6 +1140,49 @@ describe("a member's pictures, by what is known of the account here", () => {
     await sql.run(`DELETE FROM app.oauth_session WHERE did = '${ELSEWHERE}'`);
     for (const viewer of [null, VIEWERS.stranger])
       expect(await pictures(ELSEWHERE, viewer)).toEqual({ statuses: [200, 200], asked: ["repo", "avatar"] });
+  });
+
+  describe.each([
+    ["the index knows nothing of", async (): Promise<void> => undefined],
+    [
+      "the index has the records of, and not the account",
+      async (): Promise<void> => {
+        await indexed(ELSEWHERE, "sh.unset.actor.profile", PROFILE);
+        for (const [path, value] of served.get(ELSEWHERE) ?? [])
+          if (!path.startsWith("sh.unset.actor.profile"))
+            await indexed(ELSEWHERE, path.split("/")[0] ?? "", value, path.split("/")[1]);
+      },
+    ],
+  ] as const)("a member %s", (_what, before) => {
+    beforeAll(before);
+    afterAll(() => sql.run(`DELETE FROM appview.record WHERE did = '${ELSEWHERE}'`));
+    afterEach(() => void hosted.delete(ELSEWHERE));
+
+    test("has no picture here while their server says it does not serve them", async () => {
+      hosted.set(ELSEWHERE, "inactive");
+      for (const viewer of [null, VIEWERS.stranger])
+        expect(await pictures(ELSEWHERE, viewer)).toEqual({ statuses: [404, 404], asked: [] });
+    });
+
+    test("has none for now while their server does not say", async () => {
+      hosted.set(ELSEWHERE, "no answer");
+      for (const viewer of [null, VIEWERS.stranger])
+        expect(await pictures(ELSEWHERE, viewer)).toEqual({ statuses: [503, 503], asked: [] });
+    });
+
+    test("has them once it says that it does, asked once for each", async () => {
+      statusAsked.length = 0;
+      expect(await pictures(ELSEWHERE, null)).toEqual({ statuses: [200, 200], asked: ["repo", "avatar"] });
+      expect(statusAsked).toEqual([ELSEWHERE, ELSEWHERE]);
+    });
+
+    test("is not asked about at all once the account is recorded here", async () => {
+      await sql.run(`INSERT INTO appview.account (did, active, status, updated_at) VALUES ('${ELSEWHERE}', true, 'active', now())`);
+      statusAsked.length = 0;
+      expect(await pictures(ELSEWHERE, null)).toEqual({ statuses: [200, 200], asked: ["repo", "avatar"] });
+      expect(statusAsked).toEqual([]);
+      await sql.run(`DELETE FROM appview.account WHERE did = '${ELSEWHERE}'`);
+    });
   });
 
   test("being known here shows nobody a picture that the page keeps from them", async () => {

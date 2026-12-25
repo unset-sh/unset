@@ -75,6 +75,8 @@ export type PublicProfilesPort = {
         changes?: ReadonlySet<string>;
         /** The member's look, whoever reads the page. */
         style: MemberStyle;
+        /** What the account's server said when this read asked whether it serves the account; absent when it did not. */
+        hostSaid?: "active" | "nothing";
       }
     | { ok: false; reason: "not_found" | "unavailable" | "failed" }
     /** The account resolves and has no unset profile, so it is no member's. */
@@ -84,6 +86,8 @@ export type PublicProfilesPort = {
   identity(
     actor: string,
   ): Promise<({ ok: true; did: Did } & HandleNames) | { ok: false; reason: "not_found" | "unavailable" }>;
+  /** Whether the account's own server says that it serves it, asked now; `unknown` when it does not say. */
+  servedByHost(did: Did): Promise<"yes" | "no" | "unknown">;
 };
 
 /** The cards `keep` lets through of a page for followers, friends or the people chosen, read as `viewer` from its space. */

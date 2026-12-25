@@ -595,6 +595,32 @@ describe("a library image", () => {
     },
   );
 
+  test.each([
+    ["active", 200],
+    ["nothing", 503],
+  ] as const)(
+    "an_avatar_whose_deletion_was_looked_up_goes_by_what_that_read_heard_of_the_account: %s",
+    async (hostSaid, status) => {
+      const [DELETED, NAMED] = ["bafkreideleted", "bafkreinamed"];
+      const deps = testDeps();
+      const app = internalApi(
+        testDeps({
+          pictureServers: { mayAsk: async () => "once_active" },
+          narrowings: {
+            ...deps.narrowings,
+            of: async () => [{ card: pictureRow(DELETED), version: "1", state: "settled" } as never],
+          },
+          publicProfiles: {
+            read: async () => ({ ok: true, profile: { did: DID, avatar: NAMED }, cards: [], hostSaid }) as never,
+            servedByHost: () => Promise.reject(new Error("asked a second time")),
+          },
+          libraryImages: { readAvatar: async () => ({ ok: true, bytes: FILE }) },
+        }),
+      );
+      expect((await app.handle(new Request(`http://backend/users/${DID}/avatar`))).status).toBe(status);
+    },
+  );
+
   test("an_account_unset_does_not_know_is_not_found_and_nothing_is_fetched", async () => {
     const fetched: string[] = [];
     const app = (mayAsk: PictureServersPort["mayAsk"]) =>

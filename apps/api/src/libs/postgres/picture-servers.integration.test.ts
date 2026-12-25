@@ -37,9 +37,19 @@ beforeAll(async () => {
 afterAll(() => postgres.stop());
 
 test("a member's may be, by their profile in the index, confirmed or not, or by a sign-in here alone", async () => {
+  expect(await servers.mayAsk(INDEXED)).toBe("once_active");
+  expect(await servers.mayAsk(UNCONFIRMED)).toBe("once_active");
+  expect(await servers.mayAsk(SIGNED_IN)).toBe("once_active");
+});
+
+test("whether its host serves the account is asked first, until the index has heard of it", async () => {
+  await postgres.sql(
+    database,
+    `INSERT INTO appview.account (did, active, status) VALUES ('${INDEXED}', true, 'active'), ('${STRANGER}', true, 'active')`,
+  );
   expect(await servers.mayAsk(INDEXED)).toBe("yes");
-  expect(await servers.mayAsk(UNCONFIRMED)).toBe("yes");
-  expect(await servers.mayAsk(SIGNED_IN)).toBe("yes");
+  expect(await servers.mayAsk(STRANGER)).toBe("unknown");
+  await postgres.sql(database, `DELETE FROM appview.account WHERE did IN ('${INDEXED}', '${STRANGER}')`);
 });
 
 test("one of an account that is no member's may not, also when another of its records is indexed", async () => {
@@ -61,5 +71,5 @@ test.each([
     expect(await servers.mayAsk(who)).toBe("never");
     await postgres.sql(database, `DELETE FROM ${table} WHERE did = '${who}'`);
   }
-  expect(await servers.mayAsk(SIGNED_IN)).toBe("yes");
+  expect(await servers.mayAsk(SIGNED_IN)).toBe("once_active");
 });

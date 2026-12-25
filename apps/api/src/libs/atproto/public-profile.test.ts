@@ -163,6 +163,18 @@ describe("an account its host does not serve", () => {
     expect(asked).toEqual([]);
   });
 
+  test("is told from one it serves, and from one it does not answer about", async () => {
+    const says = (answer: () => Response) => reader(indexOf({}, "unrecorded"), answer).profiles;
+    const yes = says(() => Response.json({ did: DID, active: true }));
+    expect(await yes.servedByHost(DID)).toBe("yes");
+    expect(await yes.read(DID)).toMatchObject({ ok: true, hostSaid: "active" });
+    const no = says(() => Response.json({ did: DID, active: false, status: "takendown" }));
+    expect(await no.servedByHost(DID)).toBe("no");
+    expect(await says(() => new Response("", { status: 503 })).servedByHost(DID)).toBe("unknown");
+    // What the read did not ask it does not claim.
+    expect(await reader(indexOf(records, "active")).profiles.read(DID)).not.toHaveProperty("hostSaid");
+  });
+
   test("with no recorded status, is read from its PDS only once that says it is active", async () => {
     const active = reader(indexOf({}, "unrecorded"));
     expect(await active.profiles.read(DID)).toMatchObject({ ok: true, profile: { displayName: "Ada" } });

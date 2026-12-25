@@ -92,17 +92,43 @@ export function plugin({
   uploadPlaces,
   readMs = READ_MS,
 }: ImageDeps) {
-  /** Whose picture is asked for: `unavailable` when the database cannot tell. */
-  const ownerFor = async (actor: string): Promise<"member" | "refused" | "unknown" | "unavailable"> => {
+  /** Whose picture is asked for, `unrecorded` for a member of `once_active`: `unavailable` when the database cannot tell. */
+  const ownerFor = async (actor: string): Promise<
+    "member" | "unrecorded" | "refused" | "unknown" | "unavailable"
+  > => {
     const did = parseDid(actor);
     if (did === null) return "unknown";
     try {
       const may = await pictureServers.mayAsk(did);
-      if (may === "unknown") return may;
-      return may === "yes" ? "member" : "refused";
+      switch (may) {
+        case "yes":
+          return "member";
+        case "once_active":
+          return "unrecorded";
+        case "never":
+          return "refused";
+        case "unknown":
+          return may;
+        default:
+          return unreachable(may);
+      }
     } catch {
       return "unavailable";
     }
+  };
+  /**
+   * Why a member's picture is not read, going by whether their host serves them: known here of a `member`, and else said
+   * by the host, which is asked unless the page just read did (`hostSaid`). As their profile, which is not shown then either.
+   */
+  const notServed = async (
+    standing: "member" | "unrecorded",
+    owner: Did,
+    hostSaid?: "active" | "nothing",
+  ): Promise<"not_found" | "unavailable" | undefined> => {
+    if (standing === "member" || hostSaid === "active") return undefined;
+    const served = hostSaid === "nothing" ? "unknown" : await publicProfiles.servedByHost(owner);
+    if (served === "yes") return undefined;
+    return served === "no" ? "not_found" : "unavailable";
   };
   /**
    * Whether `viewer` may have this version of `owner`'s picture: the owner always, anyone else only with a card they
@@ -110,6 +136,7 @@ export function plugin({
    * owner's personal space. The repo can hold a picture no card shows any more, and is no reason to serve it.
    */
   const pictureShown = async (
+    standing: "member" | "unrecorded",
     viewer: Did | null,
     owner: Did,
     rkey: string,
@@ -121,6 +148,8 @@ export function plugin({
   > => {
     const page = await publicProfiles.read(owner);
     if (!page.ok) return page.reason === "not_found" || page.reason === "no_profile" ? "no" : "unavailable";
+    const refused = await notServed(standing, owner, page.hostSaid);
+    if (refused !== undefined) return refused === "not_found" ? "no" : refused;
     // What a visitor is shown everyone is, so most pictures need no question about the viewer.
     const open = await visibleCards.seen(null, owner, page);
     if (open.ok && showsImage(open.cards, owner, rkey, cid)) return { page, store: "public" };
@@ -141,6 +170,7 @@ export function plugin({
   };
   /** The file as `viewer` may have it once it is read; asked `again` when fewer people may see the page by then. */
   const memberPicture = async (
+    standing: "member" | "unrecorded",
     viewer: Did | null,
     owner: Did,
     rkey: string,
@@ -148,7 +178,7 @@ export function plugin({
     again = true,
   ): ReturnType<LibraryImagesPort["read"]> => {
     const shown =
-      viewer === owner ? "own" : await pictureShown(viewer, owner, rkey, cid).catch(() => "unavailable" as const);
+      viewer === owner ? "own" : await pictureShown(standing, viewer, owner, rkey, cid).catch(() => "unavailable" as const);
     if (shown === "unavailable") return { ok: false, reason: "unavailable" };
     if (shown === "no") return { ok: false, reason: "not_found" };
     if (shown === "own") {
@@ -168,7 +198,7 @@ export function plugin({
     const narrowed = await visibleCards.narrowedSince(owner, shown.page, shown.reader);
     if (narrowed === "no") return file;
     return narrowed === "yes" && again
-      ? memberPicture(viewer, owner, rkey, cid, false)
+      ? memberPicture(standing, viewer, owner, rkey, cid, false)
       : { ok: false, reason: "unavailable" };
   };
   /**
@@ -176,6 +206,7 @@ export function plugin({
    * again after it, as is whether the account still stands: a deletion asked for meanwhile starts this over once.
    */
   const memberAvatar = async (
+    standing: "member" | "unrecorded",
     owner: Did,
     cid: string | undefined,
     again = true,
@@ -185,25 +216,29 @@ export function plugin({
     const known = await deletions();
     if (known === undefined) return { ok: false, reason: "unavailable" };
     let named = cid;
+    let hostSaid: "active" | "nothing" | undefined;
     if (known.some((row) => cid === undefined || pictureFile(row) === cid)) {
       // Read as anyone else is shown it: with no avatar when that picture was deleted, unless it was chosen again since,
       // and else the one named there. The server's own profile can still name the deleted one, or name it again after it
       // was put back to an earlier state.
       const page = await publicProfiles.read(owner);
-      if (!page.ok) return { ok: false, reason: "unavailable" };
+      if (!page.ok) return { ok: false, reason: page.reason === "not_found" ? "not_found" : "unavailable" };
+      hostSaid = page.hostSaid;
       const shown = page.profile.avatar;
       if (shown === undefined || (cid !== undefined && shown !== cid)) return { ok: false, reason: "not_found" };
       named = page.profile.avatar;
     }
+    const refused = await notServed(standing, owner, hostSaid);
+    if (refused !== undefined) return { ok: false, reason: refused };
     const file = await libraryImages.readAvatar(owner, named);
     if (!file.ok) return file;
     // The changes first: deleting the account removes them, and its standing, read after, says why.
     const now = await deletions();
-    const standing = await ownerFor(owner);
-    if (now === undefined || standing === "unavailable") return { ok: false, reason: "unavailable" };
-    if (standing !== "member") return { ok: false, reason: "not_found" };
+    const since = await ownerFor(owner);
+    if (now === undefined || since === "unavailable") return { ok: false, reason: "unavailable" };
+    if (since !== "member" && since !== "unrecorded") return { ok: false, reason: "not_found" };
     if (now.every((row) => known.some((each) => each.version === row.version))) return file;
-    return again ? memberAvatar(owner, cid, false) : { ok: false, reason: "unavailable" };
+    return again ? memberAvatar(since, owner, cid, false) : { ok: false, reason: "unavailable" };
   };
   // A copy of the headers: the session read for these very ones is kept, and would answer as it was.
   const stillSignedIn = (did: Did, headers: Headers) => async () =>
@@ -256,7 +291,7 @@ export function plugin({
               );
             } else {
               const viewer = (await sessions.current(request.headers))?.did ?? null;
-              result = await memberPicture(viewer, params.actor as Did, params.rkey, params.cid);
+              result = await memberPicture(owner, viewer, params.actor as Did, params.rkey, params.cid);
             }
             if (result.ok) {
               set.headers["content-type"] = "application/octet-stream";
@@ -300,8 +335,8 @@ export function plugin({
             "from the owner's PDS with no session, and answered only when it is at most 1,500,000 bytes and the very " +
             "file its CID names; a PNG or JPEG is re-encoded to WebP by the image worker, and any file passes the known-abuse screen." +
             " `actor` is the owner's DID. A DID unset.sh does not know as a member is asked of its group host as a community, whose about record (org.atgrp.about) names the avatar, served from its meta space (org.atgrp.internal.getSpaceBlob) up to 2,000,000 bytes. `not_found`: no such DID or profile, an account unset.sh does not know and no community either, no " +
-            "chosen picture, or another one than `cid`, or the member deleted it, or the picture check refused it. `failed`: the " +
-            "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read, or no " +
+            "chosen picture, or another one than `cid`, or the member deleted it, or their server says it does not serve the account, or the picture check refused it. `failed`: the " +
+            "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read, the PDS did not say whether it serves an account whose state is not known here, or no " +
             "picture check is mounted or answered (modules/image/served.ts).",
           tags: ["images"],
         },
@@ -316,7 +351,7 @@ export function plugin({
           const group = parseDid(params.actor);
           if (communityAvatars === undefined || group === null) return status(404, problem(404, "not_found"));
           result = await communityAvatars(group, query.cid);
-        } else result = await memberAvatar(params.actor as Did, query.cid);
+        } else result = await memberAvatar(owner, params.actor as Did, query.cid);
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
           return result.bytes.slice().buffer;

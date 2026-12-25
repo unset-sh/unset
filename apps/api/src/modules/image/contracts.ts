@@ -94,12 +94,13 @@ export type FoundPictureScreen = (
 
 /**
  * Whether the data server of `did` may be asked for one of its pictures, told before anything is fetched. `yes`: a
- * member's, by their profile or because they signed in here. `never`: erased here, being erased, or not served by its
+ * member's, by their profile or because they signed in here. `once_active`: a member's too, but nothing here says whether
+ * their host serves them, so the host is asked that first. `never`: erased here, being erased, or not served by its
  * host, for its owner too. `unknown`: not a member's, so nothing is asked of it; it can be a community on unset's group
  * host. Who may see a picture is another question, answered after this one. Throws when the database cannot answer.
  */
 export type PictureServersPort = {
-  mayAsk(did: Did): Promise<"yes" | "never" | "unknown">;
+  mayAsk(did: Did): Promise<"yes" | "once_active" | "never" | "unknown">;
 };
 
 /** A community's avatar on unset's group host, and only when its CID is `cid` if given (group-host/group-avatar.ts). */
