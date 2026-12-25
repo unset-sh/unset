@@ -210,7 +210,7 @@ test("the largest search settings are read whole: every source of a full catalog
       engines: chosen.map((name) => ({
         ...offered,
         name,
-        categories: ["news"],
+        categories: ["web"],
         defaultEnabled: true,
         available: true,
       })),

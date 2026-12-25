@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { MAX_SEARCH_SOURCES } from "#lib/search.ts";
 import { actions, load } from "./+page.server.ts";
 const { preferences, capabilities, setPreferences } = vi.hoisted(() => ({
   preferences: vi.fn(),
@@ -174,6 +175,33 @@ describe("saved search settings", () => {
     });
     expect(await actions.save?.(event({ ...values, enabledSources: ["not-loaded"] }))).toMatchObject({ status: 400 });
     expect(setPreferences).toHaveBeenCalledTimes(1);
+  });
+  test("saves more sources for a category than one search asks, and checks the date against the ones it asks", async () => {
+    const names = Array.from({ length: MAX_SEARCH_SOURCES + 1 }, (_, index) => `source ${index}`);
+    const dated = (which: number) =>
+      capabilities.mockResolvedValue({
+        ...{ ok: true, categories: ["web"], media: false, languages: [], freshness: ["anytime", "month"] },
+        ...{ safeSearch: [1], defaultSafeSearch: 1 },
+        engines: names.map((name, index) => ({
+          ...{ name, categories: ["web"], languages: [], language: false, safeSearch: true, paging: true },
+          ...{ freshness: index === which, defaultEnabled: false, available: true },
+        })),
+      });
+    const all = { ...values, category: "web", language: "default", safeSearch: "1", freshness: "anytime" };
+    // The order of the catalog counts, not that of the form.
+    const chosen = { ...all, enabledSources: names.toReversed() };
+    const saved = { searchEnabledEngines: names, was: { searchEnabledEngines: ["gone"] } };
+    dated(MAX_SEARCH_SOURCES);
+    const remove = { removeUnavailable: ["gone"] };
+    expect(await actions.save?.(event({ ...chosen, ...remove }, { enabled: ["gone"] }))).toEqual({ saved: true });
+    expect(setPreferences.mock.lastCall?.[1]).toEqual(saved);
+    expect(await actions.save?.(event({ ...chosen, freshness: "month" }))).toMatchObject({
+      status: 400,
+      data: { error: expect.stringContaining("Date filters are unavailable") as unknown },
+    });
+    expect(setPreferences).toHaveBeenCalledTimes(1);
+    dated(MAX_SEARCH_SOURCES - 1);
+    expect(await actions.save?.(event({ ...chosen, freshness: "month" }))).toEqual({ saved: true });
   });
   test("date defaults are checked against selected sources, including default-off opt-ins", async () => {
     const current = (await capabilities()) as { engines: readonly Record<string, unknown>[] };

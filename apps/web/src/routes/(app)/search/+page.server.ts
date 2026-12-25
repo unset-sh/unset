@@ -1,9 +1,9 @@
 // Route loading owns request identity; no second browser fetch is needed.
 import { redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
-import { effectiveSearchSources } from "#lib/search-sources.ts";
+import { effectiveSearchSources, sourcesAsked } from "#lib/search-sources.ts";
 import { messageOf } from "#lib/errors/index.ts";
-import { isSearchCategory, MAX_SEARCH_SOURCES, NEUTRAL_SEARCH_FILTERS, searchParams } from "#lib/search.ts";
+import { isSearchCategory, NEUTRAL_SEARCH_FILTERS, searchParams } from "#lib/search.ts";
 import type { SearchCategory, SearchCapabilities } from "#lib/search.ts";
 import {
   categoryOf,
@@ -68,14 +68,10 @@ export const load = (async ({ url, locals, cookies }) => {
   }
   category = categoryOf(effectiveUrl);
   if (!capabilities.ok) return { ...state, results: null, error: messageOf(capabilities.code) };
-  // A member may have saved more for a category than one search asks: the first ones then, which Filters shows chosen.
-  const defaultEngines = effectiveSearchSources(capabilities, saved)
-    .filter((name) =>
-      capabilities.engines.some(
-        (engine) => engine.name === name && isSearchCategory(category) && engine.categories.includes(category),
-      ),
-    )
-    .slice(0, MAX_SEARCH_SOURCES);
+  // Filters shows these chosen.
+  const defaultEngines = isSearchCategory(category)
+    ? sourcesAsked(capabilities, effectiveSearchSources(capabilities, saved), category)
+    : [];
   if (!effectiveUrl.searchParams.has("engines")) {
     if (defaultEngines.length === 0) effectiveUrl.searchParams.append("engines", "");
     else for (const name of defaultEngines) effectiveUrl.searchParams.append("engines", name);

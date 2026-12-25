@@ -1,7 +1,7 @@
 import { only } from "#lib/server/only.ts";
 import { fail } from "@sveltejs/kit";
 import { ERROR_CODES, isUnanswered, messageOf } from "#lib/errors/index.ts";
-import { searchSourceOverrides } from "#lib/search-sources.ts";
+import { searchSourceOverrides, sourcesAsked } from "#lib/search-sources.ts";
 import { isSearchCategory } from "#lib/search.ts";
 import type { Preferences } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
@@ -114,17 +114,10 @@ export const actions = {
       freshness: values.freshness,
       safeSearch: values.safeSearch,
     }).toString();
-    const selectedForCategory = values.enabledSources.filter((name) =>
-      capabilities.engines.some(
-        (engine) =>
-          engine.name === name &&
-          engine.available &&
-          engine.categories.some((category) => category === values.category),
-      ),
-    );
-    for (const name of selectedForCategory) url.searchParams.append("engines", name);
+    const asked = sourcesAsked(capabilities, values.enabledSources, values.category);
+    for (const name of asked) url.searchParams.append("engines", name);
     // Keeping a category intentionally off is valid; its next search has a recoverable no-sources state.
-    const parsed = filtersOf(url, capabilities, selectedForCategory.length ? values.category : undefined);
+    const parsed = filtersOf(url, capabilities, asked.length ? values.category : undefined);
     if (!parsed.ok) return fail(400, { values, error: parsed.message });
     const edit = changedFrom(shown, {
       searchCategory: values.category,
