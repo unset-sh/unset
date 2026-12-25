@@ -8,7 +8,6 @@ import type { IndexWriter, Limit } from "../postgres/appview-ingest.ts";
 import type { ComparisonDue } from "../postgres/comparison-due.ts";
 import type { ComparisonPass } from "../postgres/comparison-pass.ts";
 import type { LeftRepos } from "../postgres/left-repos.ts";
-import type { PublicRepos } from "../atproto/pds/page-store.ts";
 import { PUBLIC_RECORDS } from "./public-records.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
@@ -16,6 +15,7 @@ import {
   AT_ONCE,
   confirmWaiting,
   DUE,
+  type IndexedRepos,
   type InTurn,
   LOOK,
   type Looks,
@@ -39,12 +39,12 @@ type ComparisonDeps = {
   readonly log: Logger;
   readonly writer: Pick<
     IndexWriter,
-    "accounts" | "reached" | "reach" | "collectionsOf" | "missing" | "compare" | "pageAfter"
+    "accounts" | "reached" | "reach" | "collectionsOf" | "missing" | "compare" | "pageAfter" | "distrust"
   >;
   readonly due: ComparisonDue;
   readonly passes: ComparisonPass;
   readonly left: Pick<LeftRepos, "readAgain">;
-  readonly publicRepos: PublicRepos;
+  readonly publicRepos: IndexedRepos;
   /** Whether the account is of a member of ours, all of whose public records the index should have. */
   readonly isOurs: (did: Did) => Promise<boolean>;
   /** Has a member's page looked at, which no comparison could vouch for. */
@@ -68,6 +68,10 @@ export function createIndexComparison(deps: ComparisonDeps) {
     signal.throwIfAborted();
     if (!repo.ok) {
       log.info("index.compare_failed", { reason: repo.reason });
+      if (repo.reason === "uncovered") {
+        await writer.distrust(did, limit);
+        return false;
+      }
       // A repo too large to list whole can still say whether it has a few records. The account stays due, and soon where
       // that got on.
       if (version !== undefined && (await confirmWaiting(deps, did, version, limit)) === "some")

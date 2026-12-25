@@ -34,12 +34,15 @@ const SINGLY = 25;
 /** Records looked up in the index at once. */
 const PAGE = 500;
 
-/** `moved`: the account went to another PDS while it was read. */
-type Read<T> = T | RepoFailure | { readonly ok: false; readonly reason: "moved" };
+/** The PDSes members are on, and which of them Tap listens to: no other's word confirms or deletes anything here. */
+export type IndexedRepos = PublicRepos & { readonly covers: (pds: URL) => boolean };
+
+/** `moved`: the account went to another PDS while it was read. `uncovered`: Tap does not listen to the one it is on. */
+type Read<T> = T | RepoFailure | { readonly ok: false; readonly reason: "moved" | "uncovered" };
 
 /** What `did` has in `collections` at its PDS. */
 export const readFrom = (
-  publicRepos: PublicRepos,
+  publicRepos: IndexedRepos,
   did: Did,
   collections: readonly string[],
   signal: AbortSignal,
@@ -48,7 +51,7 @@ export const readFrom = (
 
 /** What `read` finds at the PDS of `did`, one and the same from the beginning to the end. */
 async function fromOnePds<T extends { readonly ok: true } | RepoFailure>(
-  publicRepos: Pick<PublicRepos, "pdsOf">,
+  publicRepos: Pick<IndexedRepos, "pdsOf" | "covers">,
   did: Did,
   signal: AbortSignal,
   read: (pds: URL) => Promise<T>,
@@ -56,6 +59,7 @@ async function fromOnePds<T extends { readonly ok: true } | RepoFailure>(
   let repo: T | RepoFailure = { ok: false, reason: "unavailable" };
   try {
     const pds = await publicRepos.pdsOf(did, { signal });
+    if (!publicRepos.covers(pds)) return { ok: false, reason: "uncovered" };
     for (let times = 0; times < READS; times++) {
       signal.throwIfAborted();
       repo = await read(pds);
@@ -120,7 +124,7 @@ export function serverTurns(
 type ConfirmDeps = {
   readonly log: Logger;
   readonly due: Pick<ComparisonDue, "waiting" | "unconfirmed" | "answer">;
-  readonly publicRepos: PublicRepos;
+  readonly publicRepos: IndexedRepos;
   /** Has a member's page looked at. */
   readonly doubt: (did: Did) => Promise<void>;
 };

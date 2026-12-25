@@ -172,6 +172,7 @@ async function copyOfApi(approvedPlugins = APPROVED_PLUGINS) {
       fetch: loopbackFetch,
       identity,
       index: createAppviewIndex(pool),
+      covers: () => true,
       narrowings: createPageNarrowings(pool),
     }),
     identity,

@@ -28,10 +28,10 @@ const indexOf = (records: Record<string, unknown>, standing: Standing): AppviewI
       : { state: "missing" };
   return {
     read,
-    readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => read(did, collection, rkey))),
+    readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => read(did, collection, rkey, true))),
     // Through `read` as it is then, so a test that says how a record reads says it here too.
     async open(did, rkey, collections) {
-      return { standing, records: await Promise.all(collections.map((each) => this.read(did, each, rkey))) };
+      return { standing, records: await Promise.all(collections.map((each) => this.read(did, each, rkey, true))) };
     },
     standing: async () => standing,
     people: async () => [],
@@ -75,7 +75,7 @@ describe("a member who deleted their unset.sh account", () => {
     const index = indexOf({}, standing);
     return {
       asked,
-      profiles: createPublicProfiles({ fetch, identity: identityOver({ fetch }), index }),
+      profiles: createPublicProfiles({ fetch, identity: identityOver({ fetch }), index, covers: () => true }),
     };
   };
 
@@ -119,7 +119,7 @@ describe("an account its host does not serve", () => {
     };
     return {
       asked,
-      profiles: createPublicProfiles({ fetch, identity: identityOver({ fetch }), index }),
+      profiles: createPublicProfiles({ fetch, identity: identityOver({ fetch }), index, covers: () => true }),
     };
   };
 
@@ -223,7 +223,7 @@ describe("a page the index has and nobody has confirmed", () => {
               ...(collection === "sh.unset.actor.page" ? { known: { newest: SINCE, reached: SINCE } } : {}),
             },
     };
-    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index });
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index, covers: () => true });
   };
   const older = "3n3pfgfshrz2d";
 
@@ -256,7 +256,7 @@ describe("the member's look", () => {
       return pds(url.searchParams.get("collection") ?? "");
     };
     const index = indexOf(indexed, "active");
-    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index });
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index, covers: () => true });
   };
   const page = { "sh.unset.actor.profile": { displayName: "Ada" }, "sh.unset.actor.page": { cards: [] } };
   const record = (value: unknown) =>
@@ -320,7 +320,7 @@ describe("the member's picture", () => {
       "sh.unset.actor.page": { cards: [], visibility: "public" },
     };
     const index = indexOf(records, "active");
-    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index }).read(DID);
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index, covers: () => true }).read(DID);
   };
 
   test("is named when they chose it, and not when it is a stored generated avatar", async () => {
@@ -344,7 +344,7 @@ describe("a handle", () => {
     };
     const page = { "sh.unset.actor.profile": { displayName: "Ada" }, "sh.unset.actor.page": { cards: [] } };
     const index = indexOf(page, "active");
-    return createPublicProfiles({ fetch, identity: identityOver({ fetch, txt }, { now }), index });
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch, txt }, { now }), index, covers: () => true });
   };
   const silent = () => Promise.reject(new NetGuardError("egress.dns_timeout"));
 
@@ -392,7 +392,7 @@ describe("a member's display name alone", () => {
     const index = indexOf(records, standing);
     const read: AppviewIndex["read"] = (did, collection, rkey) => {
       reads.push(collection);
-      return index.read(did, collection, rkey);
+      return index.read(did, collection, rkey, true);
     };
     const pds: string[] = [];
     const made = createPublicProfiles({
@@ -405,6 +405,7 @@ describe("a member's display name alone", () => {
         pdsOf: async () => new URL("https://pds.test"),
       },
       index: { ...index, read },
+      covers: () => true,
       narrowings: { of: () => Promise.reject(new Error("not asked for")) },
     });
     return { name: await made.displayName(DID), reads, pds };

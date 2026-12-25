@@ -206,7 +206,7 @@ export function plugin({
             "the `createdAt` they record, a future or malformed one last. Every active member with an unset profile whose main " +
             "page someone else may see; a page kept to its owner (owner-only, only-me, a level unset does not know or has not confirmed) " +
             "leaves its member out. Only the public name, description and avatar are shown. Drawn from the AppView's index of public records, " +
-            "so a profile not indexed yet is missing. `avatar` is the chosen picture's CID. Public: a signed-out " +
+            "so a profile not indexed yet is missing, and so is a member whose account is on a server unset does not hear, or cannot be located now. `avatar` is the chosen picture's CID. Public: a signed-out " +
             "visitor may browse it. For a signed-in caller, people they blocked or muted are left out, and so is anyone " +
             "who blocked them or whose blocks cannot be read, so a page may hold fewer than 24. `cursor` " +
             "names the next page while there is one (at most 50). `search_unavailable` when the index, or the " +

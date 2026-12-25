@@ -6,17 +6,25 @@
 import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import type { MembersPort } from "../../modules/profile/contracts.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Pool } from "./pool.ts";
 
-export function createMembers(pool: Pool): MembersPort {
+/** Whether an account is a member. */
+export function createMemberCheck(pool: Pool): MembersPort["has"] {
+  const db = createDb(pool);
+  return async (did) => {
+    const [row] = await db.execute<{ member: boolean }>(sql`
+    SELECT EXISTS (SELECT 1 FROM app.oauth_session WHERE did = ${did})
+        OR EXISTS (SELECT 1 FROM app.chat_account WHERE did = ${did}) AS member`);
+    return row?.member === true;
+  };
+}
+
+/** `covered`: whether Tap listens to the server the account is on now; of an active one elsewhere its host is asked. */
+export function createMembers(pool: Pool, covered: (did: Did) => Promise<boolean>): MembersPort {
   const db = createDb(pool);
   return {
-    async has(did) {
-      const [row] = await db.execute<{ member: boolean }>(sql`
-        SELECT EXISTS (SELECT 1 FROM app.oauth_session WHERE did = ${did})
-            OR EXISTS (SELECT 1 FROM app.chat_account WHERE did = ${did}) AS member`);
-      return row?.member === true;
-    },
+    has: createMemberCheck(pool),
     async standing(did) {
       const [row] = await db.execute<{
         erased: boolean;
@@ -33,7 +41,7 @@ export function createMembers(pool: Pool): MembersPort {
       if (row === undefined || row.erased) return "unknown";
       if (row.inactive) return "hidden";
       if (!row.known) return "unknown";
-      return row.recorded ? "known" : "unrecorded";
+      return row.recorded && (await covered(did)) ? "known" : "unrecorded";
     },
   };
 }

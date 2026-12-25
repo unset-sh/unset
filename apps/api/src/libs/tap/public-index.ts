@@ -39,10 +39,12 @@ type PublicIndexDeps = {
   readonly pool: Pool;
   readonly guard: NetGuard;
   readonly publicRepos: PublicRepos;
+  /** Whether Tap listens to that server (INDEXED_SERVERS). */
+  readonly covers: (pds: URL) => boolean;
 };
 
 export function createPublicIndex(
-  { config, log, pool: requests, guard, publicRepos }: PublicIndexDeps,
+  { config, log, pool: requests, guard, publicRepos: repos, covers }: PublicIndexDeps,
   jobs: Jobs | undefined,
   /**
    * As in production unless given, as by a test that cannot wait that long: when it looks for what is due, and how long
@@ -52,6 +54,7 @@ export function createPublicIndex(
 ) {
   const { TAP_URL, TAP_ADMIN_PASSWORD, PG_INDEXER_PASSWORD, INTERNAL_HOSTS: ownHosts } = config;
   const { doubt } = createPageChanges(requests);
+  const publicRepos = { ...repos, covers };
   // Who is a member is not the indexer's to read.
   const standings = createStandings(requests);
   if (PG_INDEXER_PASSWORD === undefined) {

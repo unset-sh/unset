@@ -39,3 +39,15 @@ test("communities that failed to load say so with Try again, never an empty sect
   render(Page, { props: { data, form: null } as unknown as Props });
   expect(screen.getByText("Communities couldn't be loaded")).toBeInTheDocument();
 });
+
+test("a page everyone was left out of still leads on, and never reads as the end of the list", () => {
+  for (const query of ["", "ada"]) {
+    const data = { query, page: 2, next: 3, people: [], signedIn: true };
+    const { unmount } = render(Page, { props: { data, form: null } as unknown as Props });
+    const search = query === "" ? "" : `q=${query}&`;
+    expect(screen.getByRole("link", { name: "Next page" })).toHaveAttribute("href", `/explore?${search}page=3`);
+    expect(screen.getByText("No one to show on this page")).toBeInTheDocument();
+    expect(screen.queryByText(/No one found|no more people|No one has set up/)).not.toBeInTheDocument();
+    unmount();
+  }
+});

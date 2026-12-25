@@ -134,6 +134,7 @@ async function world(bytes: Uint8Array<ArrayBuffer>, size = bytes.length) {
     fetch: libraryFetch(guard),
     identity,
     index: createAppviewIndex(pool),
+    covers: () => true,
     narrowings: cards.narrowings,
   } as never);
   const friends = createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends);
@@ -151,7 +152,7 @@ async function world(bytes: Uint8Array<ArrayBuffer>, size = bytes.length) {
       privateCards: cards.pageCards.private,
       audiences: { ...cards.copies, ...cards.levelTurns },
       pageChanges: { enqueue: cards.pageChanges.enqueue },
-      members: createMembers(pool),
+      members: createMembers(pool, () => Promise.resolve(true)),
       discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },
       privatePages: createPrivatePages(pdsCall),
       libraryImages: images.libraryImages,

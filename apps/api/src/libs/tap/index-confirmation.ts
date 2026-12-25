@@ -3,16 +3,24 @@
 // what that has, and appview.settle_unconfirmed shows or deletes the record. The database takes the API's word for it. A
 // PDS that does not answer is asked again later, and until then the record stays away.
 import type { ComparisonDue } from "../postgres/comparison-due.ts";
-import type { PublicRepos } from "../atproto/pds/page-store.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { AT_ONCE, confirmWaiting, DUE, LOOK, type Looks, RUN_MS, serverTurns } from "./index-reads.ts";
+import {
+  AT_ONCE,
+  confirmWaiting,
+  DUE,
+  type IndexedRepos,
+  LOOK,
+  type Looks,
+  RUN_MS,
+  serverTurns,
+} from "./index-reads.ts";
 import type { Jobs } from "../valkey/jobs.ts";
 
 type ConfirmationDeps = {
   readonly log: Logger;
   readonly due: ComparisonDue;
-  readonly publicRepos: PublicRepos;
+  readonly publicRepos: IndexedRepos;
   /** The hosts of our own PDS (`serverTurns`). */
   readonly ownHosts: readonly string[];
   /** Has a member's page looked at. */

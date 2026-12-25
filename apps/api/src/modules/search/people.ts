@@ -5,7 +5,7 @@ import { chosenAvatar, readField } from "../../shared/records/profile.ts";
 import { within } from "../../utils/within.ts";
 import { MAX_PEOPLE, type PeopleOrder, type PeopleSearchPort } from "./contracts.ts";
 
-/** How long the results wait for one person's handle: anyone can put a slow host behind theirs. */
+/** How long the results wait for one person's handle and server: anyone can put a slow host behind theirs. */
 const NAME_PATIENCE_MS = 2_000;
 
 /**
@@ -59,14 +59,23 @@ type PeopleIndex = {
   ): Promise<readonly PersonCandidate[]>;
 };
 
+type PeopleIdentity = { handleOf(did: Did): Promise<HandleVerdict>; pdsOf(did: Did): Promise<URL> };
+
+/**
+ * `covers`: whether the index hears of the accounts on that server. Someone on another, or whose server cannot be told now,
+ * is left out: what the index has of them can be old, their page's level too. Both questions share one look-up.
+ */
 export const createPeopleSearch =
-  (index: PeopleIndex, identity: { handleOf(did: Did): Promise<HandleVerdict> }): PeopleSearchPort =>
+  (index: PeopleIndex, identity: PeopleIdentity, covers: (pds: URL) => boolean): PeopleSearchPort =>
   async (words, excluded, page, order) => {
     const rows = await index.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE, order);
     const people = await Promise.all(
       rows.slice(0, MAX_PEOPLE).map(async (row) => {
-        const handle = await within(identity.handleOf(row.did), NAME_PATIENCE_MS, { status: "unavailable" });
-        return isStillFound(row, words, handle) ? [personOf(row, handle)] : [];
+        const [handle, covered] = await Promise.all([
+          within(identity.handleOf(row.did), NAME_PATIENCE_MS, { status: "unavailable" }),
+          within(identity.pdsOf(row.did).then(covers), NAME_PATIENCE_MS, false).catch(() => false),
+        ]);
+        return covered && isStillFound(row, words, handle) ? [personOf(row, handle)] : [];
       }),
     );
     // A page may come out shorter than the index's; `more` still says whether the index has another.

@@ -32,14 +32,20 @@ describe("a person found", () => {
 describe("a search for people", () => {
   const verified = (handle: string): HandleVerdict => ({ status: "verified", handle: handle as Handle });
   const didAt = (at: number) => `did:plc:${String.fromCharCode(97 + at).repeat(24)}` as Did;
+  const HERE = async () => new URL("https://pds.test");
   /** Searches an index of `rows` accounts, all found by their indexed handle alone unless `byHandle` says otherwise. */
-  const searching = (rows: number, handleOf: (did: Did) => Promise<HandleVerdict>, byHandle = true) => {
+  const searching = (
+    rows: number,
+    handleOf: (did: Did) => Promise<HandleVerdict>,
+    byHandle = true,
+    pdsOf: (did: Did) => Promise<URL> = HERE,
+  ) => {
     const all = Array.from({ length: rows }, (_, at): PersonCandidate => ({ did: didAt(at), value: {}, byHandle }));
     const index = {
       people: async (_words: string | null, limit: number, excluded: readonly string[], offset: number) =>
         all.filter(({ did }) => !excluded.includes(did)).slice(offset, offset + limit),
     };
-    return createPeopleSearch(index, { handleOf });
+    return createPeopleSearch(index, { handleOf, pdsOf }, (pds) => pds.hostname === "pds.test");
   };
 
   test("whose first page nobody is left on still says that another follows", async () => {
@@ -66,6 +72,38 @@ describe("a search for people", () => {
     expect((await searching(1, renamed)("heron", [], 1, "updated")).people).toEqual([]);
     expect((await searching(1, renamed)("WREN", [], 1, "updated")).people).toHaveLength(1);
     expect((await searching(1, renamed, false)("heron", [], 1, "updated")).people).toHaveLength(1);
+  });
+
+  test("leaves out someone on a server the index does not cover, or whose server cannot be told, and asks once for each shown", async () => {
+    const asked: Did[] = [];
+    const pdsOf = async (did: Did) => {
+      asked.push(did);
+      if (did === didAt(1)) throw new Error("the directory is away");
+      return new URL(did === didAt(0) ? "https://elsewhere.test" : "https://pds.test");
+    };
+    const search = searching(MAX_PEOPLE + 2, async () => verified("heron.net"), false, pdsOf);
+    const { people, more } = await search(null, [], 1, "updated");
+    expect(people.map(({ did }) => did)).toEqual(Array.from({ length: MAX_PEOPLE - 2 }, (_, at) => didAt(at + 2)));
+    expect(more).toBe(true);
+    expect(asked).toHaveLength(MAX_PEOPLE);
+  });
+
+  test("waits two seconds for a server, then leaves the person out", async () => {
+    jest.useFakeTimers();
+    try {
+      const search = searching(
+        1,
+        async () => verified("heron.net"),
+        false,
+        () => new Promise<URL>(() => {}),
+      );
+      const answer = search(null, [], 1, "updated");
+      for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+      jest.advanceTimersByTime(2_000);
+      expect((await answer).people).toEqual([]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("waits two seconds for a handle, then shows the person without one, or not at all when only it found them", async () => {

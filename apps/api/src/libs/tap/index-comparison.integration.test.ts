@@ -4,7 +4,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAppviewIndex } from "../postgres/appview-index.ts";
 import { createIndexWriter } from "../postgres/appview-ingest.ts";
-import type { PublicRepos } from "../atproto/pds/page-store.ts";
+import type { IndexedRepos } from "./index-reads.ts";
 import { type ComparisonDue, createComparisonDue } from "../postgres/comparison-due.ts";
 import { createComparisonPass, type ComparisonPass } from "../postgres/comparison-pass.ts";
 import { createLeftRepos, type LeftRepos } from "../postgres/left-repos.ts";
@@ -93,7 +93,7 @@ function pds({ revs = [], away = [] }: { revs?: string[]; away?: Did[] } = {}) {
       records: [{ uri: `at://${did}/${has.value.$type}/${has.rkey}`, cid: CID, value: has.value }],
     });
   };
-  return { asked, publicRepos: { fetch, pdsOf: async () => new URL("https://pds.example") } };
+  return { asked, publicRepos: { fetch, pdsOf: async () => new URL("https://pds.example"), covers: () => true } };
 }
 function logged() {
   const lines: [string, unknown][] = [];
@@ -117,6 +117,69 @@ test("a repo written to while it is read is read again, and its deleted card goe
   expect(await left(ADA)).toBe(KEPT);
   expect(lines).toEqual([["index.corrected", { count: 1 }]]);
   expect(doubted).toEqual([]);
+});
+
+/** Tap tells of ADA's account. */
+const accountHeard = async (active: boolean) => {
+  const { apply } = await createIndexWriter(pool).takeTurn(async () => true);
+  const status = active ? "active" : "deactivated";
+  await apply({ id: 2, type: "identity", did: ADA, handle: "ada.test", active, status } as never);
+};
+
+test.each([
+  { when: "found after ours", found: ["ours", "elsewhere"] },
+  { when: "found after a look-up that failed", found: ["nowhere", "elsewhere"] },
+])("nothing is confirmed or deleted by a server Tap does not listen to, $when", async ({ found }) => {
+  const writer = await indexed(ADA);
+  await accountHeard(false);
+  await accountHeard(true);
+  const answers = [...found];
+  const pdsOf = async () => {
+    const at = (answers.length > 1 ? answers.shift() : answers[0]) ?? "";
+    if (at === "nowhere") throw new Error("the directory does not answer");
+    return new URL(`https://${at}.example`);
+  };
+  const covers = ({ hostname }: URL) => hostname === "ours.example";
+  const publicRepos = { ...pds().publicRepos, pdsOf, covers };
+  const deps = { due, passes, left: repos, doubt, isOurs, log: logged().log, writer, publicRepos };
+  await createIndexComparison(deps)(ADA, new AbortController().signal);
+  expect(
+    await postgres.sql(database, "SELECT string_agg(rkey, ',' ORDER BY rkey) FROM appview.record WHERE unconfirmed"),
+  ).toBe(`${KEPT},${GONE}`);
+});
+
+test("a record Tap sends once more after the account was deactivated stays unconfirmed", async () => {
+  await indexed(ADA);
+  await accountHeard(false);
+  await indexed(ADA);
+  expect(
+    await postgres.sql(database, "SELECT string_agg(rkey, ',' ORDER BY rkey) FROM appview.record WHERE unconfirmed"),
+  ).toBe(`${KEPT},${GONE}`);
+});
+
+test("an account that is inactive is asked about once it is active again, and not before", async () => {
+  const inTime = () => ({ signal: new AbortController().signal, until: performance.now() + 5_000 });
+  await indexed(ADA);
+  await accountHeard(false);
+  await postgres.sql(database, "UPDATE appview.comparison_due SET due_at = now()");
+  expect(await due.claim(10, inTime())).toEqual([]);
+  await postgres.sql(database, "UPDATE appview.account SET active = true, status = 'active'");
+  await accountHeard(true);
+  await postgres.sql(database, "UPDATE appview.comparison_due SET due_at = now()");
+  expect(await due.claim(10, inTime())).toEqual([ADA]);
+});
+
+test("an account on a server Tap does not listen to is not compared; its records count again once confirmed back home", async () => {
+  const unseen = () =>
+    postgres.sql(database, `SELECT string_agg(unconfirmed::text, ',') FROM appview.record WHERE did = '${ADA}'`);
+  const writer = await indexed(ADA);
+  const { asked, publicRepos } = pds();
+  const deps = { due, passes, left: repos, doubt, isOurs, log: logged().log, writer, publicRepos };
+  const { signal } = new AbortController();
+  await createIndexComparison({ ...deps, publicRepos: { ...publicRepos, covers: () => false } })(ADA, signal);
+  expect([await unseen(), asked]).toEqual(["true,true", []]);
+  await createIndexComparison(deps)(ADA, signal);
+  expect([await left(ADA), await unseen()]).toEqual([KEPT, "false"]);
 });
 
 test.each([
@@ -429,7 +492,7 @@ test("a search for the PDS that does not end is over with the time, before the r
   for (const answered of [0, 1]) {
     const over = new AbortController();
     let asked = 0;
-    const pdsOf: PublicRepos["pdsOf"] = (_did, options) =>
+    const pdsOf: IndexedRepos["pdsOf"] = (_did, options) =>
       asked++ < answered
         ? Promise.resolve(new URL("https://pds.example"))
         : new Promise((_resolve, reject) => {
@@ -659,7 +722,7 @@ describe("an account with cards Tap sent after a newer delete", () => {
   };
   /** Something else of theirs was deleted at `rev`. */
   const deleted = (rev: string = NOW) => send("another", rev, null);
-  const comparing = (publicRepos: PublicRepos) =>
+  const comparing = (publicRepos: IndexedRepos) =>
     createIndexComparison({
       due,
       passes,
@@ -671,7 +734,7 @@ describe("an account with cards Tap sent after a newer delete", () => {
       publicRepos,
     })(ADA, signal);
   /** Does `work` once, as the PDS is asked for the first time. */
-  const meanwhile = (publicRepos: PublicRepos, work: () => Promise<void>): PublicRepos => {
+  const meanwhile = (publicRepos: IndexedRepos, work: () => Promise<void>): IndexedRepos => {
     let first = true;
     return {
       ...publicRepos,
@@ -785,7 +848,7 @@ describe("an account with cards Tap sent after a newer delete", () => {
     await deleted(NEXT);
     const closed = { ...PAGE, visibility: "owner-only" };
     await send("self", OLD, closed);
-    const repo = (rev: string): PublicRepos => ({
+    const repo = (rev: string): IndexedRepos => ({
       ...pds().publicRepos,
       fetch: async (input) => {
         const { pathname, searchParams } = new URL(input instanceof Request ? input.url : input);

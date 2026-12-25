@@ -351,6 +351,7 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
       publicProfiles: createPublicProfiles(
         online({
           index,
+          covers: () => true,
           narrowings: createPageNarrowings(pool),
           // The directory knows every DID; the PDS holds only what `served` says.
           fetch: async (input) => {
@@ -389,7 +390,7 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
         }),
       ),
       discoverability: { get: async () => ({ searchEngines: false, aiSearch: false }) as never },
-      members: createMembers(pool),
+      members: createMembers(pool, () => Promise.resolve(true)),
       searchPeople: async (words, excluded) => ({
         people: (await index.people(words, 50, excluded)).map((row) => personOf(row, { status: "invalid" })),
         more: false,
