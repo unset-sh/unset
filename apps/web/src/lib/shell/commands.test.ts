@@ -4,7 +4,7 @@ import {
   commandsFor,
   createPageActions,
   filterFor,
-  PERSON_VALUE,
+  personValue,
   parseSearch,
   WEB_VALUE,
   webWords,
@@ -131,10 +131,20 @@ describe("web search in the palette", () => {
   test("a_person_who_matches_the_words_outranks_a_settings_page_that_only_contains_them", () => {
     const commands = commandsFor(true);
     const filter = filterFor(commands);
-    const person = filter(`${PERSON_VALUE}did:plc:a`, "profile", ["Profile", "profile.example"]);
+    const person = filter(personValue("profile", "did:plc:a"), "profile", ["Profile", "profile.example"]);
     expect(person).toBeGreaterThan(filter("Profile settings", "profile", ["avatar"]));
-    expect(filter(`${PERSON_VALUE}did:plc:b`, "profi", ["Profile"])).toBeGreaterThan(0);
-    expect(filter(`${PERSON_VALUE}did:plc:a`, "zzz", ["Profile"])).toBeLessThan(person);
-    expect(filter(`${PERSON_VALUE}did:plc:a`, "> theme", ["Profile"])).toBe(0);
+    expect(filter(personValue("profi", "did:plc:b"), "profi", ["Profile"])).toBeGreaterThan(0);
+    expect(filter(personValue("zzz", "did:plc:a"), "zzz", ["Profile"])).toBeLessThan(person);
+    expect(filter(personValue("theme", "did:plc:a"), "> theme", ["Profile"])).toBe(0);
+  });
+
+  test("a_person_matches_only_the_words_they_were_found_for", () => {
+    const filter = filterFor(commandsFor(true));
+    const mar = personValue("mar", "did:plc:a");
+    expect(filter(mar, " mar ", ["Mar"])).toBe(2);
+    expect(filter(mar, "mart", ["Mar", "Martin"])).toBe(0);
+    expect(filter(mar, "ma", ["Mar"])).toBe(0);
+    // Half of an emoji, as a field can hold while one is deleted.
+    expect(filter(personValue("\ud83d", "did:plc:a"), "\ud83d", ["Mar"])).toBeGreaterThan(0);
   });
 });

@@ -34,7 +34,7 @@
     parseSearch,
     PEOPLE_MIN_CHARS,
     PEOPLE_PAUSE_MS,
-    PERSON_VALUE,
+    personValue,
     WEB_VALUE,
     webWords,
   } from "#lib/shell/commands.ts";
@@ -242,12 +242,15 @@
             <CommandLinkItem value="{WEB_VALUE}people" href={peoplePage} onSelect={close}>
               <Icon name="profile" />{T.findPeople(words)}
             </CommandLinkItem>
-            {#if live !== null && "people" in live}
-              {#each live.people as person (person.did)}
+            <!-- Drawn until the next answer, though only the words they were found for show them: Bits UI ranks a group by
+              the last score of every row it had, so a row has to be scored as no match before it goes. -->
+            {#if found !== null && "people" in found}
+              {@const foundFor = found.words}
+              {#each found.people as person (personValue(foundFor, person.did))}
                 {@const actor = person.handle ?? person.did}
                 <div class="contents" {@attach leavesWithBlock}>
                   <CommandLinkItem
-                    value="{PERSON_VALUE}{person.did}"
+                    value={personValue(foundFor, person.did)}
                     keywords={[person.displayName, person.handle].filter((name) => name !== undefined)}
                     href={resolve("/(app)/@[actor=actor]", { actor })}
                     onSelect={close}
@@ -269,8 +272,9 @@
                   </CommandLinkItem>
                 </div>
               {/each}
-            {:else if live !== null}
-              <p class="px-2 py-1.5 text-sm text-muted-foreground">{live.error}</p>
+            {/if}
+            {#if live !== null}
+              {#if "error" in live}<p class="px-2 py-1.5 text-sm text-muted-foreground">{live.error}</p>{/if}
             {:else if words.length >= PEOPLE_MIN_CHARS}
               <p class="px-2 py-1.5 text-sm text-muted-foreground">{T.peopleSearching}</p>
             {/if}

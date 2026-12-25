@@ -138,8 +138,11 @@ export function parseSearch(search: string): { group: Command["group"] | "help" 
 
 /** The value prefix of the palette's web-search items, which match any search with no prefix (search-palette.svelte). */
 export const WEB_VALUE = "web:";
-/** The value prefix of a person the live search found; its name and handle are the keywords, so it ranks as a match. */
-export const PERSON_VALUE = `${WEB_VALUE}person:`;
+const PERSON_VALUE = `${WEB_VALUE}person:`;
+/** The value of a person the live search found for some words, and a match for those words alone; its name and handle are the keywords, so it ranks as a match. */
+export function personValue(words: string, did: string): string {
+  return `${PERSON_VALUE}${JSON.stringify(words)}${did}`;
+}
 /** Live people suggestions wait for this many characters and for typing to pause. They come from unset's own index; the web is searched only when the member picks "Search the web for …". */
 export const PEOPLE_MIN_CHARS = 3;
 export const PEOPLE_PAUSE_MS = 400;
@@ -158,7 +161,7 @@ export function filterFor(commands: readonly Command[]) {
     // The lowest score that still shows: a page or action whose name matches comes first, so Enter opens it.
     if (value.startsWith(PERSON_VALUE)) {
       const found = webWords(search);
-      if (found === "") return 0;
+      if (found === "" || !value.startsWith(personValue(found, ""))) return 0;
       const names = keywords ?? [];
       // A name typed in full is the best match there is, above any page whose words merely contain it.
       if (names.some((name) => name.toLowerCase() === found.toLowerCase())) return 2;

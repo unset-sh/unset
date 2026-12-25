@@ -60,6 +60,10 @@ for (const form of ["dialog", "bar"]) {
     await field.fill("mart");
     await expect(palette.getByText("Searching people…")).toBeVisible();
     await expect(people).toHaveText(["People named “mart”"]);
+    // The exact name found for "mar" no longer holds its group above a page that matches.
+    await expect(palette.getByRole("option").first()).toHaveText(/^\s*Notifications settings\s*$/);
+    await expect(palette.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+    await expect(palette.getByRole("status")).toHaveText("10 results");
     await expect(people).toHaveText([/@martin\./, "People named “mart”"]);
     await expect(palette.locator("[data-selected]")).toHaveCount(1);
     await expect(people.first()).toHaveAttribute("aria-selected", "true");
@@ -67,11 +71,15 @@ for (const form of ["dialog", "bar"]) {
     await field.fill("marty");
     await expect(palette.getByText("People search is not answering right now.")).toBeVisible();
     await expect(people).toHaveText(["People named “marty”"]);
+    await expect(palette.getByRole("option").first()).toHaveText(/^\s*Account settings\s*$/);
+    await expect(palette.getByRole("status")).toHaveText("4 results");
 
     await field.fill("martyn");
     await expect(palette.getByText("Searching people…")).toBeVisible();
     await expect(palette.getByText("Searching people…")).toBeHidden();
     await expect(people).toHaveText(["People named “martyn”"]);
+    await expect(palette.getByRole("option").first()).toHaveText(/^\s*Name and picture settings\s*$/);
+    await expect(palette.getByRole("status")).toHaveText("3 results");
 
     await field.fill("mar");
     await expect(people).toHaveText([/@mar\.example/, /@marvin\./, /@mara\./, "People named “mar”"]);
