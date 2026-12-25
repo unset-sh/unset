@@ -200,11 +200,10 @@ UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun
   -w /app pds-setup test ./apps/api/src/libs/atproto/spaces.check.ts \
     ./apps/api/src/libs/atproto/space-reader.check.ts \
     ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts \
-    ./apps/api/src/wiring/bookmarks.check.ts
+    ./apps/api/src/wiring/bookmarks.check.ts ./apps/api/src/wiring/plugin-spaces.check.ts
 ```
 
-This runs the files of the root `check:pds` script directly inside the API image, all but
-[`plugin-spaces.check.ts`](../apps/api/src/wiring/plugin-spaces.check.ts).
+This runs the files of the root `check:pds` script directly inside the API image.
 Use the native test runner here: Bun 1.5.0 package-script execution reports `MissingShell` in the distroless
 image, including with `--shell=bun`.
 The check fails if its required environment is unavailable. It does not provision that environment or skip its
