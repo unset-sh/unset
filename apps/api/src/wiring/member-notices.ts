@@ -1,11 +1,11 @@
 // How an event about a member or a community reaches a member's notification list (graph.ts, communities.ts).
 import type { Did } from "../shared/identity/index.ts";
 import { type Notification, notify } from "../shared/notifications.ts";
-import type { memberNotificationSettings } from "./notification-settings.ts";
+import type { NotificationSettings } from "../modules/preferences/notification-settings/settings.ts";
 import type { Stores } from "./stores.ts";
 
 export type MemberNoticeDeps = Pick<Stores, "memberUser"> & {
-  readonly settings: Pick<ReturnType<typeof memberNotificationSettings>, "wants">;
+  readonly settings: Pick<NotificationSettings, "wants">;
   readonly store: Pick<Stores["notificationStore"], "insertUnder">;
 };
 

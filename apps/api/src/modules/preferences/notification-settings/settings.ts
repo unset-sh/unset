@@ -221,7 +221,7 @@ export type SettingsSaved =
   | { readonly ok: false; readonly reason: ReadFailure | "invalid_request" | "full" | "conflict" };
 
 export function createNotificationSettings({ store, choices, serialize, watch, now }: SettingsPorts) {
-  // The watch logs its own failures (wiring/notification-settings.ts); without it a change elsewhere is read later.
+  // The watch logs its own failures (wiring/graph.ts); without it a change elsewhere is read later.
   const watched = (did: Did) => {
     // ast-grep-ignore: no-silent-catch
     void inOwnTime(() => watch(did)).catch(() => undefined);
