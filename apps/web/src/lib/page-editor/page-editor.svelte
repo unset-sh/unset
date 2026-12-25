@@ -191,7 +191,7 @@
   }}
 />
 
-<AddCardDialog bind:open={add.adding} kinds={target.kinds} onadd={add.addCard} onCloseAutoFocus={add.focusAdded} />
+<AddCardDialog bind:open={add.adding} onadd={add.addCard} onCloseAutoFocus={add.focusAdded} />
 
 <MarkdownDialog
   bind:this={dialogs.markdownDialog}

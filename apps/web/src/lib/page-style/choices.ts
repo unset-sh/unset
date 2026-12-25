@@ -35,6 +35,6 @@ export const isTypography = (value: unknown): value is Typography =>
 
 /** The attributes brand's recipes read, on the element that holds the page. */
 export const styleAttributes = (style: PageStyle | null | undefined) => ({
-  "data-page-accent": style?.accent ?? "default",
-  "data-page-type": style?.typography ?? "default",
+  "data-page-accent": style?.accent ?? DEFAULT_STYLE.accent,
+  "data-page-type": style?.typography ?? DEFAULT_STYLE.typography,
 });

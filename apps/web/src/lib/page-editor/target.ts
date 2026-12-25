@@ -1,9 +1,7 @@
-// What one page's editor may do: where it saves, whose pictures its cards draw, which kinds it adds, and whether cards
-// have their own audience or the page has a preview as an audience.
-import { KIND_ORDER } from "#lib/components/cards/registry.ts";
+// What one page's editor may do: where it saves, whose pictures its cards draw, and whether cards have their own audience
+// or the page has a preview as an audience.
 import { OWN_PICTURES, type PictureLibrary, tabPictures } from "#lib/image-library/libraries.ts";
 import { type CommunityTab, editedTab } from "#lib/community-tabs.ts";
-import type { Kind } from "./board-state.svelte.ts";
 
 /** The part of a page's address an editor reads. */
 export type Address = { readonly pathname: string; readonly searchParams: Pick<URLSearchParams, "getAll" | "has"> };
@@ -18,8 +16,6 @@ export type EditorTarget = {
   readonly member: string | null;
   /** The DID whose library pictures a card draws (library-image.ts). */
   readonly owner: string;
-  /** The kinds the add dialog offers, in the registry's order. */
-  readonly kinds: readonly Kind[];
   /** Each card can have its own audience, set from its menu. */
   readonly cardPrivacy: boolean;
   /** The page previews itself as an audience (?view=public). */
@@ -30,12 +26,11 @@ export type EditorTarget = {
   readonly keepsEditor: (from: Address, to: Address) => boolean;
 };
 
-/** The member's own page: every kind, per-card audiences and the preview. */
+/** The member's own page: per-card audiences and the preview. */
 export const profileTarget = (owner: string): EditorTarget => ({
   action: "?/save",
   member: owner,
   owner,
-  kinds: KIND_ORDER,
   cardPrivacy: true,
   viewAs: true,
   libraries: [OWN_PICTURES],
@@ -56,7 +51,6 @@ export const communityTarget = (
   action,
   member,
   owner,
-  kinds: KIND_ORDER,
   cardPrivacy: false,
   viewAs: false,
   libraries: [OWN_PICTURES, tabPictures(actor, tab)],

@@ -1,14 +1,12 @@
 import { expect, test } from "vitest";
-import { KIND_ORDER } from "#lib/components/cards/registry.ts";
 import { OWN_PICTURES, tabPictures } from "#lib/image-library/libraries.ts";
 import { communityTarget, profileTarget } from "./target.ts";
 
-test("the member's page has everything on, and a community tab every kind but no card audiences or preview", () => {
+test("the member's page has everything on, and a community tab no card audiences or preview", () => {
   expect(profileTarget("did:plc:a")).toMatchObject({
     action: "?/save",
     member: "did:plc:a",
     owner: "did:plc:a",
-    kinds: KIND_ORDER,
     cardPrivacy: true,
     viewAs: true,
     libraries: [OWN_PICTURES],
@@ -18,7 +16,6 @@ test("the member's page has everything on, and a community tab every kind but no
     action: "?tab=members&edit&/save",
     member: "did:plc:a",
     owner: "did:plc:g",
-    kinds: KIND_ORDER,
     cardPrivacy: false,
     viewAs: false,
     libraries: [OWN_PICTURES, tabPictures("riders.c.unset.test", "members")],
