@@ -1102,6 +1102,7 @@ describe("devices", () => {
   test("a member downloads what unset.sh keeps about them: their own rows, never a token or another member's", async () => {
     const older = await signIn(DID_A, FIREFOX, "192.0.2.7");
     const token = await signIn(DID_A, SAFARI, "2001:db8:1:2::");
+    const handledAt = new Date(Date.now() - 86_400_000).toISOString();
     await signIn(DID_B, FIREFOX, "198.51.100.9");
     await admin(`
       INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at) VALUES ('${DID_A}', true, false, now())
@@ -1120,7 +1121,7 @@ describe("devices", () => {
       ON CONFLICT (user_id) DO UPDATE
         SET choices = excluded.choices, muted = excluded.muted, muted_by = excluded.muted_by;
       INSERT INTO app.notification_event (user_id, event, reason, about, handled_at)
-      SELECT "userId", '${"e".repeat(43)}', 'new_follower', '${DID_B}', '2026-12-20T10:00:00Z'
+      SELECT "userId", '${"e".repeat(43)}', 'new_follower', '${DID_B}', '${handledAt}'
         FROM auth.account WHERE "accountId" = '${DID_A}';
       INSERT INTO app.notification_event (user_id, event, reason)
       SELECT "userId", '${"f".repeat(43)}', 'friend_accepted' FROM auth.account WHERE "accountId" = '${DID_B}';
@@ -1154,7 +1155,7 @@ describe("devices", () => {
       { sender: "people", show: false, badge: true },
     ]);
     // The event's sender stays out: the text below checks that no other member is named.
-    expect(held.notificationEvents).toEqual([{ reason: "new_follower", handledAt: "2026-12-20T10:00:00.000Z" }]);
+    expect(held.notificationEvents).toEqual([{ reason: "new_follower", handledAt }]);
     expect(Object.keys(held.sections).toSorted()).toEqual(
       Object.keys(held)
         .filter((key) => key !== "sections" && key !== "coverage")
@@ -1202,6 +1203,46 @@ describe("devices", () => {
       DELETE FROM auth."oauthConsent";`);
     await signOutEverywhere(DID_A);
     await signOutEverywhere(DID_B);
+  });
+
+  test("an export leaves out what is past its time, cleaned up or not, and alerts for the member's other browsers", async () => {
+    const [older, token] = [await signIn(DID_A, FIREFOX, "192.0.2.7"), await signIn(DID_A, SAFARI, "192.0.2.8")];
+    const id = (t: string) => `(SELECT id FROM auth.session WHERE token = '${String(t.split(".")[0])}')`;
+    await admin(`
+      UPDATE auth.session SET "createdAt" = now() - interval '31 days', arrived = true, browser = NULL
+       WHERE id = ${id(older)};
+      DELETE FROM app.notification;
+      INSERT INTO app.notification (user_id, reason, topic, older_sessions_only, requester_session_id, created_at)
+      SELECT "userId", made.* FROM auth.account, (VALUES
+        ('new_follower', 'kept', false, NULL, now() - interval '29 days'),
+        ('new_follower', 'expired', false, NULL, now() - interval '31 days'),
+        ('sign_in', 'this browser', true, NULL, now() - interval '1 hour'),
+        ('sign_in', 'a later browser', true, NULL, now() + interval '1 second'),
+        ('security_changed', 'asked for here', false, ${id(token)}, now()),
+        ('security_changed', 'asked for elsewhere', false, ${id(older)}, now())
+      ) AS made WHERE "accountId" = '${DID_A}';
+      INSERT INTO app.notification_event (user_id, event, reason, handled_at)
+      SELECT "userId", repeat(made.name, 43), 'new_follower', made.at FROM auth.account, (VALUES
+        ('g', now() - interval '29 days'), ('h', now() - interval '31 days')
+      ) AS made (name, at) WHERE "accountId" = '${DID_A}';
+    `);
+    const response = await call("POST", "/me/export", { headers: bearer(token) });
+    expect(response.status).toBe(200);
+    const held = (await response.json()) as {
+      signIns: { address: string | null }[];
+      notifications: { topic: string }[];
+      notificationEvents: unknown[];
+    };
+    expect(held.signIns.map(({ address }) => address)).toEqual(["192.0.2.8", null]);
+    expect(held.notifications.map(({ topic }) => topic).toSorted()).toEqual([
+      "a later browser",
+      "asked for elsewhere",
+      "kept",
+    ]);
+    expect(held.notificationEvents).toHaveLength(1);
+    expect(await admin(`SELECT count(*) FROM app.notification`)).toBe("6");
+    await admin(`DELETE FROM app.notification; DELETE FROM app.notification_event`);
+    await signOutEverywhere(DID_A);
   });
 
   test("an export needs a sign-in within the day, and none without a session", async () => {

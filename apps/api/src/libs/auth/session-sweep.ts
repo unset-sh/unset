@@ -16,7 +16,7 @@ import { KEPT_S } from "./sign-in-attempts.ts";
 import { session } from "@unset-sh/db/auth-schema";
 
 /** How long a session keeps the address it signed in from. */
-const ADDRESS_KEPT = "30 days";
+export const ADDRESS_KEPT_DAYS = 30;
 
 /**
  * Grants without a session that end per run, so one run stays within its deadline. The rest wait for the next, those of
@@ -62,7 +62,12 @@ export function createSessionSweep(
     const cleared = await db
       .update(session)
       .set({ ipAddress: "" })
-      .where(and(lte(session.createdAt, sql`now() - ${ADDRESS_KEPT}::interval`), ne(session.ipAddress, "")))
+      .where(
+        and(
+          lte(session.createdAt, sql`now() - make_interval(days => ${ADDRESS_KEPT_DAYS}::int)`),
+          ne(session.ipAddress, ""),
+        ),
+      )
       .returning({ id: session.id });
     let ended = 0;
     const failed: unknown[] = [];

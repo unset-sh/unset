@@ -82,7 +82,7 @@ const exportBody = (held: MemberExport) => ({
     held.chat === null
       ? null
       : { ...held.chat, historyDeletedAt: iso(held.chat.historyDeletedAt), keyResetAt: iso(held.chat.keyResetAt) },
-  communities: held.communities.map((c) => ({ ...c, since: c.since.toISOString() })),
+  communities: held.communities.map((c) => ({ ...c, updatedAt: c.updatedAt.toISOString() })),
   removals: held.removals.map((r) => ({ ...r, askedAt: r.askedAt.toISOString() })),
   plugins: held.plugins.map((p) => ({
     name: p.name,

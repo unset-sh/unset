@@ -93,6 +93,15 @@ test("each plugin's space is a space of the export, and when one cannot be read 
   expect(await pluginSpacesOf(away, DID)).toEqual([{ space: "sh.unset.space.plugin", available: false }]);
 });
 
+/** The browser that asks. */
+const BROWSER = {
+  id: crypto.randomUUID(),
+  label: "Firefox on Linux",
+  current: true,
+  createdAt: new Date(0),
+  lastActiveAt: new Date(0),
+  address: null,
+};
 /** Ports of a member with nothing kept but their account. */
 const nothing: ExportPorts = {
   sessions: async () => ({ ok: true, sessions: [] }),
@@ -123,7 +132,7 @@ const nothing: ExportPorts = {
 
 test("the file names each part that is missing, and none that is only empty", async () => {
   const missing = async (ports: Partial<ExportPorts>) => {
-    const held = await exportMember({ ...nothing, ...ports }, DID, new Headers(), []);
+    const held = await exportMember({ ...nothing, ...ports }, DID, new Headers(), [BROWSER]);
     if (typeof held === "string") throw new Error(held);
     return held.coverage.incomplete.map(({ section, space }) => [section, space]);
   };
@@ -146,7 +155,7 @@ test.each(["auth", "app", "plugins", "userOf", "sessions"] as const)(
   "there is no file when %s cannot be read",
   async (port) => {
     const down = () => Promise.reject(new Error("down"));
-    await expect(exportMember({ ...nothing, [port]: down }, DID, new Headers(), [])).rejects.toThrow("down");
+    await expect(exportMember({ ...nothing, [port]: down }, DID, new Headers(), [BROWSER])).rejects.toThrow("down");
   },
 );
 
@@ -156,13 +165,13 @@ test("a chat server that does not answer is unavailable; no chat account is null
     ports(() => Promise.reject(new Error("down"))),
     DID,
     new Headers(),
-    [],
+    [BROWSER],
   );
   const none = await exportMember(
     ports(async () => null),
     DID,
     new Headers(),
-    [],
+    [BROWSER],
   );
   expect(typeof down === "object" && down.chatServer).toEqual({ available: false });
   expect(typeof none === "object" && none.chatServer).toBeNull();
@@ -176,7 +185,7 @@ test("a member deleted while their copy is gathered gets none of it", async () =
     userOf: async () => user,
   };
   const during = (happens: () => void) =>
-    exportMember({ ...ports, spaces: async () => (happens(), []) }, DID, new Headers(), []);
+    exportMember({ ...ports, spaces: async () => (happens(), []) }, DID, new Headers(), [BROWSER]);
   expect(await during(() => undefined)).toMatchObject({ account: { did: DID } });
   expect(await during(() => (user = "another"))).toBe("no_session");
   user = "u";

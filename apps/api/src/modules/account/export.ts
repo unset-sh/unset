@@ -3,6 +3,7 @@
 // keys, the chat key copy), and so do sealed picture-safety evidence, the public records in the member's own repo, which
 // its own copy holds, and the encrypted chat messages, which are listed as held. Their own records in their spaces are
 // read from their PDS with their own grant; a space that can't be read is marked unavailable.
+import type { NotificationViewer } from "../notifications/contracts.ts";
 import type { HeldPlugin } from "../plugins/contracts.ts";
 import { untilStopped } from "../../shared/change-time.ts";
 import type { Did } from "../../shared/identity/index.ts";
@@ -70,7 +71,7 @@ export type AppHeld = {
     readonly historyDeletedAt: Date | null;
     readonly keyResetAt: Date | null;
   } | null;
-  readonly communities: readonly { readonly group: Did; readonly since: Date }[];
+  readonly communities: readonly { readonly group: Did; readonly updatedAt: Date }[];
   /** People the member removed or blocked whose removal their data server has not taken yet (modules/graph/ended.ts). */
   readonly removals: readonly { readonly ended: string; readonly with: Did; readonly askedAt: Date }[];
 };
@@ -227,6 +228,7 @@ export async function pluginSpacesOf(
 
 /** A signed-in browser as the sessions list gives it (modules/session SessionSummary). */
 type ListedSession = {
+  readonly id: string;
   readonly label: string;
   readonly current: boolean;
   readonly createdAt: Date;
@@ -243,7 +245,8 @@ export type ExportPorts = {
   >;
   readonly userOf: (did: Did) => Promise<string | null>;
   readonly auth: (userId: string) => Promise<AuthHeld | null>;
-  readonly app: (userId: string, did: Did) => Promise<AppHeld>;
+  /** `viewer`: the browser that asks, which is told no more notifications than its inbox tells it. */
+  readonly app: (viewer: NotificationViewer, did: Did) => Promise<AppHeld>;
   readonly plugins: (did: Did) => Promise<readonly HeldPlugin[]>;
   readonly spaces: (did: Did) => Promise<readonly HeldSpace[]>;
   /** Null without a chat account, or chat not configured; undefined when the chat server did not answer. */
@@ -261,10 +264,11 @@ export async function exportMember(
   signedIn: readonly ListedSession[],
 ): Promise<MemberExport | "no_session" | "sign_in_again"> {
   const userId = await ports.userOf(did);
-  if (userId === null) return "no_session";
+  const browser = signedIn.find(({ current }) => current);
+  if (userId === null || browser === undefined) return "no_session";
   const [auth, app, plugins, spaces, chatServer] = await Promise.all([
     ports.auth(userId),
-    ports.app(userId, did),
+    ports.app({ userId, sessionId: browser.id, sessionCreatedAt: browser.createdAt }, did),
     ports.plugins(did),
     ports.spaces(did),
     // An export without the chat server's part still goes out; wiring/auth.ts logs the failure.

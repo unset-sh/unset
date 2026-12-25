@@ -6,7 +6,7 @@
 // Raw SQL for the combined statements, the locks and the time windows; the sweep is cancelled when it is late.
 import { createHash } from "node:crypto";
 import { compile, createDb, type Tx } from "@unset-sh/db";
-import { sql } from "drizzle-orm";
+import { sql, type SQLWrapper } from "drizzle-orm";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import {
   COMMUNITY_REASONS,
@@ -296,6 +296,20 @@ const shownAt = (viewer: NotificationViewer, n: ReturnType<typeof sql>) => sql`
        THEN greatest(${n}.arrived_at, ${n}.created_at + make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
        ELSE ${n}.arrived_at END`;
 
+/** Whether what came `at` is within its keep window, which holds even while the sweep is paused (wiring/cleanup.ts). */
+export const isKept = (at: SQLWrapper) => sql`${at} > now() - make_interval(days => ${KEEP_DAYS}::int)`;
+
+/**
+ * Which of the member's entries `n` this browser may be told of: none past the keep window, no sign-in alert from before
+ * its own session, and for a day nothing the member asked for here, which is for their other browsers to see.
+ */
+export const openTo = (viewer: NotificationViewer) => sql`
+       n.user_id = ${viewer.userId}::uuid
+   AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
+   AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
+        OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
+   AND ${isKept(sql`n.created_at`)}`;
+
 /**
  * The member's entries that are not for another browser, dismissed in this one or past the keep window, each with what the member chose for its
  * sender, read in the same statement so a sender hidden a moment ago is hidden here. `listed` is null while their
@@ -308,14 +322,9 @@ const entriesFor = (viewer: NotificationViewer) => sql`
     FROM app.notification n
     LEFT JOIN app.notification_choices c ON c.user_id = n.user_id
    ${CHOSEN}
-   WHERE n.user_id = ${viewer.userId}::uuid
+   WHERE ${openTo(viewer)}
      AND n.reason <> ALL(${sql.param(RETIRED_REASONS)}::text[])
-     AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
-     AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
-          OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
-     AND ${viewer.sessionId}::uuid <> ALL(n.dismissed_by)
-     -- The keep window holds even while the sweep is paused (wiring/cleanup.ts).
-     AND n.created_at > now() - make_interval(days => ${KEEP_DAYS}::int)`;
+     AND ${viewer.sessionId}::uuid <> ALL(n.dismissed_by)`;
 
 /**
  * Dismisses those of `chosen`, a select of `id`s among `entriesFor(viewer)`, that this browser did not ask for itself: a

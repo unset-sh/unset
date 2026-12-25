@@ -42,5 +42,7 @@ export const OUTSIDE = [
   "What other apps saved in your account.",
   "Sign-in tokens, keys, your authenticator secret and backup codes.",
   "Counts we keep for two days at most, such as how much you uploaded today.",
+  "Notifications and sign-in addresses more than 30 days old, which we delete.",
+  "Security alerts meant for your other browsers.",
   "Reports, and what other people asked us to do about you.",
 ] as const;
