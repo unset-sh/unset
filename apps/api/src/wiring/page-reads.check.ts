@@ -497,7 +497,9 @@ test("what each page reads", async () => {
     ["member page, follower", 13, 0, 8, 5],
     // The owner's cards are read at their server from both places, and the space's revision before and after, so that a
     // card on its way between the two is never missing: as many reads for one card as for a hundred.
-    ["member page, its owner", 8, 0, 2, 3],
+    // The index is asked three times, each for its own reason: whether the account is erased, with the page; again with
+    // the cards, for one that is closed in between; and which pictures the member deleted, so that none is their avatar.
+    ["member page, its owner", 8, 0, 3, 3],
     ["the editor's list of cards, its owner", 8, 0, 2, 2],
     ["public picture, visitor", 2, 0, 7, 0],
     ["public picture, follower", 2, 0, 7, 2],
