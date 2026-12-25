@@ -2,15 +2,16 @@
 // the PDS a server on this machine. Fails, never skips, without them (PGHOST, PGUSER, VALKEY_URL, VALKEY_PASSWORD).
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
-import { createNetGuard } from "../libs/egress/index.ts";
-import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
-import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import type { TapEvent } from "../libs/tap/event.ts";
-import { fakeTap } from "../libs/tap/tap.fake.ts";
-import { createJobs } from "../libs/valkey/jobs.ts";
-import type { Logger } from "../shared/log/index.ts";
-import { createIndexReader } from "../libs/tap/index-reader.ts";
-import { wirePublicIndex } from "./public-index.ts";
+import { boundAtprotoFetch } from "../atproto/bounded-fetch.ts";
+import { createNetGuard, libraryFetch } from "../egress/index.ts";
+import { createIndexWriter } from "../postgres/appview-ingest.ts";
+import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
+import type { TapEvent } from "./event.ts";
+import { fakeTap } from "./tap.fake.ts";
+import { createJobs } from "../valkey/jobs.ts";
+import type { Logger } from "../../shared/log/index.ts";
+import { createIndexReader } from "./index-reader.ts";
+import { createPublicIndex } from "./public-index.ts";
 
 const { VALKEY_URL: url, VALKEY_PASSWORD: password } = process.env;
 if (!url || !password) throw new Error("this test needs a Valkey: set VALKEY_URL and VALKEY_PASSWORD");
@@ -88,7 +89,7 @@ test("what Tap never reported, or sent an older version of, is made good though 
   const reader = createIndexReader({ log: silent, guard, pool, lockPool, url: tap.url, password: "", leftEveryMs: 50 });
   const stop = new AbortController();
   const reading = reader.run(stop.signal);
-  const index = wirePublicIndex(
+  const index = createPublicIndex(
     {
       config: {
         INTERNAL_HOSTS: [],
@@ -105,7 +106,7 @@ test("what Tap never reported, or sent an older version of, is made good though 
       log: silent,
       pool: requests,
       guard,
-      identity: { pdsOf: () => Promise.resolve(pds.url) },
+      publicRepos: { fetch: boundAtprotoFetch(libraryFetch(guard)), pdsOf: () => Promise.resolve(pds.url) },
     } as never,
     jobs,
   );
@@ -146,7 +147,8 @@ test("a card deleted while Tap was away for a moment goes once Tap is back, thou
     prefix: `test-${crypto.randomUUID()}`,
   });
   const lines: string[] = [];
-  const index = wirePublicIndex(
+  const guard = createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) });
+  const index = createPublicIndex(
     {
       config: {
         INTERNAL_HOSTS: [],
@@ -164,8 +166,8 @@ test("a card deleted while Tap was away for a moment goes once Tap is back, thou
       },
       log: { ...silent, info: (event: string) => void lines.push(event) },
       pool: requests,
-      guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
-      identity: { pdsOf: () => Promise.resolve(pds.url) },
+      guard,
+      publicRepos: { fetch: boundAtprotoFetch(libraryFetch(guard)), pdsOf: () => Promise.resolve(pds.url) },
     } as never,
     jobs,
     { apartMs: 0, looks: { cron: "* * * * * *", apartMs: 500 } },

@@ -4,18 +4,18 @@
 // API confirming, and with the API doing both. Fails, never skips, without them (PGHOST, PGUSER, VALKEY_URL, VALKEY_PASSWORD).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
-import { createNetGuard } from "../libs/egress/index.ts";
-import type { Pool } from "../libs/postgres/pool.ts";
-import { createLeftRepos } from "../libs/postgres/left-repos.ts";
-import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { type FakeTap, fakeTap } from "../libs/tap/tap.fake.ts";
-import { createJobs, type Jobs } from "../libs/valkey/jobs.ts";
-import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
-import type { Logger } from "../shared/log/index.ts";
-import { createIndexReader } from "../libs/tap/index-reader.ts";
-import type { JobsWiring } from "./jobs.ts";
-import { LOOK, LOOKS } from "../libs/tap/index-reads.ts";
-import { wirePublicIndex } from "./public-index.ts";
+import { boundAtprotoFetch } from "../atproto/bounded-fetch.ts";
+import { createNetGuard, libraryFetch } from "../egress/index.ts";
+import type { Pool } from "../postgres/pool.ts";
+import { createLeftRepos } from "../postgres/left-repos.ts";
+import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
+import { type FakeTap, fakeTap } from "./tap.fake.ts";
+import { createJobs, type Jobs } from "../valkey/jobs.ts";
+import { PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
+import type { Logger } from "../../shared/log/index.ts";
+import { createIndexReader } from "./index-reader.ts";
+import { LOOK, LOOKS } from "./index-reads.ts";
+import { createPublicIndex } from "./public-index.ts";
 
 const { VALKEY_URL: url, VALKEY_PASSWORD: password } = process.env;
 if (!url || !password) throw new Error("this test needs a Valkey: set VALKEY_URL and VALKEY_PASSWORD");
@@ -108,7 +108,7 @@ afterEach(async () => {
  * `jobs`, whose passes over everyone end with `over`. The API makes two as it begins to read, and one that meets an
  * account half-way through its events has its newest records wait, which is right and not what is counted here.
  */
-function withPasses(jobs: Jobs): { readonly jobs: JobsWiring; readonly over: () => Promise<void> } {
+function withPasses(jobs: Jobs): { readonly jobs: Jobs; readonly over: () => Promise<void> } {
   let [underWay, ended] = [0, false];
   const start: Jobs["start"] = (job) =>
     jobs.start({
@@ -159,9 +159,9 @@ async function start(reader: (typeof READERS)[number]["reader"], looks = SOON): 
   };
   // Our own PDS, so every account may be read at once.
   const config = { INTERNAL_HOSTS: ["127.0.0.1"], ...(reader === "the API" ? reads : {}) };
-  const identity = { pdsOf: () => Promise.resolve(pds.url) };
+  const publicRepos = { fetch: boundAtprotoFetch(libraryFetch(guard)), pdsOf: () => Promise.resolve(pds.url) };
   const passes = withPasses(jobs);
-  const index = wirePublicIndex({ config, log: silent, guard, pool: backend, identity } as never, passes.jobs, {
+  const index = createPublicIndex({ config, log: silent, guard, pool: backend, publicRepos } as never, passes.jobs, {
     looks,
   });
   ends.push(async () => index?.stop());

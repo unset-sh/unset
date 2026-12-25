@@ -16,7 +16,7 @@ import { storedUnder } from "../valkey/test-stored.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { createIndexComparison, wireIndexComparison } from "./index-comparison.ts";
+import { createIndexComparison, startIndexComparison } from "./index-comparison.ts";
 
 const { VALKEY_URL: url, VALKEY_PASSWORD: password } = process.env;
 if (!url || !password) throw new Error("this test needs a Valkey: set VALKEY_URL and VALKEY_PASSWORD");
@@ -201,7 +201,7 @@ test.each([
       },
     };
     const writer = createIndexWriter(pool);
-    wireIndexComparison(
+    startIndexComparison(
       {
         due,
         passes,
@@ -281,7 +281,7 @@ test("a run over everyone with the time for it asks for each once, and the next 
     },
   };
   const writer = createIndexWriter(pool);
-  wireIndexComparison(
+  startIndexComparison(
     {
       due,
       passes,
@@ -326,7 +326,7 @@ test("a run asked for that is cut off is gone on with, and the pass then ends", 
   };
   const { lines, log } = logged();
   const writer = createIndexWriter(pool);
-  const { everyone } = wireIndexComparison(
+  const { everyone } = startIndexComparison(
     { due, passes, left: repos, doubt, isOurs, log, writer, publicRepos: pds().publicRepos, ownHosts: [] },
     jobs as never,
   );
@@ -465,7 +465,7 @@ test("everyone is compared at start and whenever asked, but for accounts their h
   ).apply({ id: 2, type: "identity", did: CAT, handle: null, active: false, status: "deactivated" });
   const jobs = createJobs({ valkey: { url, password, timeoutMs: 1_000 }, log, prefix: `test-${crypto.randomUUID()}` });
   try {
-    const comparison = wireIndexComparison(
+    const comparison = startIndexComparison(
       { due, passes, left: repos, doubt, isOurs, log, writer, publicRepos, ownHosts: [] },
       jobs,
     );
@@ -524,7 +524,7 @@ describe("passes over everyone that are asked for", () => {
       prefix: `test-${crypto.randomUUID()}`,
     });
     try {
-      const { everyone } = wireIndexComparison(
+      const { everyone } = startIndexComparison(
         {
           ...{ due, passes, left: repos, doubt, isOurs, writer, log: notes.log, publicRepos: answers.publicRepos },
           ...{ passes: createComparisonPass(pool, apartMs), ownHosts: ["pds.example"] },
@@ -627,7 +627,7 @@ test("a job left for a member who deleted their account asks nobody, and the que
     restoreEveryMs: 500,
   });
   try {
-    wireIndexComparison({ due, passes, left: repos, doubt, isOurs, log, writer, publicRepos, ownHosts: [] }, jobs);
+    startIndexComparison({ due, passes, left: repos, doubt, isOurs, log, writer, publicRepos, ownHosts: [] }, jobs);
     // The queue answers: the comparison of everyone at the start is over.
     await until(async () => (await left(BEA)) === KEPT);
     await postgres.sql(database, `INSERT INTO appview.comparison_due (did, due_at) VALUES ('${ADA}', now())`);

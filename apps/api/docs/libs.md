@@ -1108,7 +1108,7 @@ signatures and structure, backfills a repo when it is added and resends each eve
 
 ### The index in the API
 
-`wiring/public-index.ts` always has what waits to be confirmed looked at, by the job `index-confirm`
+`libs/tap/public-index.ts` always has what waits to be confirmed looked at, by the job `index-confirm`
 (`libs/tap/index-confirmation.ts`), which needs no further login. It asks the member's PDS for up to 25 records one by one,
 for more by listing their collections, and passes on the CID that is there. All of an answer is from one PDS, whose repo
 was at one revision from the beginning to the end; anything else is thrown away. The database function

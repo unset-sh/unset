@@ -4,6 +4,7 @@ import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit
 import { STOP_WITHIN_MS } from "./libs/atproto/oauth/renewals.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
+import { createPublicIndex } from "./libs/tap/public-index.ts";
 import { isReady } from "./shared/http/health/service.ts";
 import { telemetryVariablesSet } from "./libs/auth/index.ts";
 import { backendConfig, membersAreReal } from "./config.ts";
@@ -26,7 +27,6 @@ import { wirePageJob } from "./wiring/page-job.ts";
 import { wirePagePictures } from "./wiring/page-pictures.ts";
 import { wirePages } from "./wiring/pages.ts";
 import { wirePlugins } from "./wiring/plugins.ts";
-import { wirePublicIndex } from "./wiring/public-index.ts";
 import { wirePublicRepos } from "./wiring/public-repos.ts";
 import { wireSearch } from "./wiring/search.ts";
 import { wireStores } from "./wiring/stores.ts";
@@ -59,7 +59,7 @@ const moderation = await wireModeration(stores, graph, heldPictures);
 const auth = wireAuth(stores, chatAccounts, graph, pages, plugins, jobs);
 const chat = await wireChat(stores, chatAccounts, graph, auth);
 const search = wireSearch(stores);
-const publicIndex = wirePublicIndex(stores, jobs);
+const publicIndex = createPublicIndex({ ...stores, publicRepos: repos.publicRepos }, jobs);
 const housekeeping = wireHousekeeping(
   stores,
   uploads,

@@ -2,25 +2,48 @@
 // (index-confirmation.ts). With PG_INDEXER_PASSWORD it compares the whole index with members' PDSes instead;
 // with TAP_URL as well it also reads Tap's channel when it is this copy's turn, and without it the process
 // src/indexer.ts does. It has the login of role `indexer` for this alone, so what answers requests cannot write the index.
-import { createStandings } from "../libs/postgres/authorizer.ts";
-import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
-import { createComparisonDue } from "../libs/postgres/comparison-due.ts";
-import { createComparisonPass } from "../libs/postgres/comparison-pass.ts";
-import { connectionOf } from "../libs/postgres/config.ts";
-import { createLeftRepos } from "../libs/postgres/left-repos.ts";
-import { createPageChanges } from "../libs/postgres/page-changes.ts";
-import { createPool } from "../libs/postgres/pool.ts";
-import { wireIndexComparison } from "../libs/tap/index-comparison.ts";
-import { wireIndexConfirmation } from "../libs/tap/index-confirmation.ts";
-import { createIndexReader } from "../libs/tap/index-reader.ts";
-import { LOOKS, type Looks } from "../libs/tap/index-reads.ts";
-import type { JobsWiring } from "./jobs.ts";
-import { wirePublicRepos } from "./public-repos.ts";
-import type { Stores } from "./stores.ts";
+import type { PostgresConfig } from "@unset-sh/server-kit";
+import type { BackendConfig } from "../../config.ts";
+import type { Logger } from "../../shared/log/index.ts";
+import type { PublicRepos } from "../atproto/pds/page-store.ts";
+import type { NetGuard } from "../egress/index.ts";
+import { createStandings } from "../postgres/authorizer.ts";
+import { createIndexWriter } from "../postgres/appview-ingest.ts";
+import { createComparisonDue } from "../postgres/comparison-due.ts";
+import { createComparisonPass } from "../postgres/comparison-pass.ts";
+import { connectionOf } from "../postgres/config.ts";
+import { createLeftRepos } from "../postgres/left-repos.ts";
+import { createPageChanges } from "../postgres/page-changes.ts";
+import { createPool, type Pool } from "../postgres/pool.ts";
+import type { Jobs } from "../valkey/jobs.ts";
+import { startIndexComparison } from "./index-comparison.ts";
+import { startIndexConfirmation } from "./index-confirmation.ts";
+import { createIndexReader } from "./index-reader.ts";
+import { LOOKS, type Looks } from "./index-reads.ts";
 
-export function wirePublicIndex(
-  { config, log, pool: requests, guard, identity }: Pick<Stores, "config" | "log" | "pool" | "guard" | "identity">,
-  jobs: JobsWiring,
+type PublicIndexConfig = PostgresConfig &
+  Pick<
+    BackendConfig,
+    | "TAP_URL"
+    | "TAP_ADMIN_PASSWORD"
+    | "PG_INDEXER_USER"
+    | "PG_INDEXER_PASSWORD"
+    | "PG_CONNECT_TIMEOUT_S"
+    | "INTERNAL_HOSTS"
+  >;
+
+type PublicIndexDeps = {
+  readonly config: PublicIndexConfig;
+  readonly log: Logger;
+  /** The pool that answers requests. */
+  readonly pool: Pool;
+  readonly guard: NetGuard;
+  readonly publicRepos: PublicRepos;
+};
+
+export function createPublicIndex(
+  { config, log, pool: requests, guard, publicRepos }: PublicIndexDeps,
+  jobs: Jobs | undefined,
   /**
    * As in production unless given, as by a test that cannot wait that long: when it looks for what is due, and how long
    * after a pass over everyone the next may begin.
@@ -28,12 +51,11 @@ export function wirePublicIndex(
   { looks = LOOKS, apartMs }: { readonly looks?: Looks; readonly apartMs?: number } = {},
 ) {
   const { TAP_URL, TAP_ADMIN_PASSWORD, PG_INDEXER_PASSWORD, INTERNAL_HOSTS: ownHosts } = config;
-  const { publicRepos } = wirePublicRepos(guard, identity);
   const { doubt } = createPageChanges(requests);
   // Who is a member is not the indexer's to read.
   const standings = createStandings(requests);
   if (PG_INDEXER_PASSWORD === undefined) {
-    wireIndexConfirmation({ log, due: createComparisonDue(requests), publicRepos, ownHosts, doubt, looks }, jobs);
+    startIndexConfirmation({ log, due: createComparisonDue(requests), publicRepos, ownHosts, doubt, looks }, jobs);
     return undefined;
   }
   const connection = {
@@ -45,7 +67,7 @@ export function wirePublicIndex(
   const poolOf = (max: number) =>
     createPool({ connection, service: "indexer", max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S, log });
   const pool = poolOf(2);
-  const comparison = wireIndexComparison(
+  const comparison = startIndexComparison(
     {
       log,
       writer: createIndexWriter(pool),

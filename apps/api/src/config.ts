@@ -269,7 +269,7 @@ const tapHolds = (config: Readonly<Record<string, unknown>>): boolean =>
   (config.TAP_URL === undefined || config.PG_INDEXER_PASSWORD !== undefined);
 
 /**
- * The index of public records in the API (wiring/public-index.ts). With PG_INDEXER_PASSWORD alone it compares the index
+ * The index of public records in the API (libs/tap/public-index.ts). With PG_INDEXER_PASSWORD alone it compares the index
  * with members' PDSes, whoever reads Tap's channel. With all three it reads the channel too, in place of the process
  * src/indexer.ts, which need not run then.
  */

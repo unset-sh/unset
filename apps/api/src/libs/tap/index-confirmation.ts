@@ -20,7 +20,7 @@ type ConfirmationDeps = {
   readonly looks: Looks;
 };
 
-export function wireIndexConfirmation(deps: ConfirmationDeps, jobs: Jobs | undefined): void {
+export function startIndexConfirmation(deps: ConfirmationDeps, jobs: Jobs | undefined): void {
   const { due, publicRepos, ownHosts } = deps;
   async function confirm(did: Did, signal: AbortSignal): Promise<void> {
     const limit = { signal, until: performance.now() + RUN_MS };

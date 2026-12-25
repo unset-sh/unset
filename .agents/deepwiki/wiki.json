@@ -411,7 +411,7 @@
       "files": [
         "apps/api/src/libs/tap/index-comparison.ts",
         "apps/api/src/libs/tap/index-confirmation.ts",
-        "apps/api/src/wiring/public-index.ts",
+        "apps/api/src/libs/tap/public-index.ts",
         "apps/api/src/wiring/public-repos.ts",
         "apps/api/src/libs/postgres/comparison-due.ts",
         "apps/api/src/libs/postgres/left-repos.ts",

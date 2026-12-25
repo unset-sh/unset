@@ -103,7 +103,7 @@ export function createIndexComparison(deps: ComparisonDeps) {
 }
 
 /** `ownHosts`: the hosts of our own PDS (`serverTurns`). `looks`: when it looks for accounts due, `LOOKS` unless given. */
-export function wireIndexComparison(
+export function startIndexComparison(
   deps: ComparisonDeps & { readonly ownHosts: readonly string[]; readonly looks?: Looks },
   jobs: Jobs | undefined,
 ) {
