@@ -57,8 +57,12 @@ function people(portable = false) {
       expect($type).toBe(at[0] as string);
       const [type, key, from] = [$type.replace("sh.unset.graph.", ""), at[1], at[2]];
       // A notice and what is noted of its delivery have a key that says nothing.
-      const name = [type, ...(type === "notice" || type === "delivery" ? [] : [key]), ...(from ? [from] : [])];
-      records[short(name.join(" "))] = JSON.parse(short(JSON.stringify(record)));
+      const name = short(
+        [type, ...(type === "notice" || type === "delivery" ? [] : [key]), ...(from ? [from] : [])].join(" "),
+      );
+      // Without its key, a second one would take the place of the first.
+      if (name in records) throw new Error(`there is more than one "${name}" with ${short(who)}`);
+      records[name] = JSON.parse(short(JSON.stringify(record)));
     }
     return records;
   };
