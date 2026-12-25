@@ -23,17 +23,22 @@ const CID = "bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy";
 /** What the page after the last key it names has for a cursor, asked with `cursor`. */
 type Ending = (cursor: string | null) => string | undefined;
 
-/** A data server with `named` and `unnamed` stored for one plugin: its list names only the first. */
+/**
+ * A data server with `named` and `unnamed` stored for one plugin: its list names only the first, and ends with `ending`.
+ * With `spaces`, its list of spaces names those many and ends so instead.
+ */
 function pluginData({
   named,
   unnamed = [],
   ending,
+  spaces,
   unfenced = false,
   others = {},
 }: {
   named: string[];
   unnamed?: string[];
   ending: Ending;
+  spaces?: number;
   unfenced?: boolean;
   /** Records another app wrote, whole; undefined for one that the data server names without its record. */
   others?: Record<string, unknown>;
@@ -45,7 +50,12 @@ function pluginData({
     const { pathname, searchParams } = new URL(path, "https://pds.example");
     switch (pathname.slice("/xrpc/com.atproto.space.".length)) {
       case "listSpaces":
-        return Promise.resolve(Response.json({ spaces: [{ space: SPACE }] }));
+        return Promise.resolve(
+          Response.json({
+            spaces: searchParams.has("cursor") ? [] : [{ space: SPACE }].slice(0, spaces),
+            cursor: spaces === undefined ? undefined : ending(searchParams.get("cursor")),
+          }),
+        );
       case "listRecords": {
         const collection = searchParams.get("collection") as string;
         const cursor = searchParams.get("cursor");
@@ -53,7 +63,7 @@ function pluginData({
           const [type, rkey] = at.split("/") as [string, string];
           return type === collection && !unnamed.includes(rkey) ? [{ collection, rkey, cid: CID, value }] : [];
         });
-        const next = collection === VALUE ? ending(cursor) : undefined;
+        const next = collection === VALUE && spaces === undefined ? ending(cursor) : undefined;
         return Promise.resolve(Response.json({ records: cursor === null ? listed : [], cursor: next }));
       }
       case "getSpace":
@@ -187,9 +197,18 @@ describe("a plugin's stored values", () => {
       expect(await pluginData({ named: [], unnamed: ["k.unnamed"], ending }).exported()).toEqual(NOT_ALL);
     });
 
+    test.each([0, 1])(
+      "nothing is listed or exported for whole where the list of spaces does, naming %i",
+      async (spaces) => {
+        const held = pluginData({ named: ["k.a"], ending, spaces });
+        await expect(held.values.listed(DID)).rejects.toThrow("plugin space: transient");
+        expect(await held.exported()).toEqual(NOT_ALL);
+      },
+    );
+
     test("one that is named is enough to know that there are some", async () => {
       const held = pluginData({ named: ["k.a"], ending });
-      expect(await held.values.listed(DID)).toMatchObject({ listed: [{ key: KEY }], more: false });
+      expect(await held.values.listed(DID)).toMatchObject({ listed: [{ key: KEY }], next: undefined });
     });
   });
 });

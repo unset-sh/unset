@@ -26,6 +26,7 @@ import {
   SettingsRefused,
   StoredList,
   StoredParams,
+  StoredQuery,
   UiBody,
 } from "./model.ts";
 
@@ -342,6 +343,7 @@ export function plugin({
       "/me/plugin-data",
       {
         authz: manage,
+        query: StoredQuery,
         response: {
           200: StoredList,
           401: Refused[401],
@@ -354,19 +356,21 @@ export function plugin({
           description:
             "One entry for each plugin and author with something there, installed or not, offered or not. Deletions the " +
             "caller began that have not finished (`deleting`) come first, also with nothing left there, then the spaces " +
-            "that can be a plugin's. `more` is true when there are more than are read at once. An unreadable one makes the whole answer " +
+            "that can be a plugin's. `more` is true when there are more than are read at once: `next` is then the `after` " +
+            "to ask for the rest with, and one answer may list nothing. An unreadable one makes the whole answer " +
             "`plugin_data_unavailable`. The values themselves are in the caller's data export.",
           tags: ["plugins"],
         },
       },
-      async ({ session, status }) => {
+      async ({ session, query, status }) => {
         if (spaceValues === undefined) return { data: [], more: false };
         // Answered as unavailable, never as an empty list.
-        const found = await spaceValues.listed(session.did).catch(() => null);
+        const found = await spaceValues.listed(session.did, query.after).catch(() => null);
         if (found === null) return status(503, problem(503, "plugin_data_unavailable"));
         return {
           data: found.listed.map(({ key, plugin, deleting }) => ({ key, ...plugin, deleting })),
-          more: found.more,
+          more: found.next !== undefined,
+          ...(found.next === undefined ? {} : { next: found.next }),
         };
       },
     )

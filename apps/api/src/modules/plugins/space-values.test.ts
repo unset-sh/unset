@@ -139,13 +139,13 @@ describe("what is kept", () => {
     await spaces.change(ME, "Odd key", fence, [{ op: "put", rkey: "x", value: { n: 1 }, held: false }]);
     await spaces.open(ME, "empty:did:web:example.com");
     expect((await kept(ME)).kept).toEqual([
-      { key: NOTES_KEY, plugin: NOTES, deleting: false, values: { "k.k": { n: 1 } } },
       {
         key: "gone:did:web:example.com",
         plugin: { ...NOTES, name: "gone" },
         deleting: false,
         values: { "k.k": { n: 2 } },
       },
+      { key: NOTES_KEY, plugin: NOTES, deleting: false, values: { "k.k": { n: 1 } } },
       { key: "Odd key", plugin: null, deleting: false, values: { x: { n: 1 } } },
     ]);
   });
@@ -180,12 +180,12 @@ describe("what is kept", () => {
       expect(found.kept.slice(0, 10).map(({ key }) => key)).toEqual(many(ours, 10));
     });
 
-    test("unfinished deletions come first, then those of plugins, then the others, each once and in their order", async () => {
+    test("unfinished deletions come first, then those of plugins, then the others, each once and by their keys", async () => {
       const { kept, deletions } = listed([odd(1), ours(1), odd(2), ours(2), ours(3), ours(1)]);
       await deletions.begin(asUser(ME), odd(2));
       await deletions.begin(asUser(ME), ours(3));
       const found = await kept(ME);
-      expect(found.kept.map(({ key }) => key)).toEqual([odd(2), ours(3), ours(1), ours(2), odd(1)]);
+      expect(found.kept.map(({ key }) => key)).toEqual([ours(3), odd(2), ours(1), ours(2), odd(1)]);
       expect(found.more).toBe(false);
     });
 
@@ -218,16 +218,97 @@ describe("what is kept", () => {
     });
   });
 
+  describe("in more spaces than one answer looks at", () => {
+    const key = (name: string) => `${name}:did:web:example.com`;
+    const many = (count: number) => Array.from({ length: count }, (_, n) => key(`p${String(n).padStart(3, "0")}`));
+    /** A space for each of `keys`, emptied unless `full` names it. */
+    const withSpaces = async (keys: readonly string[], full: readonly string[] = keys) => {
+      const setUp = setup();
+      const put = async (at: string) => {
+        const { fence } = await setUp.spaces.open(ME, at);
+        if (full.includes(at))
+          await setUp.spaces.change(ME, at, fence, [{ op: "put", rkey: "k.k", value: { n: 1 }, held: false }]);
+      };
+      for (const at of keys) await put(at);
+      /** Every part of the list, one asked for with what the one before gave; `between` runs after each. */
+      const parts = async (between: (part: number) => Promise<unknown> = always) => {
+        const all: string[][] = [];
+        for (let after: string | undefined; ;) {
+          const { listed, next } = await setUp.listed(ME, after);
+          all.push(listed.map((each) => each.key));
+          if (next === undefined) return all;
+          after = next;
+          await between(all.length);
+          if (all.length > 10) throw new Error("the list does not end");
+        }
+      };
+      return { ...setUp, put, parts };
+    };
+    const last = key("zz");
+
+    test("one behind as many emptied ones is reached", async () => {
+      const { parts, kept } = await withSpaces([...many(MAX_KEPT_SPACES), last], [last]);
+      expect(await parts()).toEqual([[], [last]]);
+      // The export has no way on, and says that something is missing.
+      expect(await kept(ME)).toEqual({ kept: [], more: true });
+    });
+
+    test("each is in one part, whatever order the data server names them in, and no part looks at more than the most", async () => {
+      const keys = [...many(250), "Odd 1", "Odd 2"];
+      const { parts, spaces } = await withSpaces(keys.toReversed());
+      const looked: string[] = [];
+      const { readKeys } = spaces;
+      Object.assign(spaces, {
+        readKeys: (...asked: Parameters<typeof readKeys>) => (looked.push(asked[1]), readKeys(...asked)),
+      });
+      const found = await parts(() => Promise.resolve(expect(looked.splice(0)).toHaveLength(MAX_KEPT_SPACES)));
+      expect(found.flat()).toEqual(keys);
+    });
+
+    test("a deletion that begins or ends between two parts hides none", async () => {
+      const [begins, ends] = [key("p150"), key("p160")];
+      const { parts, deletions } = await withSpaces(many(250));
+      const begun = await deletions.begin(asUser(ME), ends);
+      const found = await parts(async (part) => {
+        if (part === 1) await deletions.begin(asUser(ME), begins);
+        if (part === 1) await deletions.end(ME, ends, begun);
+      });
+      expect(found[0]?.[0]).toBe(ends);
+      expect(new Set(found.flat())).toEqual(new Set(many(250)));
+      expect(found[1]).toContain(begins);
+    });
+
+    test("one made between two parts hides none, and is in the list asked for anew at the latest", async () => {
+      const [before, after] = [key("a-new"), key("zz-new")];
+      const { parts, put } = await withSpaces(many(150), [...many(150), before, after]);
+      const found = (await parts(() => Promise.all([put(before), put(after)]))).flat();
+      expect(found).toEqual([...many(150), after]);
+      expect((await parts()).flat()).toEqual([before, ...many(150), after]);
+    });
+
+    test("more unfinished deletions than one part holds are all listed, and the list ends", async () => {
+      const { parts, deletions } = await withSpaces([...many(230), last], [last]);
+      for (const at of many(230)) await deletions.begin(asUser(ME), at);
+      expect(new Set((await parts()).flat())).toEqual(new Set([...many(230), last]));
+    });
+
+    test("a key the member has no space under is only a place in the order", async () => {
+      const { listed } = await withSpaces(many(3));
+      expect((await listed(ME, `${key("p000")}x`)).listed.map((each) => each.key)).toEqual(many(3).slice(1));
+      expect(await listed(ME, "~")).toEqual({ listed: [], next: undefined });
+    });
+  });
+
   test("is listed, ended and deleted also when it is more than can be read, and its export is refused", async () => {
     const { store, spaces, kept, listed, stateOf, endWrites, delete: remove } = setup();
     await store.write(ME, NOTES, "k", { n: 1 }, always);
     Object.assign(spaces, { read: () => Promise.reject(new Error("too much")) });
     await expect(kept(ME)).rejects.toThrow("too much");
-    expect(await listed(ME)).toEqual({ listed: [{ key: NOTES_KEY, plugin: NOTES, deleting: false }], more: false });
+    expect(await listed(ME)).toEqual({ listed: [{ key: NOTES_KEY, plugin: NOTES, deleting: false }], next: undefined });
     expect(await stateOf(ME, NOTES)).toBe("kept");
     await endWrites(ME, NOTES);
     expect(await remove(asUser(ME), NOTES_KEY)).toBe("deleted");
-    expect(await listed(ME)).toEqual({ listed: [], more: false });
+    expect(await listed(ME)).toEqual({ listed: [], next: undefined });
   });
 
   test("throws, and never answers less, while the data server is away", async () => {

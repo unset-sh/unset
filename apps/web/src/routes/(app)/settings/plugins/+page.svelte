@@ -237,7 +237,7 @@
     {/each}
     {#if data.stored === null}
       <p class="text-sm">What plugins stored in your own account can't be read right now. Try again later.</p>
-    {:else if data.stored.length > 0 || data.moreStored}
+    {:else if data.stored.length > 0 || data.moreStored || data.storedAfter !== null}
       <section aria-labelledby="stored-title" class="flex flex-col gap-3">
         <h3 id="stored-title" class="font-medium">Stored by plugins</h3>
         <p class="text-sm">
@@ -245,15 +245,20 @@
         </p>
         {#if data.moreStored}
           <p class="text-sm">
-            There is more in your account than this list and your data export can show. Your account provider has all of
-            it.
+            There is more in your account than this part of the list and your data export can show. Your account
+            provider has all of it.
           </p>
         {/if}
+        {#if data.stored.length === 0}<p class="text-sm">Nothing is stored in this part.</p>{/if}
         {#each data.stored as stored (stored.key)}
           <form
             method="POST"
             autocomplete="off"
-            action={asOpened("?/deleteStored")}
+            action={asOpened(
+              data.storedAfter === null
+                ? "?/deleteStored"
+                : `?/deleteStored&after=${encodeURIComponent(data.storedAfter)}`,
+            )}
             use:enhance={saving}
             class="flex flex-wrap items-center justify-between gap-2"
           >
@@ -271,6 +276,11 @@
             >
           </form>
         {/each}
+        {#if data.nextStored !== null}
+          <Button variant="outline" class="self-start" href="?after={encodeURIComponent(data.nextStored)}"
+            >Show the next part</Button
+          >
+        {/if}
       </section>
     {/if}
     {#if plainConfirm !== null}

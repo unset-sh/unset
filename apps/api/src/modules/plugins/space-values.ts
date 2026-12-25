@@ -81,12 +81,13 @@ export type Writer = "member" | "plugins";
 export const VALUE_WRITES_PER_HOUR: Readonly<Record<Writer, number>> = { plugins: 100, member: 50 };
 
 /**
- * What `kept` and `listed` read of one member's spaces: another app with the grant can have made thousands, and the
- * answers are held in memory together. Far more than plugins could be installed.
+ * What `kept` and one part of `listed` read of one member's spaces: another app with the grant can have made thousands,
+ * and the answers are held in memory together. Far more than plugins could be installed.
  */
 export const MAX_KEPT_SPACES = 100;
 const MAX_KEPT_BYTES = 16 * 1024 * 1024;
 const READS_AT_ONCE = 4;
+const FIRST_DELETIONS = MAX_KEPT_SPACES - READS_AT_ONCE;
 /** After this no further space is read: web waits half a minute for an answer. */
 const KEPT_MS = 20_000;
 
@@ -197,13 +198,19 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
   };
 
   /**
-   * Each of the member's spaces that has something in it or a deletion unfinished, with what `look` found there, until
-   * `full`. `more`: not every space was looked at.
+   * Those of the member's spaces that have something in them or a deletion unfinished, with what `look` found there, until
+   * `full`: the first part of them, or the one that comes `after` a key. `more`: not every space was looked at. `next`
+   * is the key to go on after, and is there whenever there is more and `full` never said yes.
+   *
+   * The order is by the key alone, so that nobody misses a space for what happens between two parts. Unfinished deletions
+   * come before all others in the first part and have their place in that order as well: one that begins or ends
+   * meanwhile is at its place, and one listed first may be listed twice. A space made meanwhile at a place that was
+   * passed is in the list asked for anew.
    */
   const eachSpace = async <Found extends { readonly fence: Fence | null | undefined; readonly empty: boolean }>(
     member: Did,
     look: (key: string) => Promise<Found>,
-    full = () => false,
+    { after, full = () => false }: { readonly after?: string | undefined; readonly full?: () => boolean } = {},
   ) => {
     const inTime = within(KEPT_MS);
     const [keys, deleting] = await Promise.all([spaces.keys(member), deletions.keys(member)]);
@@ -211,20 +218,27 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
       const { fence, empty, ...held } = await look(key);
       return { empty, entry: { key, plugin: pluginOf(key), deleting: deleting.has(key) || fence === null, ...held } };
     };
-    // A deletion on record may have no space left, and can be finished only from this list: those come first. Then
-    // those a plugin can have, so spaces of any other name never crowd one out.
-    const ours = keys.filter((key) => pluginOf(key) !== null);
-    const all = [...new Set([...deleting, ...ours, ...keys])];
+    // Those a plugin can have come before the others, so spaces of any other name never crowd one out.
+    const isOurs = (key: string) => pluginOf(key) !== null;
+    const passed = (key: string) => after !== undefined && (isOurs(key) === isOurs(after) ? key <= after : isOurs(key));
+    // A deletion on record may have no space left, and can be finished only from this list.
+    const sorted = [...new Set([...keys, ...deleting])].toSorted();
+    const inOrder = [...sorted.filter(isOurs), ...sorted.filter((key) => !isOurs(key))];
+    // Some places are left for the order itself, or a part of deletions alone would have no key to go on after.
+    const first = after === undefined ? inOrder.filter((key) => deleting.has(key)).slice(0, FIRST_DELETIONS) : [];
+    const all = [...new Set([...first, ...inOrder.filter((key) => !passed(key))])];
     const wanted = all.slice(0, MAX_KEPT_SPACES);
     const looked: Awaited<ReturnType<typeof one>>[] = [];
     for (let from = 0; from < wanted.length && !full(); from += READS_AT_ONCE) {
       if (!(await inTime())) throw new Error("plugin space: not all read in time");
       looked.push(...(await Promise.all(wanted.slice(from, from + READS_AT_ONCE).map(one))));
     }
+    const more = looked.length < all.length;
     return {
       // An emptied space stays, since deleting it would let a late write land in the next one of its name.
       found: looked.filter(({ empty, entry }) => entry.deleting || !empty).map(({ entry }) => entry),
-      more: looked.length < all.length,
+      more,
+      next: more && looked.length > first.length ? looked.at(-1)?.entry.key : undefined,
     };
   };
 
@@ -261,18 +275,28 @@ export function createSpaceValues<Fence>({ spaces, deletions, countWrite }: Spac
           const whole = there.length === named.length;
           return { values, ...(whole ? {} : { whole }), fence: read?.fence, empty: named.length === 0 };
         },
-        () => bytes > MAX_KEPT_BYTES,
+        { full: () => bytes > MAX_KEPT_BYTES },
       );
       return { kept: found, more };
     },
 
-    /** As `kept`, without the values, so one with more in it than can be read is listed and can be deleted. */
-    listed: async (member: Did): Promise<{ readonly listed: readonly ListedValues[]; readonly more: boolean }> => {
-      const { found, more } = await eachSpace(member, async (key) => {
-        const read = await spaces.readKeys(member, key, 1);
-        return { fence: read?.fence, empty: read === null || read.keys.size === 0 };
-      });
-      return { listed: found, more };
+    /**
+     * As `kept`, without the values, so one with more in it than can be read is listed and can be deleted. In parts: with
+     * `next` there are more spaces, which are asked for `after` it, and a part may have nothing in it.
+     */
+    listed: async (
+      member: Did,
+      after?: string,
+    ): Promise<{ readonly listed: readonly ListedValues[]; readonly next: string | undefined }> => {
+      const { found, next } = await eachSpace(
+        member,
+        async (key) => {
+          const read = await spaces.readKeys(member, key, 1);
+          return { fence: read?.fence, empty: read === null || read.keys.size === 0 };
+        },
+        { after },
+      );
+      return { listed: found, next };
     },
 
     /** Whether this author's plugin has values of the member's, or a deletion of them is unfinished. */

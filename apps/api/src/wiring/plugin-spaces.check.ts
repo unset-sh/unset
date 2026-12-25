@@ -547,7 +547,7 @@ describe("values that are more than one listing takes", () => {
       expect(await spaces.change(did, key, beforeRemoval.fence, late)).toBe("superseded");
       expect(await left(did)).toMatchObject({ kind: "ok", value: much.count });
       expect(await values.state(did, NOTES)).toBe("kept");
-      expect(await values.listed(did)).toEqual({ listed: [{ key, plugin: NOTES, deleting: false }], more: false });
+      expect(await values.listed(did)).toEqual({ listed: [{ key, plugin: NOTES, deleting: false }], next: undefined });
 
       const beforeDeletion = await fenceOf(did, NOTES);
       expect(await values.delete(asUser(did), key)).toBe("deleted");
@@ -555,7 +555,7 @@ describe("values that are more than one listing takes", () => {
       expect(await left(did)).toMatchObject({ kind: "ok", value: 0 });
       expect(values.marked.size).toBe(0);
       expect(await values.state(did, NOTES)).toBe("none");
-      expect(await values.listed(did)).toEqual({ listed: [], more: false });
+      expect(await values.listed(did)).toEqual({ listed: [], next: undefined });
       const ofValues = asked.filter((path) => path.includes(sh.unset.plugin.value.$type));
       expect(ofValues.length).toBeGreaterThan(0);
       for (const path of ofValues) expect(path).toMatch(/space\.listRecords\?.*excludeValues=true/);
@@ -581,7 +581,7 @@ describe("values that are more than one listing takes", () => {
     const values = valuesOf(spaces, deletions);
     expect(await left(did)).toMatchObject({ kind: "ok", value: MANY.count - 190 });
     expect(await values.state(did, NOTES)).toBe("deleting");
-    expect(await values.listed(did)).toEqual({ listed: [{ key, plugin: NOTES, deleting: true }], more: false });
+    expect(await values.listed(did)).toEqual({ listed: [{ key, plugin: NOTES, deleting: true }], next: undefined });
     await expect(values.store.read(did, NOTES, "0")).rejects.toThrow("being deleted");
     expect(await spaces.change(did, key, under.fence, late)).toBe("superseded");
 

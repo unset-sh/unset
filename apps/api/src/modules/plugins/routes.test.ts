@@ -394,7 +394,7 @@ describe("what a plugin stored in the member's own data server", () => {
     expect((await call("PUT", "/me/plugins/hello", { ...install, kept: "use" })).status).toBe(204);
     expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
     expect(records.size).toBe(0);
-    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([MINE, THEIRS]);
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([THEIRS, MINE]);
     expect((await call("PUT", "/me/plugins/hello", { ...install, kept: "delete" })).status).toBe(204);
     // Another author's plugin of the same name is not touched.
     expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([THEIRS]);
@@ -414,10 +414,10 @@ describe("what a plugin stored in the member's own data server", () => {
     expect(await codeOf({ kept: "delete" })).toBe("removal_unfinished");
     expect(await codeOf({ again: true })).toBe("values_kept");
     expect(records.get("hello")?.enabled).toBe(false);
-    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([MINE, THEIRS]);
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([THEIRS, MINE]);
     expect(await codeOf({ again: true, kept: "use" })).toBe(204);
     expect(records.get("hello")?.enabled).toBe(true);
-    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([MINE, THEIRS]);
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([THEIRS, MINE]);
   });
 
   test("is listed and deleted with plugins switched off, after a fresh confirmation", async () => {
@@ -426,11 +426,25 @@ describe("what a plugin stored in the member's own data server", () => {
     const { call } = app({ inSpaces: values, running: false, gate: () => gate });
     const path = `/me/plugin-data/${encodeURIComponent(MINE)}`;
     expect((await call("DELETE", path)).status).toBe(403);
-    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([MINE, THEIRS]);
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([THEIRS, MINE]);
     gate = null;
     expect((await call("DELETE", path)).status).toBe(204);
     expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([THEIRS]);
     expect((await call("DELETE", `/me/plugin-data/${encodeURIComponent("never:did:web:unset.sh")}`)).status).toBe(404);
+  });
+
+  test("is listed in parts, each asked for with what the one before gave, and with no key that is none", async () => {
+    const { values, spaces } = await setUp();
+    // Emptied ones, which come before by their keys.
+    for (let n = 0; n < 120; n += 1) await spaces.open(ME, `hello:did:web:a${n}.example`);
+    const { call } = app({ inSpaces: values });
+    type Part = { data: { key: string }[]; more: boolean; next?: string };
+    const first = (await (await call("GET", "/me/plugin-data")).json()) as Part;
+    expect(first).toMatchObject({ data: [], more: true });
+    const rest = await call("GET", `/me/plugin-data?after=${encodeURIComponent(first.next ?? "")}`);
+    expect(await rest.json()).toMatchObject({ data: [{ key: THEIRS }, { key: MINE }], more: false });
+    for (const after of ["", "a b", "a/b", "a".repeat(513)])
+      expect((await call("GET", `/me/plugin-data?after=${encodeURIComponent(after)}`)).status).toBe(422);
   });
 
   describe("a write the plugin was allowed before the member took that back", () => {
