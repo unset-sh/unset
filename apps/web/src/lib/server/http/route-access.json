@@ -207,6 +207,7 @@
     "group": "public",
     "limit": "default",
     "maxBody": 1024,
+    "deadlineMs": 55000,
     "session": "required"
   },
   "/(app)/settings/appearance": {

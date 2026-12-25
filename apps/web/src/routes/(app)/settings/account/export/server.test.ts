@@ -39,7 +39,8 @@ beforeAll(async () => {
     const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
     return json({ did, expiresAt, email: "confirmed", legal: AGREED_VERSIONS });
   });
-  web = await startWeb({ BACKEND_URL: api.url });
+  // The other pages' limit at its shortest: an export has its own.
+  web = await startWeb({ BACKEND_URL: api.url, REQUEST_DEADLINE_MS: "5000" });
 }, 30_000);
 afterAll(async () => {
   await web.stop();
@@ -74,6 +75,14 @@ test("a member's own form gets everything as a dated file no cache keeps", async
   // Exactly this, with no indentation: around nested values it would outweigh the data many times over.
   expect(bytes.toString("utf8")).toBe(JSON.stringify(HELD));
 });
+
+test("an export that takes longer than a page may still arrives", async () => {
+  exporting = async () => {
+    await new Promise((done) => setTimeout(done, 6_000));
+    return json(HELD);
+  };
+  expect((await submit(ADA)).bytes.toString("utf8")).toBe(JSON.stringify(HELD));
+}, 15_000);
 
 test.each(["GET", "HEAD"])("%s asks the API for nothing and leaves the confirmation", async (method) => {
   for (const address of [EXPORT, naming(EXPORT, ADA)]) {

@@ -239,11 +239,14 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     session: "onboarding",
   },
   // The member's data export as a file. POST only, from their own window's empty form, so no link, preview or reload
-  // starts one. The answer runs no script.
+  // starts one. The answer runs no script. Reading the member's data server can take the API half a minute, and a file
+  // that comes too late has used up their confirmation. The deadline stays below the minute after which the API closes a
+  // silent connection (API_IDLE_TIMEOUT_S).
   "/(app)/settings/account/export": {
     group: "public",
     limit: "default",
     maxBody: 1024,
+    deadlineMs: 55_000,
     session: "required",
   },
   // The member's theme (a cookie in this browser) and their page's look (one small record). Both forms are a few short

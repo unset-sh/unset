@@ -8,7 +8,6 @@ import type { SessionsPort } from "../session/contracts.ts";
 import { problemOf } from "../../app-tests/test-deps/requests.ts";
 import type { MemberExport } from "./export.ts";
 import { HELD } from "./held.ts";
-import { createExportPlaces } from "./index.ts";
 
 describe("downloading the caller's data", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -88,7 +87,7 @@ describe("downloading the caller's data", () => {
 
 describe("exports at once", () => {
   /** The API with a member per letter and one confirmation each, whose gathering ends when the test says so. */
-  function waiting(waitMs: number) {
+  function waiting() {
     const gathering: { readonly end: () => void; readonly fail: () => void }[] = [];
     const confirmed = new Set(["a", "b", "c"]);
     let more = () => {};
@@ -111,10 +110,6 @@ describe("exports at once", () => {
             more();
           }),
       }),
-      undefined,
-      undefined,
-      undefined,
-      createExportPlaces(waitMs),
     );
     const send = async (member: string, signal?: AbortSignal) => {
       const init = { method: "POST", headers: { "x-member": member }, ...(signal === undefined ? {} : { signal }) };
@@ -130,7 +125,7 @@ describe("exports at once", () => {
   const ENDED = [401, "no_session"];
 
   test("a member's second is told busy at once, and a confirmation they made since is still there", async () => {
-    const { send, gathering, running, confirmed } = waiting(60_000);
+    const { send, gathering, running, confirmed } = waiting();
     const first = send("a");
     await running(1);
     confirmed.add("a");
@@ -140,28 +135,29 @@ describe("exports at once", () => {
     expect(await first).toEqual(ENDED);
   });
 
-  test("another member waits for the place, and is told busy with their confirmation there when it does not come", async () => {
-    const { send, gathering, running, confirmed } = waiting(50);
+  test("another member is told busy at once too, with their confirmation there for when the place is free", async () => {
+    const { send, gathering, running, confirmed } = waiting();
     const first = send("a");
     await running(1);
+    const asked = performance.now();
     expect(await send("b")).toEqual([503, "busy"]);
+    expect(performance.now() - asked).toBeLessThan(500);
     expect([confirmed.has("b"), gathering.length]).toEqual([true, 1]);
-    const next = send("b");
     gathering[0]?.end();
+    expect(await first).toEqual(ENDED);
+    const next = send("b");
     await running(2);
     gathering[1]?.end();
-    expect([await first, await next]).toEqual([ENDED, ENDED]);
+    expect(await next).toEqual(ENDED);
   });
 
   test("the place comes back after a refusal, a failure and a member who left", async () => {
-    const { send, gathering, running, confirmed } = waiting(60_000);
+    const { send, gathering, running, confirmed } = waiting();
     expect(await send("x")).toEqual([403, "passkey_required"]);
     const failing = send("a");
     await running(1);
     const leaving = new AbortController();
     const left = send("b", leaving.signal);
-    // In line by now: everything before the place answers at once.
-    await Bun.sleep(5);
     leaving.abort();
     await left;
     expect([confirmed.has("b"), gathering.length]).toEqual([true, 1]);

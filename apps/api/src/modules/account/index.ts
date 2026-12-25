@@ -129,7 +129,6 @@ export type AccountDeps = {
   readonly passkeys: Pick<PasskeysPort, "takeStepUp">;
   readonly authorizer: Authorizer;
   readonly exportOf: ExportPort;
-  readonly exportPlaces: ExportPlaces;
   readonly deletionRequests: DeletionRequestsPort;
 };
 
@@ -139,14 +138,13 @@ export type AccountDeps = {
  * of this process's 1 GB.
  */
 const EXPORTS_AT_ONCE = 1;
-/** How long an export waits for the place: well short of what web gives the whole call. */
-const EXPORT_WAIT_MS = 2_000;
 
-export type ExportPlaces = ReturnType<typeof createExportPlaces>;
-
-/** Runs a member's one export once the API has a place for it, or says why it did not. */
-export function createExportPlaces(waitMs = EXPORT_WAIT_MS) {
-  const places = createPlaces(EXPORTS_AT_ONCE, waitMs);
+/**
+ * Runs a member's one export in a place, or answers `busy` at once: a wait would come out of the time web gives the
+ * whole call, which the gathering may need, and a file that comes too late has used up the confirmation.
+ */
+function createExportPlaces() {
+  const places = createPlaces(EXPORTS_AT_ONCE, 0);
   const alone = createOneEach();
   return <T>(member: string, signal: AbortSignal, work: () => Promise<T>): Promise<Taken<T>> =>
     alone(member, () => within(places, signal, async () => ({ ok: true, value: await work() })));
@@ -159,9 +157,9 @@ export function plugin({
   passkeys,
   authorizer,
   exportOf,
-  exportPlaces,
   deletionRequests,
 }: AccountDeps) {
+  const exportPlaces = createExportPlaces();
   return new Elysia({ name: "account" })
     .use(authz({ sessions, authorizer }))
     .post(
