@@ -7,7 +7,10 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Did } from "../shared/identity/index.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { sessionOver } from "../libs/atproto/pds/test-session.ts";
+import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
+import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
+import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createDatabase, type Database } from "../libs/postgres/create.ts";
 import { LockNamespace, lockNumber, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createNotificationChoices } from "../libs/postgres/notification-choices.ts";
@@ -16,6 +19,7 @@ import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-data
 import { END_LEASES } from "../libs/postgres/test-locks.ts";
 import { createChatBlocks, type Localpart } from "../domains/chat/account.ts";
 import { parseTarget } from "../modules/bookmarks/targets.ts";
+import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
 import { wireBookmarks } from "./bookmarks.ts";
 import { wireGraph } from "./graph.ts";
 import { silent } from "./test-member-grants.ts";
@@ -26,6 +30,7 @@ const THIRD = "did:plc:kkkkkkkkkkkkkkkkkkkkkkkk" as Did;
 /** Ends every connection that holds an advisory lock, as a database that restarts would. */
 const CUT_LOCKS = `SELECT count(pg_terminate_backend(pid)) FROM pg_locks WHERE locktype = 'advisory' AND granted
   AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
+const PROFILE_CID = "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm";
 let members = 0;
 
 let postgres: TestPostgres;
@@ -71,6 +76,11 @@ function copy(
     tokenSetRemains: async () => true,
     log: silent,
   });
+  const identity = {
+    handleOf: async () => ({ status: "unknown" }),
+    pdsOf: async () => new URL("https://pds.example"),
+    resolve: async () => Promise.reject(new Error("no directory")),
+  };
   const stores = {
     ...database,
     config: { WEB_ORIGIN: "http://127.0.0.1:8080" },
@@ -80,11 +90,13 @@ function copy(
     valkey: undefined,
     notificationStore: {},
     memberUser: async () => null,
-    identity: {
-      handleOf: async () => ({ status: "unknown" }),
-      pdsOf: async () => new URL("https://pds.example"),
-      resolve: async () => Promise.reject(new Error("no directory")),
-    },
+    identity,
+    publicProfiles: createPublicProfiles({
+      fetch: async () => Promise.reject(new Error("no public records")),
+      identity,
+      index: createAppviewIndex(database.pool),
+      covers: () => true,
+    }),
   } as never;
   const wired = wireGraph(
     stores,
@@ -128,12 +140,25 @@ async function overtaken(
 
 const newMember = () => `did:plc:${"cdefghijlmnopqrstuvwxyz234567".charAt((members += 1) - 1).repeat(24)}` as Did;
 const OK = { ok: true };
-/** Has `did` signed in here, so others may follow them. */
-const keepsSignIn = (did: Did) =>
-  postgres.sql(
-    name,
-    `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
-  );
+/** Has the index hear of `did` and their profile, so others may follow them. */
+async function keepsProfile(did: Did) {
+  const { apply } = await createIndexWriter(await postgres.connectAs(name, "indexer")).takeTurn(async () => true);
+  await apply({ id: 1, type: "identity", did, handle: "other.test", active: true, status: "active" });
+  const write = {
+    action: "create",
+    cid: PROFILE_CID,
+    value: { $type: PROFILE_COLLECTION, displayName: "Other" },
+  } as const;
+  await apply({
+    id: 2,
+    type: "record",
+    did,
+    collection: PROFILE_COLLECTION,
+    rkey: "self",
+    rev: "3n3nteahpxc2d",
+    write,
+  });
+}
 
 test("an unblock that arrives late does not lift a newer block", async () => {
   const world = servers();
@@ -294,7 +319,7 @@ test("a follow that was already sent does not come back once it was ended", asyn
   const world = servers();
   const [first, second] = [copy(world), copy(world)];
   const [me, other] = [newMember(), newMember()];
-  await keepsSignIn(other);
+  await keepsProfile(other);
   expect(await first.graph.ask(me, other, "follow")).toMatchObject(OK);
   expect(await first.graph.end(me, other, "follow")).toMatchObject(OK);
   const again = await outrun(

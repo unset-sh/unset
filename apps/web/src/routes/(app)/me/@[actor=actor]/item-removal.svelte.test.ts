@@ -5,7 +5,12 @@ import { expect, test, vi } from "vitest";
 import Page from "./+page.svelte";
 
 vi.mock("$app/state", () => ({
-  page: { url: new URL("https://unset.test/me/@ada.unset.test"), params: { actor: "ada.unset.test" }, route: {} },
+  page: {
+    url: new URL("https://unset.test/me/@ada.unset.test"),
+    params: { actor: "ada.unset.test" },
+    route: {},
+    data: {},
+  },
 }));
 
 type Props = Parameters<typeof Page>[1];
