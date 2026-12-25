@@ -80,5 +80,3 @@ function stateOf(queue: ValkeyClient): () => Promise<QueueState> {
     return state === "away" && tooOld ? "too_old" : state;
   };
 }
-
-export type Valkeys = ReturnType<typeof createValkeys>;
