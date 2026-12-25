@@ -208,7 +208,7 @@ export type OAuthClientOptions = {
   readonly signingKeyset?: Secret;
   readonly stateStore: SavedStore<SavedState>;
   readonly sessionStore: SavedStore<SavedSession>;
-  /** The advisory lock (src/libs/postgres/lock.ts createRequestLock), so two replicas never spend one refresh. */
+  /** The advisory lock (src/libs/postgres/lock.ts createRequestLock), held until the refresh ends, so two processes never spend one refresh. */
   readonly requestLock: RuntimeLock;
   /**
    * The lock for unset's grants on communities (`clientFor`), outside any member's sign-in scope: an erasure revokes

@@ -279,6 +279,35 @@ describe("advisory lock", () => {
     ).toBe("recovered");
   });
 
+  test("oauth_request_lock_holds_past_the_idle_deadline", async () => {
+    const a = await replica();
+    const b = await replica();
+    let started = (): void => undefined;
+    const holding = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const events: string[] = [];
+    // With holdMs 200 the idle transaction deadline is 5200 ms. A token refresh waits on the PDS and can
+    // outlast that; the second replica must not refresh the same grant while the first is still in flight.
+    const first = createRequestLock(a.lock, { holdMs: 200 })(`@atproto-oauth-client-${DID}`, async () => {
+      events.push("first started");
+      started();
+      await sleep(5700);
+      events.push("first finished");
+      return "first";
+    });
+    await holding;
+    const second = createRequestLock(b.lock, { holdMs: 200, waitMs: 8000 })(
+      `@atproto-oauth-client-${DID}`,
+      async () => {
+        events.push("second started");
+        return "second";
+      },
+    );
+    expect(await Promise.all([first, second])).toEqual(["first", "second"]);
+    expect(events).toEqual(["first started", "first finished", "second started"]);
+  }, 15_000);
+
   test("adapter_shape", async () => {
     const { lock } = await replica();
     const requestLock = createRequestLock(lock);
