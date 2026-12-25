@@ -41,7 +41,10 @@
   );
   const capabilities = $derived(data.capabilities ?? { categories: [], languages: [], freshness: [], safeSearch: [] });
   let sourceQuery = $state("");
-  const matchesSource = (name: string) => name.toLocaleLowerCase().includes(sourceQuery.trim().toLocaleLowerCase());
+  const sought = $derived(sourceQuery.trim().toLocaleLowerCase());
+  /** By the name shown, or by the search server's own. */
+  const matchesSource = (name: string) =>
+    [name, searchEngineLabel(name)].some((each) => each.toLocaleLowerCase().includes(sought));
   const sourceGroups = $derived(
     Object.entries(SEARCH_CATEGORIES)
       .map(([category, label]) => ({
@@ -166,7 +169,7 @@
                 placeholder="Search source names"
               /></Field.Field
             >
-            {#if sourceQuery.trim() && !sourceGroups.some( (group) => group.engines.some( (engine) => matchesSource(engine.name) ) )}<p
+            {#if sought && !sourceGroups.some((group) => group.engines.some((engine) => matchesSource(engine.name)))}<p
                 role="status"
                 class="text-sm text-muted-foreground"
               >
@@ -177,7 +180,7 @@
                 <details
                   class="rounded-md border"
                   hidden={!group.engines.some((engine) => matchesSource(engine.name))}
-                  open={sourceQuery.trim() !== ""}
+                  open={sought !== ""}
                 >
                   <summary class="cursor-pointer px-4 py-3 font-medium"
                     >{group.label} <span class="text-sm text-muted-foreground">({group.engines.length})</span></summary
