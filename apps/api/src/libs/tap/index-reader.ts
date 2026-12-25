@@ -113,9 +113,9 @@ export function createIndexReader(options: IndexReaderOptions) {
 
   /**
    * Looks whether Tap does follow members who are back. A removal it was too slow to answer may happen after they were
-   * added, so they are added again when it does not. Nobody is let go before Tap has read their whole repo, something of
-   * it, and says up to which revision, something of
-   * it has come in here and ten minutes have gone by. A removal even later goes unnoticed until the member's next write.
+   * added, so they are added again when it does not. Nobody is let go before Tap has read their whole repo and
+   * says up to which revision, something of it has come in here and ten minutes have gone by. A removal even later goes
+   * unnoticed until the member's next write.
    */
   async function checkBack(signal: AbortSignal): Promise<void> {
     const round = AbortSignal.any([signal, AbortSignal.timeout(options.returnCheckMs ?? RETURN_CHECK_MS)]);
