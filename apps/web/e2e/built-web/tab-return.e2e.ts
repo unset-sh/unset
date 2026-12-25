@@ -29,6 +29,14 @@ test.afterEach(() => context.close());
 const FORM = "/communities/new";
 const TYPED = "Typed and not saved";
 const words = () => tab.getByRole("textbox", { name: "Description" });
+/**
+ * Opens a page and waits until its scripts run: only they write the search field's shortcut. Before that a link opens a
+ * document, and the shell takes the bell for as new as the moment it starts, whatever the clock said when it was read.
+ */
+async function open(path: string) {
+  await tab.goto(ORIGIN + path);
+  await expect(tab.getByText(/^(⌘|Ctrl)$/).first()).toBeVisible();
+}
 /** The shell's own read of the page, and what SvelteKit asks when that fails. */
 const DATA = /__data\.json\?.*invalidated=(01|1$)/;
 /** Long enough for the bell to be old, and for a page that was given up to be gone. */
@@ -45,7 +53,7 @@ const FAILURES = {
 
 for (const [what, { cut, mend }] of Object.entries(FAILURES)) {
   test(`a tab shown again while ${what} keeps its page and words, and reads again once it can`, async () => {
-    await tab.goto(ORIGIN + FORM);
+    await open(FORM);
     await words().fill(TYPED);
     await later();
     await cut();
@@ -66,7 +74,7 @@ for (const [what, { cut, mend }] of Object.entries(FAILURES)) {
 
 /** Opens the form by its link with an old bell, whose read waits until the words are typed and `then` was done. */
 async function typedDuringRead(then: () => Promise<unknown> | void) {
-  await tab.goto(`${ORIGIN}/communities`);
+  await open("/communities");
   await later();
   let go = () => {};
   const typed = new Promise<void>((done) => (go = done));
@@ -104,7 +112,7 @@ test("a session found ended by the bell's read waits for the member's next actio
 });
 
 test("a tab shown again after its session ended still leaves for the signed-out page", async () => {
-  await tab.goto(ORIGIN + FORM);
+  await open(FORM);
   await words().fill(TYPED);
   await later();
   members.endSessions();
