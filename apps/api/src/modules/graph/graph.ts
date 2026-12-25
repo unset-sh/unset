@@ -24,7 +24,7 @@ import { createFriendships, type Missing } from "./friendships.ts";
 import { createInbox, endingsIn, type Fetched, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
 import { readPlace } from "./place.ts";
 import { createPublisher } from "./publish.ts";
-import { createRemovals, type Removed } from "./removals.ts";
+import { type Begun, createRemovals, type Removed } from "./removals.ts";
 import {
   CHANGED,
   fail,
@@ -232,9 +232,22 @@ export function createGraph(ports: GraphPorts) {
     // It lets nobody in, so it settles nothing.
     no: lettingIn("end_friendship", publishing(graph.answer)),
   } as const;
-  const decline = removals.decline(endingWith);
+  const declined = removals.declined(endingWith);
   const approving = reading(friendships.approving);
-  const isThere = reading(friendships.isThere);
+  /**
+   * Records a no to the request `shown`. Only reading one without an id tells whether it is still that one, and a yes to
+   * one does not say which it is to. So it is read in the turn in which the no is recorded: every yes takes a turn too,
+   * and one from before is then to no later request. What cannot be known changes nothing.
+   */
+  const decline = async (me: Did, other: Did, shown: string, yes: string | undefined) => {
+    const note = async (): Promise<Outcome<Begun, Failure | Changed>> => {
+      const begun = await removals.decline(me, other, shown, yes);
+      return begun === null ? fail("failed") : { ok: true, value: begun };
+    };
+    if (idShown(shown) !== undefined) return note();
+    const noteThere = async () => ((await friendships.isThere(me, other, shown)) ? note() : CHANGED);
+    return locked(noteThere, { removal: true, other })(me);
+  };
   /**
    * Answers the friend request the member was `shown`, as the inbox names it, and no other one of `other`'s
    * (`friendship_changed`). A no to one with an id holds in any case: `waiting` when the member's server is still to be told.
@@ -246,12 +259,6 @@ export function createGraph(ports: GraphPorts) {
     shown: string,
   ): Promise<Outcome<Removed | undefined, Failure | Changed>> => {
     if (approved) return answers.yes(me, other, true, shown);
-    // Only reading a request without an id tells whether it is still the one that was shown, and a yes to one does not say
-    // which it is to. What cannot be known changes nothing; once it is read here, a yes from before is this no's to take back.
-    if (idShown(shown) === undefined) {
-      const there = await isThere(me, other, shown);
-      if (!there.ok || !there.value) return CHANGED;
-    }
     const isToAnother = (yes: { readonly yes: unknown } | null) => yes === null || !isYesToShown(yes.yes, shown);
     // Before the lock: the graph job may hold it, about to finish the yes that this takes back.
     let yes = await approving(me, other);
@@ -262,7 +269,9 @@ export function createGraph(ports: GraphPorts) {
       if (yes.ok && (yes.value === null || (said.failure !== "failed" && isToAnother(yes.value)))) return said;
     }
     if (!yes.ok && yes.failure !== "pds_unreachable") return yes;
-    const done = await decline(me, other, shown, yes.ok ? idOf(yes.value?.yes) : undefined);
+    const noted = await decline(me, other, shown, yes.ok ? idOf(yes.value?.yes) : undefined);
+    if (!noted.ok) return noted;
+    const done = await declined(me, other, noted.value);
     return done.ok && !done.value.waiting ? OK : done;
   };
   // A block ends the member's own follow and friendship too, each finished as when they end only that.

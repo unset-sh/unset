@@ -996,9 +996,10 @@ export function createFriendships({
     const jobs = listed.value.filter(({ value }) => field(value, "subject") === other);
     const left = await readRequest(reader, me, other);
     const shown = ended.record?.request;
-    // Only reading it tells whether a request without an id is still the one that was shown.
-    if (!left.ok && left.reason === "unavailable" && shown !== undefined && idShown(shown) === undefined)
-      return fail("pds_unreachable");
+    // Only reading it tells whether a request without an id is still the one that was shown, so the no waits until then.
+    const hasNoId = shown !== undefined && idShown(shown) === undefined;
+    if (hasNoId && !left.ok && left.reason !== "not_found")
+      return fail(left.reason === "unavailable" ? "pds_unreachable" : "failed");
     const lies = left.ok && shown !== undefined && shownAs(left) === shown;
     const isToAnother = ({ value }: Job) => shown !== undefined && !isYesToShown(value, shown);
     const approvals = jobs.filter(
@@ -1021,7 +1022,8 @@ export function createFriendships({
       typeof last === "string" &&
       !madeSince(askedAt, last) &&
       !(lies && idOf(noted.value?.value) !== nameOf(left.ok ? left.value : undefined));
-    const replaced = left.ok && shown !== undefined && !lies;
+    // A no by its time alone could be to a later one, so there is none to a request without an id that is gone.
+    const replaced = (left.ok || hasNoId) && shown !== undefined && !lies;
     if (!replaced && !isNoted) {
       const no =
         shown === undefined
@@ -1142,9 +1144,9 @@ export function createFriendships({
   }
 
   /** Whether the request `other` left in `me`'s inbox is the one `shown`; false as well when that cannot be read. */
-  async function isThere(me: Did, other: Did, shown: string): Promise<Outcome<boolean>> {
+  async function isThere(me: Did, other: Did, shown: string): Promise<boolean> {
     const left = await readRequest(reader, me, other);
-    return { ok: true, value: left.ok && shownAs(left) === shown };
+    return left.ok && shownAs(left) === shown;
   }
 
   /** Marks the request `other` left in `me`'s inbox as answered, with a no. */

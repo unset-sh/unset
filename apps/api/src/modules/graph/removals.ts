@@ -15,6 +15,9 @@ export const MEANT_PATIENCE_MS = 2_000;
 /** `waiting`: nobody gets in any more, and a data server is still to be told, or has another record by now. */
 export type Removed = { readonly waiting: boolean };
 
+/** What a member ended, recorded and still to be finished. */
+export type Begun = NonNullable<Awaited<ReturnType<Context["ended"]["begin"]>>>;
+
 type Finisher = {
   /** Takes whoever loses access off each list there is, one failing or not. */
   readonly off: (ended: Ended) => Promise<Outcome>;
@@ -135,7 +138,6 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
   const settled = async (each: Ended): Promise<Outcome> =>
     (await ended.clear(each)) || (await standing(each)) === undefined ? OK : fail("failed");
 
-  type Begun = NonNullable<Awaited<ReturnType<typeof ended.begin>>>;
   type Locked = (work: (me: Did) => Promise<Outcome>) => (me: Did) => Promise<Outcome>;
   /**
    * `own`: for what only the member's own server is asked, or everything unless `apart`: then what waits for the other
@@ -254,26 +256,29 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
    * A no to `other`'s request that cannot simply be written: a yes of the member's is still under way, or their server is
    * away. It is recorded and finished as the end of a friendship is, so it holds at once, also against the graph job. What
    * an earlier end waits for is kept with it. `request`: the one it is to, as the page showed it; `yes`: the friendship
-   * that a yes under way would make.
+   * that a yes under way would make. Null when it could not be recorded; `declined` finishes it.
    */
-  const decline =
+  const decline = async (me: Did, other: Did, request: string, yes: string | undefined): Promise<Begun | null> => {
+    const action = "end_friendship";
+    const before = await standing({ actor: me, other, action }).catch(() => null);
+    if (before === null) return null;
+    const meant =
+      before === undefined
+        ? { at: "", ...(yes === undefined ? {} : { id: yes }) }
+        : (before.record ?? { at: before.askedAt });
+    return begin([action], me, other, undefined, { [action]: { ...meant, declined: true, request } });
+  };
+  const declined =
     (turns: (other: Did) => Turns) =>
-    async (me: Did, other: Did, request: string, yes: string | undefined): Promise<Outcome<Removed>> => {
-      const action = "end_friendship";
-      const before = await standing({ actor: me, other, action }).catch(() => null);
-      if (before === null) return fail("failed");
-      const meant =
-        before === undefined
-          ? { at: "", ...(yes === undefined ? {} : { id: yes }) }
-          : (before.record ?? { at: before.askedAt });
-      const begun = await begin([action], me, other, undefined, { [action]: { ...meant, declined: true, request } });
-      if (begun === null) return fail("failed");
+    async (me: Did, other: Did, begun: Begun): Promise<Outcome<Removed>> => {
       const done = await complete(begun, me, turns(other));
       // The no is through; what is left is what waited before it.
       const waits =
-        done.ok && done.value.waiting && (await standing({ actor: me, other, action }))?.state !== "conflict";
+        done.ok &&
+        done.value.waiting &&
+        (await standing({ actor: me, other, action: "end_friendship" }))?.state !== "conflict";
       return done.ok ? { ok: true, value: { waiting: waits } } : done;
     };
 
-  return { finishAll, settleAll, finishFirst, settled, begin, complete, remove, decline };
+  return { finishAll, settleAll, finishFirst, settled, begin, complete, remove, decline, declined };
 }

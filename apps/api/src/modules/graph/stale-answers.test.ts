@@ -28,10 +28,10 @@ async function askAnew({ graph }: World) {
 }
 const prefer = (w: World, friendRequests: string) =>
   w.own.set(`${A} sh.unset.preferences self`, { privacy: { friendRequests } });
-/** Nobody reads B's repo until the function this answers is called. */
-function away({ ports }: World): () => void {
+/** Nobody reads B's repo until the function this answers is called: each try comes to `reason`. */
+function away({ ports }: World, reason: "unavailable" | "forbidden" | "not_found" = "unavailable"): () => void {
   const reader = { ...ports.reader };
-  const none = () => Promise.resolve({ ok: false, reason: "unavailable" } as const);
+  const none = () => Promise.resolve({ ok: false, reason } as const);
   Object.assign(ports.reader, { read: none, list: none });
   return () => void Object.assign(ports.reader, reader);
 }
@@ -307,6 +307,89 @@ describe.each([
     expect(await w.graph.answer(A, B, true, second)).toEqual(DONE);
     expect(friends(w)).toEqual([B]);
   });
+
+  test("a no to a request without an id does not reach the yes to one that replaces it while the no is on its way", async () => {
+    const w = world(true, portable);
+    // One turn at a time, as every replica takes them.
+    let turn: Promise<unknown> = Promise.resolve();
+    const serialize = <T>(_me: string, work: () => Promise<T>): Promise<T> => {
+      const mine = turn.then(work);
+      turn = mine.catch(() => undefined);
+      return mine;
+    };
+    const ports = { ...w.ports, serialize };
+    const leave = (createdAt: string) =>
+      w.spaces.set(`${inboxOf(A)} ${B} ${FRIEND_REQUEST} self`, { $type: FRIEND_REQUEST, subject: A, createdAt });
+    leave("2026-12-01T00:00:00.000Z");
+    const first = await waiting(w);
+    const reader = { ...w.ports.reader };
+    let yes: Promise<unknown> | undefined;
+    // Right after the no has read the request it is to, B replaces it and A says yes to the new one, which has to wait.
+    w.ports.reader.read = async (...args) => {
+      const found = await reader.read(...args);
+      if (yes === undefined && args[3] === FRIEND_REQUEST) {
+        leave("2026-12-02T00:30:00.000Z");
+        Object.assign(w.ports.reader, reader);
+        const members = { ...w.ports.members };
+        w.ports.members.add = () => Promise.resolve(AWAY);
+        yes = waiting(w)
+          .then((second) => createGraph(ports).answer(A, B, true, second))
+          .finally(() => Object.assign(w.ports.members, members));
+        await Promise.race([yes, Bun.sleep(20)]);
+      }
+      return found;
+    };
+    await createGraph(ports).answer(A, B, false, first);
+    await yes;
+    await w.graph.reconcile(A);
+    // Accepted, or still there to be answered where the yes was refused: never declined.
+    if (friends(w).length === 0) expect(await w.graph.answer(A, B, true, await waiting(w))).toEqual(DONE);
+    expect(friends(w)).toEqual([B]);
+  });
+
+  test.each(["unavailable", "forbidden"] as const)(
+    "a no that waits stays until the request without an id can be read again, when that is %s",
+    async (reason) => {
+      const w = world(true, portable);
+      const leave = (createdAt: string) =>
+        w.spaces.set(`${inboxOf(A)} ${B} ${FRIEND_REQUEST} self`, { $type: FRIEND_REQUEST, subject: A, createdAt });
+      leave("2026-12-01T00:00:00.000Z");
+      const first = await waiting(w);
+      const ownBack = ownAway(w);
+      expect(await createGraph(w.ports).answer(A, B, false, first)).toEqual({ ok: true, value: { waiting: true } });
+      ownBack();
+      const back = away(w, reason);
+      await w.graph.reconcile(A);
+      expect(await w.ports.ended.between(A, B)).toHaveLength(1);
+      back();
+      await w.graph.reconcile(A);
+      expect(await w.ports.ended.between(A, B)).toEqual([]);
+      expect(await shown(w)).toBeUndefined();
+    },
+  );
+
+  test.each([
+    ["refused", "forbidden"],
+    ["gone", "not_found"],
+  ] as const)(
+    "a no that waits, its request without an id %s when it is looked at, hides no later one",
+    async (_w, reason) => {
+      const w = world(true, portable);
+      const leave = (createdAt: string) =>
+        w.spaces.set(`${inboxOf(A)} ${B} ${FRIEND_REQUEST} self`, { $type: FRIEND_REQUEST, subject: A, createdAt });
+      leave("2026-12-01T00:00:00.000Z");
+      const first = await waiting(w);
+      const ownBack = ownAway(w);
+      expect(await createGraph(w.ports).answer(A, B, false, first)).toEqual({ ok: true, value: { waiting: true } });
+      ownBack();
+      const back = away(w, reason);
+      await w.graph.reconcile(A);
+      back();
+      leave("2026-12-01T00:00:01.000Z");
+      await w.graph.reconcile(A);
+      expect(await waiting(w)).not.toBe(first);
+    },
+  );
 
   test("whatever id somebody chose, a no that waits fits in its row", async () => {
     const w = world(true, portable);
