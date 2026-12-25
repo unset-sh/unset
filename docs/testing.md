@@ -111,10 +111,11 @@ A failed run keeps the Playwright results and the stack's logs as the `full-stac
   and the Messages box on a phone. The missing finger drag for text-card blocks is marked `test.fail`.
 
 `bun run e2e:built-web` (`e2e/built-web/`, a Playwright configuration of its own) needs no stack: it runs the built web
-server with a stand-in API, signs in as two accounts from two tabs of one browser, signs out in one tab while others
-are open, and looks that nothing moves for a member who asked for less motion and that nothing lies over a button on a
-card in the page editor. Its passkey test (`passkeys.e2e.ts`) also needs a Postgres (`PGHOST`, `PGUSER`, as the API's
-tests do): there Chromium's virtual authenticators answer the API's own passkey routes, not a stand-in.
+server with a stand-in API, signs in as two accounts from two tabs of one browser, signs out in one tab while others are
+open, cuts the connection as a tab with typed words is shown again, and looks that nothing moves for a member who asked
+for less motion and that nothing lies over a button on a card in the page editor. Its passkey test (`passkeys.e2e.ts`)
+also needs a Postgres (`PGHOST`, `PGUSER`, as the API's tests do): there Chromium's virtual authenticators answer the
+API's own passkey routes, not a stand-in.
 
 `bun run e2e:web-and-api` (`e2e/web-and-api/`, a third Playwright configuration, approved by Alex on 2026-12-24) builds
 web and runs ten journeys through the real web server and API, each in a real browser: sign-in, two accounts, two late

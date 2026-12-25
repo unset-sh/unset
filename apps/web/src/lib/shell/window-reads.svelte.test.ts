@@ -39,6 +39,11 @@ test("a window keeps its own member's data while another is signed in, and reads
   await tick();
   expect(screen.getByRole("alert")).toHaveTextContent("signed in to another account");
   expect(screen.getByRole("button", { name: "Reload page" })).toBeInTheDocument();
+  // The shell's own read finding nobody there does not say that the first member is back.
+  server.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  expect((await fetch(PAGE.replace("=101", "=010"))).status).toBe(200);
+  await tick();
+  expect(screen.getByRole("alert")).toBeInTheDocument();
   // Another page is not this window's to draw: SvelteKit opens it as a new document.
   expect((await fetch(at("/settings/privacy/__data.json?x-sveltekit-invalidated=001"))).status).toBe(409);
   expect((await fetch(new Request(at("/search/people?q=ali")))).status).toBe(409);
@@ -59,4 +64,35 @@ test("a window keeps its own member's data while another is signed in, and reads
     false,
     false,
   ]);
+});
+
+const SKIPS = { type: "data", nodes: [{ type: "skip" }, { type: "skip" }, { type: "skip" }] };
+const data = (nodes: unknown[]) => async () => new Response(`${JSON.stringify({ type: "data", nodes })}\n`);
+test.each([
+  ["cannot reach the server", async () => Promise.reject(new TypeError("Failed to fetch"))],
+  ["is answered 503", async () => new Response("unavailable", { status: 503 })],
+  ["is answered by something else than page data", async () => new Response("<p>Sign in to this network</p>")],
+  ["fails in a load", data([null, { type: "error", error: { message: "x" } }, null])],
+  ["leads elsewhere", async () => new Response('{"type":"redirect","location":"/login"}')],
+])("the shell's own read leaves the page as it is when it %s; one the member asked for does not", async (_, answer) => {
+  vi.stubGlobal("fetch", vi.fn(answer));
+  guardReads();
+  openFor(ADA);
+  const read = async (mask: string, page = "/settings/blocked/__data.json?tab=muted+people&") => {
+    const given = await fetch(at(`${page}x-sveltekit-invalidated=${mask}`)).catch(() => undefined);
+    return given === undefined ? "failed" : await given.text();
+  };
+  expect(JSON.parse(await read("010"))).toEqual(SKIPS);
+  // A refresh after the member's own form, and the page a link leads to.
+  expect(await read("111")).not.toContain("skip");
+  expect(await read("010", "/settings/privacy/__data.json?")).not.toContain("skip");
+});
+
+test("the shell's own read that is answered is given to the page", async () => {
+  const nodes = [null, { type: "data", data: [{ bell: 1 }, 2], uses: {} }, { type: "skip" }];
+  vi.stubGlobal("fetch", data(nodes));
+  guardReads();
+  openFor(ADA);
+  const given = await fetch(at("/settings/blocked/__data.json?tab=muted+people&x-sveltekit-invalidated=010"));
+  expect(await given.json()).toEqual({ type: "data", nodes });
 });

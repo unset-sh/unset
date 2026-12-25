@@ -59,6 +59,7 @@ export async function startMembers() {
         const style = { accent: "default", typography: "default" };
         return json({ ...BEN, visibility: "public", style, cards: state.cards, search: { indexable: false } });
       }
+      if (path === "/communities/handle-domain") return json({ domain: "groups.example.com" });
       const member = members.get(token ?? "");
       if (member === undefined) return problem(401, "no_session");
       if (path === "/auth/sign-out") {

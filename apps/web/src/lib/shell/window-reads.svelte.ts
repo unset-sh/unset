@@ -31,9 +31,30 @@ function unchanged(url: URL): Response {
 }
 
 /**
+ * Whether a data read is the app shell's own (routes/(app)/+layout.svelte): its layout is read again and the root's is
+ * not. A page being opened leaves the shell as it is, and a refresh after a form reads the root's again too.
+ */
+const isShells = (url: URL): boolean => (url.searchParams.get(NODES_PARAM) ?? "").startsWith("01");
+
+/** Whether SvelteKit can show this answer on the page it is of: no refusal, no failed load and no other address. */
+async function hasPageData(answer: Response): Promise<boolean> {
+  if (!answer.ok) return false;
+  try {
+    // The first line has every part; the rest is what they still wait for.
+    const [first = ""] = (await answer.clone().text()).split("\n");
+    const { type, nodes } = JSON.parse(first) as { type?: string; nodes?: ({ type: string } | null)[] };
+    return type === "data" && nodes !== undefined && nodes.every((node) => node?.type !== "error");
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Wraps `window.fetch` once, when SvelteKit's client starts. A refused read of the page on screen leaves it as it is,
- * typed words included. Any other refused read is given back as refused: SvelteKit then opens a link as a new document,
- * which is the new member's.
+ * typed words included. So does a shell's own read that fails, which the member did not ask for: SvelteKit would load
+ * the whole page again (`load_root_error_page`), or follow a redirect. What they do next meets the failure itself.
+ * Any other refused read is given back as refused: SvelteKit then opens a link as a new document, which is the new
+ * member's.
  */
 export function guardReads(): void {
   const send = window.fetch.bind(window);
@@ -48,14 +69,23 @@ export function guardReads(): void {
 
     const headers = new Headers(init?.headers ?? request?.headers);
     headers.set(OPENED_FOR_HEADER, openedFor);
-    const answer = await send(input, { ...init, headers });
     const pageData = url.pathname.endsWith(DATA_SUFFIX);
+    const onScreen = pageData && pageOf(url) === pageOf(page.url);
+    const unasked = onScreen && isShells(url);
+    let answer: Response;
+    try {
+      answer = await send(input, { ...init, headers });
+    } catch (cause) {
+      if (unasked) return unchanged(url);
+      throw cause;
+    }
     if (answer.status !== 409 || (await answer.clone().text()).trim() !== "account.changed") {
+      if (unasked && !(await hasPageData(answer))) return unchanged(url);
       if (answer.ok && pageData) refused = false;
       return answer;
     }
     refused = true;
-    return pageData && pageOf(url) === pageOf(page.url) ? unchanged(url) : answer;
+    return onScreen ? unchanged(url) : answer;
   };
   window.fetch = Object.assign(guarded, send);
 }
