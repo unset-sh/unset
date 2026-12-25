@@ -6,6 +6,8 @@ import { type BlobRef, isCidForBytes, parseCidSafe } from "@atproto/lex-data";
 import { jsonToLex, lexToJson } from "@atproto/lex-json";
 
 export * as sh from "./gen/sh.ts";
+/** The protocol's own syntax of a handle, in either case (atproto.com/specs/handle). */
+export { isHandleString } from "@atproto/lex-schema";
 
 /**
  * A record as an XRPC response carries it (JSON), in the data model the generated validators read: a blob's

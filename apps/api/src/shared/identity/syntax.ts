@@ -1,5 +1,6 @@
 // DID and handle syntax as atproto defines it (atproto.com/specs/handle, atproto.com/specs/did). Every identifier that
 // reaches the network is parsed here first, so a local or internal name never leaves as a lookup.
+import { isHandleString } from "@unset-sh/lexicons";
 
 declare const didBrand: unique symbol;
 declare const handleBrand: unique symbol;
@@ -8,9 +9,6 @@ export type Did = string & { readonly [didBrand]: true };
 /** A lowercase handle that may be resolved, minted only by `parseHandle`. */
 export type Handle = string & { readonly [handleBrand]: true };
 
-const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
-/** Two or more labels; the last (the TLD) does not start with a digit. The spec's reference regex, lowercase only. */
-const HOSTNAME = new RegExp(`^(?:${LABEL}\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$`);
 const MAX_HOSTNAME = 253;
 /** Valid syntax, but resolution must fail. `.test` is refused too: this app never resolves a development name. */
 const DISALLOWED_TLDS = new Set([
@@ -28,13 +26,10 @@ const PLC = /^did:plc:[a-z2-7]{24}$/;
 const WEB_PREFIX = "did:web:";
 /** The longest handle or DID that names an account: a did:web on the longest hostname. */
 export const MAX_ACCOUNT_NAME = WEB_PREFIX.length + MAX_HOSTNAME;
-/** Printable ASCII only: checked before lowercasing, because some non-ASCII letters lowercase to ASCII (U+212A → k). */
-const PRINTABLE_ASCII = /^[\x21-\x7e]*$/;
 
-function isResolvableHostname(name: string): boolean {
-  if (name.length > MAX_HOSTNAME || !HOSTNAME.test(name)) return false;
-  return !DISALLOWED_TLDS.has(name.slice(name.lastIndexOf(".") + 1));
-}
+/** Whether `name` is a handle, all in lowercase, that may be looked up. */
+const isResolvableHostname = (name: string): boolean =>
+  isHandleString(name) && name === name.toLowerCase() && !DISALLOWED_TLDS.has(name.slice(name.lastIndexOf(".") + 1));
 
 /**
  * `did:plc:` and 24 base32 characters, or `did:web:` and a lowercase hostname a handle could use (no port, path or
@@ -50,7 +45,8 @@ export function parseDid(raw: string): Did | null {
 export function parseHandle(raw: string): Handle | null {
   const trimmed = raw.trim();
   const bare = trimmed.startsWith("@") ? trimmed.slice(1) : trimmed;
-  if (!PRINTABLE_ASCII.test(bare)) return null;
+  // Before lowercasing, because some non-ASCII letters lowercase to ASCII (U+212A → k).
+  if (!isHandleString(bare)) return null;
   const handle = bare.toLowerCase();
   return isResolvableHostname(handle) ? (handle as Handle) : null;
 }
