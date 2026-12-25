@@ -85,6 +85,8 @@ const tokens = new Map<Did, string>();
 /** Where the PLC directory says the owner is, and what each server answers. */
 let home: string;
 let servers: Record<string, Server>;
+/** Whether a PDS says if it serves an account. */
+let tellsStatus: boolean;
 /** Each question a PDS was asked, its method alone. */
 let asked: string[];
 let now = 0;
@@ -102,6 +104,7 @@ const answerOf = (server: Server, url: URL): Response => {
   const active = server.status === "active";
   switch (url.pathname.slice("/xrpc/".length)) {
     case "com.atproto.sync.getRepoStatus":
+      if (!tellsStatus) return new Response(null, { status: 503 });
       return Response.json({ did: OWNER, active, ...(active ? { rev: server.rev } : { status: server.status }) });
     case "com.atproto.sync.getLatestCommit":
       return Response.json({ cid: CID, rev: server.rev });
@@ -146,6 +149,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await postgres.empty(database);
+  tellsStatus = true;
   // A day apart, so that nothing an earlier test looked up is still known.
   now += 24 * 60 * 60_000;
   home = OURS;
@@ -308,6 +312,12 @@ describe.each(VIEWERS)("%s", (_who, viewer) => {
     move();
     elsewhere().status = "away";
     expect(await seen(viewer)).toEqual({ page: 503, name: undefined, picture: 503, avatar: 503 });
+  });
+
+  test("is not shown an avatar while the new server gives files but does not say whether it serves the account", async () => {
+    move();
+    tellsStatus = false;
+    expect((await get(`/users/${OWNER}/avatar`, viewer)).status).toBe(503);
   });
 
   test("is still held to a change to fewer people that is under way", async () => {
