@@ -16,6 +16,7 @@ import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { silent } from "../libs/postgres/test-log.ts";
+import { createPeopleSearch } from "../modules/search/people.ts";
 import { createDiscoverability } from "../modules/profile/discoverability/discoverability.ts";
 import { createPublicPages } from "../shared/authz/public-page.ts";
 import { WHOLE_PAGE } from "../shared/documents/narrowing.ts";
@@ -86,6 +87,7 @@ let servers: Record<string, Server>;
 /** Each question a PDS was asked, its method alone. */
 let asked: string[];
 let now = 0;
+let lookups = 0;
 /** The handle the owner's document names, whose DNS record names them back. */
 let handle: string;
 /** The servers Tap listens to. */
@@ -117,10 +119,12 @@ const answerOf = (server: Server, url: URL): Response => {
 };
 const fetch: Fetch = async (input) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
-  if (url.origin === TEST_PLC.origin)
+  if (url.origin === TEST_PLC.origin) {
+    lookups += 1;
     return directory === "away"
       ? new Response(null, { status: 503 })
       : Response.json(didDocument(decodeURIComponent(url.pathname.slice(1)), home, [handle]));
+  }
   const server = servers[url.origin];
   if (server === undefined) return new Response(null, { status: 404 });
   asked.push(`${url.origin === OURS ? "ours" : "elsewhere"} ${url.pathname.split(".").at(-1)}`);
@@ -172,6 +176,7 @@ beforeEach(async () => {
     index: createAppviewIndex(pool),
     covers,
   });
+  const index = createAppviewIndex(pool);
   const none = { ok: false, reason: "not_found" } as const;
   api = internalApi(
     testDeps({
@@ -181,6 +186,7 @@ beforeEach(async () => {
       publicProfiles,
       narrowings,
       members: createMembers(pool, (owner) => identity.pdsOf(owner).then(covers)),
+      searchPeople: createPeopleSearch(index, identity, covers),
       libraryImages: createPublicImages({
         fetch,
         fileFetch: fetch,
@@ -197,6 +203,7 @@ beforeEach(async () => {
       }),
       graph: {
         ...testDeps().graph,
+        hidden: async () => ({ ok: true, value: { blocked: [], muted: [] } }),
         safety: async () => ({ ok: true, value: { blocked: false, muted: false } }),
         side: async (viewer) => ({ ok: true, value: viewer === FOLLOWER ? "accepted" : "none" }),
       },
@@ -232,6 +239,14 @@ async function seen(viewer: Did | null) {
 const listed = async () => {
   const response = await get("/discoverable-profiles?for=search-engines", null);
   return ((await response.json()) as { data: unknown[] }).data.length;
+};
+
+/** The names people search lists, and how often the directory was asked for it. */
+const searched = async (viewer: Did | null, words = "") => {
+  lookups = 0;
+  const response = await get(`/search/people${words && `?q=${words}`}`, viewer);
+  const { data } = (await response.json()) as { data: { did: string; displayName?: string }[] };
+  return { names: data.map((person) => person.displayName), lookups };
 };
 
 /** The owner's account goes to the other server under the same handle, and what was looked up before is out of date. */
@@ -333,6 +348,21 @@ test("where Tap listens to no server, every page is read from its member's own",
   listenedTo = [];
   (servers[OURS] as Server).records.delete(`${CARD}/${PICTURE}`);
   expect(await seen(null)).toEqual({ ...BEFORE, page: "1 cards", picture: 404 });
+});
+
+test.each(VIEWERS)("people search, asked by %s, leaves out a member who moved, at one look-up of each identity", async (_who, viewer) => {
+  expect(await searched(viewer)).toEqual({ names: ["Before"], lookups: 1 });
+  expect(await searched(viewer, "Before")).toEqual({ names: ["Before"], lookups: 0 });
+  move();
+  expect(await searched(viewer)).toEqual({ names: [], lookups: 1 });
+  expect(await searched(viewer, "Before")).toEqual({ names: [], lookups: 0 });
+  // Back on the server Tap listens to, they are found again.
+  home = OURS;
+  now += TTL_MS;
+  expect((await searched(viewer)).names).toEqual(["Before"]);
+  directory = "away";
+  now += TTL_MS;
+  expect((await searched(viewer)).names).toEqual([]);
 });
 
 describe.each([

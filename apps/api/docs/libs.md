@@ -1108,7 +1108,8 @@ signatures and structure, backfills a repo when it is added and resends each eve
   moved away among them, it can hold what was there at the move for ever. Their page, cards, card pictures, name and listing
   are read from their PDS at each visit, once it says that it serves the account, and refused as `unavailable` while it does
   not answer; what the index knows of the repo's revision still tells a PDS that is behind. An account the index has as
-  inactive stays hidden until the hourly look has asked its PDS. A move counts within `IDENTITY_CACHE_TTL_S`.
+  inactive stays hidden until the hourly look has asked its PDS. A move counts within `IDENTITY_CACHE_TTL_S`. People search leaves such an account out, and anyone
+  whose PDS cannot be told now; it asks about the 24 people of a page at most, from the same cached document as their handle.
 - A read the index cannot answer is `unavailable`, never a read from the PDS instead.
 - A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
   same transaction as its write, for the page job. Only `sh.unset.*` collections are indexed; space records never

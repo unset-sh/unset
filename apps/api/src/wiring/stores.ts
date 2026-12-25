@@ -84,6 +84,7 @@ export async function wireStores({ config, log }: Base) {
     queueOptions,
     tls,
     appview,
+    covers,
     accountChecks: createAccountChecks(pool),
     publicProfiles,
     members: createMembers(pool, async (did) => covers(await runtime.identity.pdsOf(did))),

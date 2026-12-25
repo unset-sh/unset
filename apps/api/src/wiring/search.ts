@@ -50,12 +50,12 @@ function searxngAt(origin: string, guard: Stores["guard"]): SearxngPorts {
   };
 }
 
-export function wireSearch({ config, guard, publicGuard, appview, identity }: Stores) {
+export function wireSearch({ config, guard, publicGuard, appview, identity, covers }: Stores) {
   const searxng = config.SEARXNG_URL === undefined ? NO_SEARXNG : searxngAt(new URL(config.SEARXNG_URL).origin, guard);
   return {
     routes: {
       ...searxng,
-      searchPeople: createPeopleSearch(appview, identity),
+      searchPeople: createPeopleSearch(appview, identity, covers),
       linkPreview: createLinkPreview({
         guard: publicGuard,
         timeoutMs: 8_000,

@@ -51,6 +51,7 @@ beforeAll(async () => {
     config: {},
     appview: createAppviewIndex(await postgres.connectAs(database, "backend", 2)),
     identity,
+    covers: (pds: URL) => pds.hostname === "pds.example",
   } as never).routes.searchPeople;
 });
 afterAll(() => postgres.stop());
