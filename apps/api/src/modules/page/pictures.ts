@@ -170,7 +170,7 @@ export async function pictureGone(
   if (!before.ok) return before;
   const both = await readBoth(stores, did);
   if (!both.ok) return both;
-  const there = [...both.reads.values()].some(({ images }) => images.some((image) => fileOf(image)?.file === file));
+  const there = both.reads.values().some(({ images }) => images.some((image) => fileOf(image)?.file === file));
   return { ok: true, gone: there ? undefined : { rev: before.rev, others: keysOfOthers(both.reads, file) } };
 }
 

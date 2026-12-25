@@ -406,6 +406,18 @@ describe("a card's pictures", () => {
     expect(w.open.get("image/pic")).toEqual(IMAGE);
   });
 
+  test("a picture the space holds twice keeps its own key, whichever is listed first", async () => {
+    const w = world();
+    w.open.set(`card/${RKEY}`, PICTURE_CARD("pic", "repo-image/pic"));
+    w.open.set("image/pic", IMAGE);
+    w.closed.set("image/kept", IMAGE);
+    w.closed.set("image/pic", IMAGE);
+    expect(await setCardVisibility(w.moves(NO_FILES), DID, RKEY, "repo-cid", "owner-only")).toMatchObject({
+      ok: true,
+    });
+    expect(w.closed.get(`card/${RKEY}`)).toEqual(PICTURE_CARD("pic", "space-image/pic"));
+  });
+
   test("a picture that cannot be read stops the move, and the card stays where it was", async () => {
     const w = world();
     w.open.set(`card/${RKEY}`, PICTURE_CARD("pic", "repo-image/pic"));
