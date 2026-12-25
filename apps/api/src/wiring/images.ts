@@ -6,22 +6,15 @@ import { atproto, guardedFetch, libraryFetch, PICTURE_READ_BYTES } from "../libs
 import { createImageWorker } from "../libs/image-worker/create.ts";
 import { keepConversions } from "../libs/image-worker/kept.ts";
 import { createCheckVerdicts } from "../libs/valkey/image-drafts.ts";
-import { checkedRead } from "../modules/image/served.ts";
-import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
-import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
-import { MAIN_PAGE } from "../shared/documents/visibility.ts";
+import { checkedPictures } from "../modules/image/served.ts";
 import { createPictureCheck } from "./picture-check.ts";
 import { inPlaces } from "../modules/image/private-reads.ts";
 import { createFoundPictures } from "../modules/image/found-pictures.ts";
 import { REASON_TYPES } from "../shared/reports/report.ts";
 import type { HeldPictures } from "./held-pictures.ts";
-import type { PrivateImagesPort } from "../modules/image/contracts.ts";
 import { parseDid } from "../shared/identity/index.ts";
 import { warnOnFailure, warnSparingly } from "../shared/log/index.ts";
 import type { Stores } from "./stores.ts";
-
-/** A library image's address, the same in the repo and in the personal space. */
-const imageRecord = (did: string, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
 
 export function wireImages(
   { config, log, guard, identity, pdsCall, grantServer, valkey, settledMember }: ImageDeps,
@@ -84,32 +77,15 @@ export function wireImages(
           get: warnOnFailure(log, "image.verdict_cache_failed", cachedVerdicts.get),
           set: warnOnFailure(log, "image.verdict_cache_failed", cachedVerdicts.set),
         };
-  const libraryImages = {
-    // Ozone labels the record that holds a picture: the library image, or the profile that holds the avatar.
-    read: checkedRead(publicImages.read, pictureCheck, verdicts, imageRecord),
-    // Checked as the other is, before a copy of it is made.
-    readStored: checkedRead(publicImages.readStored, pictureCheck, verdicts, imageRecord),
-    readAvatar: checkedRead(
-      publicImages.readAvatar,
-      pictureCheck,
-      verdicts,
-      (did) => `at://${did}/${PROFILE_COLLECTION}/${MAIN_PAGE}`,
-    ),
-  };
-  // The owner's own reads show, move and remove their pictures; anyone else's passes the check, as a public one does.
   const readOwn = inPlaces(createPrivateImages(pdsCall).readWithin, grantServer);
-  const checkedPrivate = checkedRead(readOwn, pictureCheck, verdicts, imageRecord);
-  const privateImages: PrivateImagesPort = {
-    read: (did, rkey, cid, viewer) => (viewer === did ? readOwn(did, rkey, cid) : checkedPrivate(did, rkey, cid)),
-  };
+  const pictures = checkedPictures(publicImages, readOwn, pictureCheck, verdicts);
   return {
     pictureCheck,
     imageConverter,
     screenedAvatar,
     screenedPicture,
     verdicts,
-    libraryImages,
-    privateImages,
+    ...pictures,
   };
 }
 

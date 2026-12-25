@@ -22,11 +22,11 @@ export function pictureHashes(value: unknown): readonly Pdq[] | undefined {
 
 /** A library image's file, read from its owner's PDS (libs/atproto/public-image.ts). */
 export type LibraryImagesPort = {
-  read(
+  readonly read: (
     did: string,
     rkey: string,
     cid: string,
-  ): Promise<
+  ) => Promise<
     /** `pixels`: the record's size, given for a library image (not the avatar). */
     | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: Pixels }
     | {
@@ -40,9 +40,9 @@ export type LibraryImagesPort = {
    * The same file as the repo keeps it, its Exif and XMP included, for a move to the member's own space: only so has it
    * the same CID there. Never for an answer to a reader.
    */
-  readStored(did: string, rkey: string, cid: string): ReturnType<LibraryImagesPort["read"]>;
+  readonly readStored: (did: string, rkey: string, cid: string) => ReturnType<LibraryImagesPort["read"]>;
   /** The picture `did` chose as their avatar, and only when its blob CID is `cid` if one is given. */
-  readAvatar(did: string, cid: string | undefined): ReturnType<LibraryImagesPort["read"]>;
+  readonly readAvatar: (did: string, cid: string | undefined) => ReturnType<LibraryImagesPort["read"]>;
 };
 
 /**
