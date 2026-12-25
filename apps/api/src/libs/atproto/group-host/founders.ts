@@ -61,9 +61,9 @@ export function createGroupFounders(options: GroupFoundersOptions) {
         if (member === null || admittedBy !== options.identity.did || typeof admittedAt !== "string") continue;
         yield { member, at: Date.parse(admittedAt) };
       }
-      if (typeof page.cursor !== "string") return;
-      // Back to the page just read: the rest cannot be, which is not that there is none.
-      if (page.cursor === cursor) break;
+      if (page.cursor === undefined) return;
+      // No way on, or back to the page just read: the rest cannot be read, which is not that there is none.
+      if (typeof page.cursor !== "string" || page.cursor === "" || page.cursor === cursor) break;
       cursor = page.cursor;
     }
     throw new FounderListCut();
