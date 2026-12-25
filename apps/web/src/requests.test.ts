@@ -1,6 +1,7 @@
 // What every request to the built server keeps, whatever kind of answer it gets: the session cookie left as it is, the
 // security headers, redirects to our own paths, one member's data only, deadlines, and other protocols' exact bytes.
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import {
@@ -521,15 +522,42 @@ describe("other protocols' documents and calls", () => {
 describe("what a browser never receives", () => {
   const PRIVATE = ["BACKEND_URL", "BACKEND_TLS", "VALKEY_", "RATE_LIMIT_KEY", "TRUSTED_PROXY"];
 
+  /** The text files under `folder`, each with the private settings it names. */
+  const settingsNamedIn = (folder: string) =>
+    readdirSync(folder, { recursive: true, encoding: "utf8" })
+      .filter((name) => /\.(?:js|css|html|json|map)$/.test(name))
+      .map((name) => {
+        const text = readFileSync(join(folder, name), "utf8");
+        return { name, found: PRIVATE.filter((word) => text.includes(word)) };
+      });
+
   test("the browser's files name no private setting", () => {
-    const client = join(import.meta.dirname, "..", "build", "client");
-    const files = readdirSync(client, { recursive: true, encoding: "utf8" }).filter((name) =>
-      /\.(?:js|css|html|json|map)$/.test(name),
-    );
+    const files = settingsNamedIn(join(import.meta.dirname, "..", "build", "client"));
     expect(files.length).toBeGreaterThan(20);
-    for (const name of files) {
-      const text = readFileSync(join(client, name), "utf8");
-      expect({ name, found: PRIVATE.filter((word) => text.includes(word)) }).toEqual({ name, found: [] });
+    expect(files.filter(({ found }) => found.length > 0)).toEqual([]);
+  });
+
+  test("a private setting is found in any file a build may put it in, however deep", () => {
+    const folder = mkdtempSync(join(tmpdir(), "browser-files-"));
+    try {
+      const put = (name: string, text: string) => writeFileSync(join(folder, name), text);
+      mkdirSync(join(folder, "_app", "immutable"), { recursive: true });
+      put("_app/immutable/a.js", 'const a={}.BACKEND_URL??"";export{a as b};');
+      put("_app/immutable/a.js.map", '{"sourcesContent":["env.RATE_LIMIT_KEY"]}');
+      put("_app/env.json", '{"VALKEY_URL":"","TRUSTED_PROXY_MODE":"socket"}');
+      put("page.html", "<script>window.BACKEND_TLS=1</script>");
+      put("a.css", ".backend_url{color:red}");
+      put("clean.js", "const url=location.origin,proxy=new Proxy({},{});");
+      expect(settingsNamedIn(folder).toSorted((one, other) => one.name.localeCompare(other.name))).toEqual([
+        { name: "_app/env.json", found: ["VALKEY_", "TRUSTED_PROXY"] },
+        { name: "_app/immutable/a.js", found: ["BACKEND_URL"] },
+        { name: "_app/immutable/a.js.map", found: ["RATE_LIMIT_KEY"] },
+        { name: "a.css", found: [] },
+        { name: "clean.js", found: [] },
+        { name: "page.html", found: ["BACKEND_TLS"] },
+      ]);
+    } finally {
+      rmSync(folder, { recursive: true });
     }
   });
 
