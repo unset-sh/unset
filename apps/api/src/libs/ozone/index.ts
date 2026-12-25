@@ -3,8 +3,11 @@
 // moderation service; a new picture shows until one is applied. The labels are read with the public
 // `com.atproto.label.queryLabels`, so the check holds no moderator credential. Ozone takes exact URIs only (a wildcard
 // is refused), and a takedown writes `!takedown` or `!suspend` on its subject.
-import type { Fetch } from "../egress/index.ts";
+import { com } from "@unset-sh/lexicons/atproto";
 import type { PictureCheck } from "../../modules/image/upload.ts";
+import { withinTime } from "../../shared/change-time.ts";
+import { type DidString, publicClient } from "../atproto/pds/repo-client.ts";
+import type { Fetch } from "../egress/index.ts";
 
 /** Labels that keep a picture from being added or served: takedowns, hide, and adult or graphic content. */
 export const BLOCKING: ReadonlySet<string> = new Set([
@@ -17,43 +20,73 @@ export const BLOCKING: ReadonlySet<string> = new Set([
   "graphic-media",
 ]);
 
-/** The most labels asked for in one answer; a subject with more is not answered (fails closed). */
+/** Fewer labels than this are read whole; a picture with more is not answered (fails closed). */
 const LIMIT = 250;
+/** The time every page of one answer has together. */
+const ANSWER_WITHIN_MS = 2_000;
 
-type Label = { src: string; uri: string; val: string; neg: boolean; cts: string; exp: string | undefined };
-
-function labelOf(value: unknown): Label | null {
-  if (typeof value !== "object" || value === null) return null;
-  const { src, uri, val, neg, cts, exp } = value as Record<string, unknown>;
-  if (typeof src !== "string" || typeof uri !== "string" || typeof val !== "string" || typeof cts !== "string") {
-    return null;
-  }
-  if ((neg !== undefined && typeof neg !== "boolean") || (exp !== undefined && typeof exp !== "string")) return null;
-  return { src, uri, val, neg: neg === true, cts, exp };
-}
+type Label = com.atproto.label.defs.Label;
 
 /**
- * The label values in force from `source` in one queryLabels answer: for each subject and value the latest label
- * counts, and a negation or an expired label ends it. Null when the answer is out of contract or may be cut short.
+ * The label values in force from `source` on `subjects`: for each subject and value the latest label counts, and a
+ * negation or an expired label ends it. Undefined when a label's times cannot be read.
  */
-export function activeLabels(body: unknown, source: string, now: Date): Set<string> | null {
-  const labels = (body as { labels?: unknown } | null)?.labels;
-  if (!Array.isArray(labels) || labels.length >= LIMIT) return null;
+export function activeLabels(
+  labels: readonly Label[],
+  source: string,
+  subjects: readonly string[],
+  now: Date,
+): Set<string> | undefined {
   const latest = new Map<string, Label>();
-  for (const value of labels) {
-    const label = labelOf(value);
-    if (label === null) return null;
-    if (label.src !== source) continue;
+  for (const label of labels) {
+    if (label.src !== source || !subjects.includes(label.uri)) continue;
+    if ([label.cts, label.exp ?? label.cts].some((time) => Number.isNaN(Date.parse(time)))) return undefined;
     const key = `${label.uri} ${label.val}`;
     const kept = latest.get(key);
     if (kept === undefined || Date.parse(label.cts) > Date.parse(kept.cts)) latest.set(key, label);
   }
   const active = new Set<string>();
-  for (const label of latest.values()) {
-    const expired = label.exp !== undefined && Date.parse(label.exp) <= now.getTime();
-    if (!label.neg && !expired) active.add(label.val);
+  for (const { val, neg, exp } of latest.values()) {
+    const expired = exp !== undefined && Date.parse(exp) <= now.getTime();
+    if (neg !== true && !expired) active.add(val);
   }
   return active;
+}
+
+/**
+ * Every label Ozone holds from `source` on `subjects`, or undefined when that is not certain. Ozone 0.10.9 gives a
+ * cursor with every page that has a label, a short one too, so the last page is the one without
+ * (@atproto/ozone dist/api/label/queryLabels.js:41). It does not order its rows, so a full page may skip some: LIMIT is
+ * the size of one page, and as many labels are no answer.
+ */
+async function allLabels(
+  fetch: Fetch,
+  origin: string,
+  source: string,
+  subjects: string[],
+  signal: AbortSignal,
+): Promise<Label[] | undefined> {
+  const client = publicClient(fetch, new URL(origin));
+  const labels: Label[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const { body } = await client.xrpc(com.atproto.label.queryLabels, {
+      params: {
+        uriPatterns: subjects,
+        sources: [source as DidString],
+        limit: LIMIT,
+        ...(cursor === undefined ? {} : { cursor }),
+      },
+      signal,
+    });
+    labels.push(...body.labels);
+    if (labels.length >= LIMIT) return undefined;
+    cursor = body.cursor;
+    if (cursor !== undefined && (body.labels.length === 0 || seen.has(cursor))) return undefined;
+    if (cursor !== undefined) seen.add(cursor);
+  } while (cursor !== undefined);
+  return labels;
 }
 
 /**
@@ -65,22 +98,18 @@ export function createOzoneCheck(options: {
   readonly source: string;
   readonly fetch: Fetch;
   readonly now?: () => Date;
+  readonly withinMs?: number;
 }): PictureCheck {
-  const now = options.now ?? (() => new Date());
+  const { origin, source, fetch, now = () => new Date(), withinMs = ANSWER_WITHIN_MS } = options;
   return async (owner, _bytes, record) => {
-    const url = new URL("/xrpc/com.atproto.label.queryLabels", options.origin);
-    const query = new URLSearchParams({ sources: options.source, limit: String(LIMIT) });
-    query.append("uriPatterns", owner);
-    if (record !== undefined) query.append("uriPatterns", record);
-    url.search = query.toString();
+    const subjects = record === undefined ? [owner] : [owner, record];
     try {
-      const response = await options.fetch(url.href);
-      if (response.status !== 200) return "unavailable";
-      const active = activeLabels(await response.json(), options.source, now());
-      if (active === null) return "unavailable";
+      const labels = await allLabels(fetch, origin, source, subjects, withinTime(withinMs));
+      const active = labels && activeLabels(labels, source, subjects, now());
+      if (active === undefined) return "unavailable";
       return [...active].some((value) => BLOCKING.has(value)) ? "refused" : "clear";
     } catch {
-      // A refusal of the egress guard (time, size, type) or a body that is not JSON.
+      // A refusal of the egress guard (time, size, type), Ozone's own, or an answer that breaks the lexicon.
       return "unavailable";
     }
   };
