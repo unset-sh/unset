@@ -264,8 +264,6 @@
         "apps/api/src/libs/atproto/oauth/scopes.ts",
         "apps/api/src/libs/atproto/oauth/saved-session.test.ts",
         "apps/api/src/libs/atproto/oauth/view-session.ts",
-        "apps/api/src/libs/atproto/oauth/revoke-timeout.ts",
-        "apps/api/src/libs/atproto/oauth/revoke-timeout.test.ts",
         "apps/api/src/libs/atproto/pds/private-space-check.ts",
         "apps/api/src/libs/atproto/pds/private-space-check.test.ts",
         "apps/api/src/libs/postgres/replaced-grants.ts"

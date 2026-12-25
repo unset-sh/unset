@@ -3,8 +3,11 @@
 // asks through its server agent (@atproto/oauth-client 0.11.1, oauth-server-agent.js `request`).
 import { AuthMethodUnsatisfiableError, type OAuthClient, OAuthResponseError } from "@atproto/oauth-client";
 import { JoseKey } from "@atproto/jwk-jose";
+import { untilAbort } from "@unset-sh/server-kit";
 import type { SavedSession } from "../oauth/oauth-client.ts";
-import { withRevokeTimeout } from "../oauth/revoke-timeout.ts";
+
+/** How long one server gets to end a grant. */
+const REVOKE_MS = 10_000;
 
 /** What revoking a grant needs, and all that is kept of one. */
 export type EndedGrant = Pick<SavedSession, "authMethod" | "dpopJwk"> & {
@@ -71,7 +74,7 @@ export function createGrantRevocation(client: Pick<OAuthClient, "serverFactory">
         known = server.serverMetadata.revocation_endpoint !== undefined;
         if (known) await server.request("revocation", { token: grant.token });
       };
-      await withRevokeTimeout(ask(), signal);
+      await untilAbort(ask(), AbortSignal.any([signal, AbortSignal.timeout(REVOKE_MS)]));
       return { outcome: known ? "revoked" : "refused" };
     } catch (error) {
       return read(error, Date.now());

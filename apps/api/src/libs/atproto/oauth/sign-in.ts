@@ -4,11 +4,11 @@
 // spends its stored state (single use), checks `iss` against that state's issuer, exchanges the code, and checks that
 // the grant holds `atproto` and that the token's `sub` is a DID whose PDS this issuer serves.
 import { OAuthCallbackError, OAuthResponseError } from "@atproto/oauth-client";
+import { untilAbort } from "@unset-sh/server-kit";
 import { type Did, type IdentityError, identityErrorIn, parseDid } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { isUnreachable, NetGuardError } from "../../egress/index.ts";
 import type { createOAuthClient, NewGrant } from "./oauth-client.ts";
-import { withRevokeTimeout } from "./revoke-timeout.ts";
 import { SCOPE } from "./scopes.ts";
 
 type Client = Awaited<ReturnType<typeof createOAuthClient>>["client"];
@@ -161,7 +161,7 @@ export async function completeAuthorization(
 
 /** Ends a grant that was refused. A failure is logged only: the server ends an unused grant by itself in time. */
 export const endNewGrant = (grant: NewGrant, log: Logger): Promise<void> =>
-  withRevokeTimeout(grant.end(), AbortSignal.timeout(END_REFUSED_MS)).catch((error: unknown) =>
+  untilAbort(grant.end(), AbortSignal.timeout(END_REFUSED_MS)).catch((error: unknown) =>
     log.warn("oauth.revoke_failed", { kind: kindOf(error) }),
   );
 

@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
-import { BodyTooLargeError, readCapped } from "./index.ts";
+import { BodyTooLargeError, readCapped, untilAbort } from "./index.ts";
 
 const failure = (reading: Promise<unknown>) =>
   reading.then(
@@ -211,4 +211,23 @@ describe("readCapped", () => {
     const reason = new Error("gone");
     expect(await failure(readCapped(new Response(chunk(1)), 8, AbortSignal.abort(reason)))).toBe(reason);
   });
+});
+
+test("untilAbort gives up with the signal's reason, and work that fails afterwards is no unhandled rejection", async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const reason = new Error("too late");
+    const failing = () => new Promise<void>((_, reject) => setTimeout(() => reject(new Error("work failed")), 5));
+    expect(await failure(untilAbort(failing(), AbortSignal.abort(reason)))).toBe(reason);
+    const stop = new AbortController();
+    const given = failure(untilAbort(failing(), stop.signal));
+    stop.abort(reason);
+    expect(await given).toBe(reason);
+    await Bun.sleep(30);
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
 });
