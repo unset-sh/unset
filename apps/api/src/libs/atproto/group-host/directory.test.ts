@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
+import { inChangeTime } from "../../../shared/change-time.ts";
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import { loadServiceIdentity } from "../service-identity.ts";
 import { createGroupDirectory } from "./directory.ts";
@@ -14,7 +15,10 @@ const decode = (jwt: string) => JSON.parse(Buffer.from(jwt.split(".")[1] ?? "", 
 
 const ours: HostedGroups = async () => ({ ok: true, handle: "riders.c.unset.test" });
 
-function directory(host: (path: string, query: URLSearchParams) => Response, hosted: HostedGroups = ours) {
+function directory(
+  host: (path: string, query: URLSearchParams) => Response | Promise<Response>,
+  hosted: HostedGroups = ours,
+) {
   const asked: { path: string; auth: string | null }[] = [];
   const community = createGroupDirectory({
     url: new URL("https://groups.unset.test"),
@@ -36,6 +40,17 @@ const resolves = (path: string, query: URLSearchParams) =>
       ? Response.json({ did: GROUP })
       : Response.json({ error: "HandleNotFound" }, { status: 400 })
     : undefined;
+
+/** Runs `work` with every time limit a hundredth as long. */
+async function hurried<T>(work: () => Promise<T>): Promise<T> {
+  const real = AbortSignal.timeout.bind(AbortSignal);
+  const limits = spyOn(AbortSignal, "timeout").mockImplementation((ms) => real(ms / 100));
+  try {
+    return await work();
+  } finally {
+    limits.mockRestore();
+  }
+}
 
 describe("a community as anyone sees it", () => {
   test("a name is shown without direction controls, and one of nothing else as the handle", async () => {
@@ -150,5 +165,43 @@ describe("a community as anyone sees it", () => {
     });
     const unheard = directory(host, async () => ({ ok: false, reason: "unavailable" }));
     expect(await unheard.community(GROUP)).toEqual({ ok: false, reason: "unavailable" });
+  });
+
+  test("a host slow to resolve the name leaves no time to ask for the group", async () => {
+    const slow = () =>
+      directory(async (path, query) => {
+        await Bun.sleep(150);
+        return resolves(path, query) ?? Response.json({ group: { did: GROUP } });
+      });
+    const [own, callers] = [slow(), slow()];
+    expect(await hurried(() => own.community("riders.c.unset.test"))).toEqual({ ok: false, reason: "unavailable" });
+    // The time of the read or change it is part of counts too.
+    const within = inChangeTime(() => callers.community("riders.c.unset.test"), 100);
+    expect(await within).toEqual({ ok: false, reason: "unavailable" });
+    for (const { asked } of [own, callers])
+      expect(asked.map(({ path }) => path)).toEqual(["/xrpc/com.atproto.identity.resolveHandle"]);
+  });
+
+  test("only the host's own word that it has no such group or handle says that there is none", async () => {
+    const unavailable = { ok: false, reason: "unavailable" } as const;
+    for (const [status, body] of [
+      [429, { error: "RateLimitExceeded" }],
+      [401, { error: "BadJwt" }],
+      [404, "a page"],
+      [502, { error: "GroupNotFound" }],
+      [502, { error: "HandleNotFound" }],
+      [400, { error: "InvalidRequest" }],
+      [200, "a page"],
+      [200, null],
+      [200, {}],
+      [200, { group: null }],
+      [200, { group: {} }],
+      [200, { group: { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "riders.c.unset.test" } }],
+    ] as const) {
+      const answer = () => Response.json(body, { status });
+      expect([body, await directory(answer).community(GROUP)]).toEqual([body, unavailable]);
+      const { community } = directory(answer);
+      if (status !== 200) expect([body, await community("riders.c.unset.test")]).toEqual([body, unavailable]);
+    }
   });
 });

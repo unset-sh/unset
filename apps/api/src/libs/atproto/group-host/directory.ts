@@ -12,12 +12,13 @@ import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import { refusalOf } from "../pds/pds-errors.ts";
 import { publicClient } from "../pds/repo-client.ts";
 import type { HostedGroups } from "./hosted.ts";
+import { whyNot } from "./refusal.ts";
+import { answerDeadline } from "./space-index.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 
 type Handle = com.atproto.identity.resolveHandle.$Params["handle"];
 
 const GET_GROUP = "org.atgrp.internal.getGroup";
-const CALL_TIMEOUT_MS = 5_000;
 const AUTH_TTL_S = 60;
 
 export type GroupDirectoryOptions = {
@@ -38,40 +39,49 @@ const text = (value: unknown): string | undefined =>
 export function createGroupDirectory(options: GroupDirectoryOptions) {
   const hostFetch = boundAtprotoFetch(options.fetch);
   const host = publicClient(hostFetch, options.url);
-  const get = (method: string, query: Record<string, string>, bearer: string) =>
+  const get = (method: string, query: Record<string, string>, bearer: string, signal: AbortSignal) =>
     hostFetch(new URL(`/xrpc/${method}?${new URLSearchParams(query).toString()}`, options.url), {
       headers: { authorization: `Bearer ${bearer}` },
-      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+      signal,
     });
 
   /** The group's DID for a handle this host names, or a DID as given; null when the host names no such handle. */
-  const groupOf = async (actor: string): Promise<{ readonly did: string } | null | "unavailable"> => {
+  const groupOf = async (
+    actor: string,
+    signal: AbortSignal,
+  ): Promise<{ readonly did: string } | null | "unavailable"> => {
     if (actor.startsWith("did:")) return { did: actor };
     try {
       const { body } = await host.xrpc(com.atproto.identity.resolveHandle, {
         params: { handle: actor as Handle },
-        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+        signal,
       });
       return { did: body.did };
     } catch (error) {
-      const { status = 502 } = refusalOf(error);
-      return status >= 500 ? "unavailable" : null;
+      const { status = 502, name } = refusalOf(error);
+      return status < 500 && name === "HandleNotFound" ? null : "unavailable";
     }
   };
 
   return async function community(actor: string): Promise<CommunityRead> {
     try {
-      const resolved = await groupOf(actor);
+      // One limit for the whole lookup, however many calls it takes.
+      const deadline = answerDeadline();
+      const resolved = await groupOf(actor, deadline);
       if (resolved === "unavailable") return { ok: false, reason: "unavailable" };
       if (resolved === null) return { ok: false, reason: "not_found" };
       const group = resolved.did;
       const auth = await options.identity.signServiceJwt({ aud: options.did, lxm: GET_GROUP, ttlS: AUTH_TTL_S });
-      const [response, own] = await Promise.all([get(GET_GROUP, { group }, auth), options.hosted(group)]);
-      if (response.status >= 500) return { ok: false, reason: "unavailable" };
-      if (!response.ok) return { ok: false, reason: "not_found" };
+      deadline.throwIfAborted();
+      const [response, own] = await Promise.all([
+        get(GET_GROUP, { group }, auth, deadline),
+        options.hosted(group, deadline),
+      ]);
+      if (!own.ok && own.reason === "not_found") return own;
+      if (!response.ok) return { ok: false, reason: await whyNot(response, "GroupNotFound") };
       const { group: view } = (await response.json()) as { group?: Record<string, unknown> };
-      if (view === undefined || view.deactivated === true) return { ok: false, reason: "not_found" };
-      if (view.did !== group) return { ok: false, reason: "not_found" };
+      if (view?.did !== group) return { ok: false, reason: "unavailable" };
+      if (view.deactivated === true) return { ok: false, reason: "not_found" };
       if (!own.ok) return own;
       // The verified handle, which is also the one asked for if a handle was.
       const { handle } = own;
