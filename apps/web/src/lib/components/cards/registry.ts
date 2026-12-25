@@ -2,7 +2,7 @@
 // are the board's rules (@unset-sh/card-grid CARD_TYPES). One entry per kind: a kind the rules know and this does not
 // fails the type check.
 
-import type { CardKind, CardSize } from "@unset-sh/card-grid";
+import { CARD_TYPES, type CardKind, type CardSize } from "@unset-sh/card-grid";
 import type { Component } from "svelte";
 import type { CardOf } from "#lib/card-board/cards.ts";
 import type { IconName } from "@unset-sh/ui/components/icon/index.js";
@@ -73,5 +73,5 @@ export const bodyOf = <K extends CardKind>(kind: K): Component<BodyProps<K>> => 
 export const cardName = (kind: CardKind | "unknown"): string =>
   kind === "unknown" ? "A card from another app" : `${CARD_KINDS[kind].name} card`;
 
-/** Pictures and code are their own surface, so they run to the card's edge (brand's data-bleed). */
-export const bleeds = (kind: CardKind): boolean => kind === "pictures" || kind === "code" || kind === "embed";
+/** A card that offers no filled surface is its own, so it runs to the card's edge (brand's data-bleed). */
+export const bleeds = (kind: CardKind): boolean => !CARD_TYPES[kind].surfaces.includes("filled");
