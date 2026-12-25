@@ -1,18 +1,15 @@
-// Whether background work may be done for a member now, the one question the page and graph jobs ask before they begin
-// and again before each write (page-lease.ts). `gone`: their account was erased, or that has begun, and nothing more is
-// done for them. `signed_out`: only what needs no grant of theirs. As `backend`.
+// The one question the page and graph jobs ask before they begin and again before each write (page-lease.ts). As
+// `backend`.
 // Raw SQL: one answer from several tables, which the builder has no FROM for.
 import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
-import type { Did } from "../../shared/identity/index.ts";
+import type { EligibilityOf } from "../../shared/authz/index.ts";
 import type { Pool } from "./pool.ts";
 
-export type Eligibility = "gone" | "signed_out" | "signed_in";
-
-export const createEligibility = (pool: Pool) => {
+export const createEligibility = (pool: Pool): EligibilityOf => {
   const db = createDb(pool);
-  return async (did: Did): Promise<Eligibility> => {
-    const [row] = await db.execute<{ now: Eligibility }>(sql`
+  return async (did) => {
+    const [row] = await db.execute<{ now: Awaited<ReturnType<EligibilityOf>> }>(sql`
       SELECT CASE
           WHEN EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${did}) THEN 'gone'
           WHEN EXISTS (SELECT 1 FROM app.oauth_session WHERE did = ${did}) THEN 'signed_in'

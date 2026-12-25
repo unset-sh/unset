@@ -14,6 +14,7 @@ import { createLogger } from "../shared/log/index.ts";
 import { levelFacts } from "./authz.ts";
 import { wirePageJob } from "./page-job.ts";
 import { shiftClock } from "./test-process.ts";
+import { wirePublicRepos } from "./public-repos.ts";
 import { silent } from "../libs/postgres/test-log.ts";
 
 export type PageAppOptions = {
@@ -71,8 +72,9 @@ if (import.meta.main) {
       memberServerLockPool: lockPool,
       sessionStore: { get: () => Promise.resolve(undefined) },
       pdsCall: callsTo(options.pds, options.members, log),
-      guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
-      identity: { pdsOf: () => Promise.resolve(new URL(options.pds)) },
+      ...wirePublicRepos(createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }), {
+        pdsOf: () => Promise.resolve(new URL(options.pds)),
+      }),
       facts: levelFacts(levels),
       accountChecks: createAccountChecks(pool),
       memberUser: () => Promise.resolve(null),

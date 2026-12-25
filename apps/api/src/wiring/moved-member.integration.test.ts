@@ -27,6 +27,7 @@ import { levelFacts } from "./authz.ts";
 import { wireGraphJob } from "./graph-job.ts";
 import { wirePageJob } from "./page-job.ts";
 import { memberGrants, silent } from "./test-member-grants.ts";
+import { wirePublicRepos } from "./public-repos.ts";
 
 const NEW_PDS = "https://new-pds.dev";
 const tls = testCertificate([new URL(NEW_PDS).hostname]);
@@ -183,15 +184,17 @@ async function runPageJob({ identity, ...stores }: SignedIn) {
       log: silent,
       ...stores,
       // The old PDS is not on the network: it is read with the grant alone.
-      guard: createNetGuardWith(
-        { internalHosts: [], allowLoopback: false, commit: "a".repeat(40), ca: tls.cert },
-        {
-          lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
-          dial: () => "127.0.0.1",
-          port: network.port,
-        },
+      ...wirePublicRepos(
+        createNetGuardWith(
+          { internalHosts: [], allowLoopback: false, commit: "a".repeat(40), ca: tls.cert },
+          {
+            lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
+            dial: () => "127.0.0.1",
+            port: network.port,
+          },
+        ),
+        identity,
       ),
-      identity,
       facts: levelFacts(levels),
       accountChecks: createAccountChecks(pool),
       memberUser: () => Promise.resolve(null),

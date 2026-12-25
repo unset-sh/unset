@@ -1,5 +1,7 @@
-// The graph job's own rules: which members a look takes, when everyone is looked at, what one visit may write
-// (./graph-visit.ts makes it) and what word from a member's host does. The queue is the API's (wiring/graph-job.ts).
+// The graph job: retries deliveries, takes in what others left in members' inboxes and repairs lists and public copies
+// (./graph-visit.ts). It is prompted by a space host's callback and by a request that left something undone, and looks
+// every few seconds for the members who are due. The queue is the API's (wiring/graph-job.ts).
+import type { EligibilityOf } from "../../shared/authz/index.ts";
 import { untilStopped } from "../../shared/change-time.ts";
 import { type Did, parseDid, workingFor } from "../../shared/identity/index.ts";
 import { createPageLease, type HoldLock } from "../../shared/documents/page-lease.ts";
@@ -19,9 +21,6 @@ const VISIT_MS = 5 * 60_000;
 /** What a visit works on: a member's spaces, public repo and notices, with no lock of its own. */
 export type GraphJobPorts = Omit<GraphPorts, "serialize">;
 
-/** Whether background work may be done for a member now: `gone` is erased or being erased. */
-type Eligibility = (did: Did) => Promise<"gone" | "signed_out" | "signed_in">;
-
 /** The members who are due (libs/postgres/graph-due.ts). */
 type GraphDue<Visit> = Pick<GraphVisitPorts<Visit>, "begin" | "done" | "again"> &
   Pick<Parameters<typeof createWaitingHosts>[0], "sooner" | "waiting"> & {
@@ -37,7 +36,7 @@ type GraphDue<Visit> = Pick<GraphVisitPorts<Visit>, "begin" | "done" | "again"> 
 
 export type GraphJobDeps<Visit> = {
   readonly log: Logger;
-  readonly eligibility: Eligibility;
+  readonly eligibility: EligibilityOf;
   /** Has whoever is still to finish an ending visited (libs/postgres/access-ended.ts). */
   readonly ended: { readonly wake: () => Promise<void> };
   readonly graphDue: GraphDue<Visit>;
@@ -51,8 +50,8 @@ export type GraphJobDeps<Visit> = {
   readonly pdsOf: (did: Did) => Promise<URL>;
   /** Looks at the rules of the member's spaces (libs/atproto/pds/space-repo.ts); false when one could not be asked. */
   readonly checkSpaces: (did: Did) => Promise<boolean>;
-  /** Asks the queue for a visit; undefined without one. */
-  readonly enqueue: (did: Did) => Promise<void> | undefined;
+  /** Asks the queue for a visit. */
+  readonly enqueue: (did: Did) => Promise<void>;
 };
 
 /**
@@ -77,9 +76,7 @@ export function onceADay(check: (did: Did) => Promise<boolean>, now: () => numbe
  * away does, so the visit ends as unfinished and the next one starts from the records as they are then.
  */
 function visitPorts(
-  portsUnder: GraphJobDeps<never>["ports"],
-  hold: HoldLock,
-  eligibility: Eligibility,
+  { ports: portsUnder, hold, eligibility }: Pick<GraphJobDeps<never>, "ports" | "hold" | "eligibility">,
   me: Did,
   signal: AbortSignal,
 ): GraphPorts {
@@ -139,22 +136,11 @@ export type GraphJob = {
 };
 
 /** The job, and what the rest of the API asks of it. */
-export function graphJob<Visit extends { readonly did: Did }>({
-  log,
-  eligibility,
-  ended,
-  graphDue,
-  notified,
-  ports,
-  hold,
-  memberUser,
-  pdsOf,
-  checkSpaces,
-  enqueue,
-}: GraphJobDeps<Visit>) {
+export function graphJob<Visit extends { readonly did: Did }>(deps: GraphJobDeps<Visit>) {
+  const { log, graphDue, notified, hold, pdsOf, enqueue } = deps;
   const hosts = createWaitingHosts({ sooner: graphDue.sooner, waiting: graphDue.waiting, hostOf: pdsOf });
   // In the member's turn, like all else a visit asks of their server, so it leaves room for the members' own requests.
-  const checkToday = onceADay((did) => createPageLease(hold).run(did, () => checkSpaces(did)));
+  const checkToday = onceADay((did) => createPageLease(hold).run(did, () => deps.checkSpaces(did)));
   const visit = visitMember(
     {
       begin: graphDue.begin,
@@ -165,7 +151,7 @@ export function graphJob<Visit extends { readonly did: Did }>({
       }),
       answered: (each) => hosts.answered(each).catch(warnOf(log, "graph.requeue_failed")),
       authorized: async (did) => {
-        if ((await eligibility(did)) !== "signed_in") return false;
+        if ((await deps.eligibility(did)) !== "signed_in") return false;
         // Known before the grant is used, so that one for a server they have left ends instead of writing there
         // (libs/atproto/oauth/oauth-client.ts). A visit that cannot find out is made again.
         await pdsOf(did);
@@ -175,7 +161,7 @@ export function graphJob<Visit extends { readonly did: Did }>({
         untilStopped(signal, VISIT_MS, async () => {
           // First, so nobody is let on to a list that others can read.
           await checkToday(did);
-          return createGraph(visitPorts(ports, hold, eligibility, did, signal)).reconcile(did, place);
+          return createGraph(visitPorts(deps, did, signal)).reconcile(did, place);
         }),
       report: (ok, tries) =>
         ok ? log.info("graph.sync_done", { attempt: tries }) : log.warn("graph.sync_failed", { attempt: tries }),
@@ -185,7 +171,7 @@ export function graphJob<Visit extends { readonly did: Did }>({
   // Like the page job's, a look that fails is made again seconds later and is no job that gave up.
   const look = async (signal: AbortSignal) => {
     // Someone who ended something and then lost their grant is visited once they have one again.
-    await ended.wake();
+    await deps.ended.wake();
     for (const did of await graphDue.due(LOOK)) {
       if (signal.aborted) return;
       await enqueue(did);
@@ -205,13 +191,13 @@ export function graphJob<Visit extends { readonly did: Did }>({
       if (id === DUE) return look(signal).catch(warnOf(log, "graph.look_failed"));
       if (id === MEMBERS) return graphDue.sweep();
       const did = parseDid(id);
-      if (did !== null) await workingFor({ did, userId: await memberUser(did) }, () => visit(did, signal));
+      if (did !== null) await workingFor({ did, userId: await deps.memberUser(did) }, () => visit(did, signal));
     },
   };
   const prompt: GraphPrompt = async (did) => {
     // The next look finds it.
     // ast-grep-ignore: no-silent-catch
-    await enqueue(did)?.catch(() => undefined);
+    await enqueue(did).catch(() => undefined);
   };
   const asked: GraphJob = {
     prompt,

@@ -1,6 +1,4 @@
-// The graph job: retries deliveries, takes in what others left in members' inboxes and repairs lists and public copies,
-// inside the API (modules/graph/jobs.ts). It is prompted by a space host's callback and by a request that left
-// something undone, and looks every few seconds for the members who are due. Here it gets its stores and its queue.
+// The graph job's stores and queue (modules/graph/jobs.ts).
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createEligibility } from "../libs/postgres/eligibility.ts";
 import type { GraphVisit } from "../libs/postgres/graph-due.ts";
@@ -15,7 +13,7 @@ export function wireGraphJob({ pool, ...stores }: GraphJobStores, jobs: JobsWiri
     ...stores,
     eligibility: createEligibility(pool),
     ended: createAccessEnded(pool),
-    enqueue: (did): Promise<void> | undefined => started?.enqueue(did),
+    enqueue: async (did): Promise<void> => started?.enqueue(did),
   });
   const started = jobs?.start(job);
   return asked;
