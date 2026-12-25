@@ -57,10 +57,15 @@ test("a visitor gets every label blurred, and no preferences are read", async ()
   expect(accounts.preferences).not.toHaveBeenCalled();
 });
 
-test("a viewer whose preferences cannot be read gets every label blurred", async () => {
+test("a viewer whose preferences cannot be read gets every label hidden and players as links", async () => {
+  const unread = {
+    externalContent: null,
+    sensitivePictures: { nudity: "hide", sexual: "hide", porn: "hide", graphicMedia: "hide" },
+  };
   accounts.preferences.mockRejectedValue(new Error("unavailable"));
-  const data = await visit(VIEWER);
-  expect(data.sensitivePictures).toEqual({ nudity: "blur", sexual: "blur", porn: "blur", graphicMedia: "blur" });
+  expect(await visit(VIEWER)).toMatchObject(unread);
+  accounts.preferences.mockResolvedValue({ ok: false, code: "service.unavailable" });
+  expect(await visit(VIEWER)).toMatchObject(unread);
 });
 
 test("a page is shown without its cards and the viewer's choices when nothing answers about them in time", async () => {

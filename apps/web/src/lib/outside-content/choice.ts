@@ -4,7 +4,7 @@
 export const OUTSIDE_CHOICES = ["never", "click", "always"] as const;
 export type OutsideChoice = (typeof OUTSIDE_CHOICES)[number];
 
-/** A visitor's choice, and a member's when their preferences could not be read. */
+/** A visitor's choice. */
 export const OUTSIDE_DEFAULT: OutsideChoice = "click";
 
 /** Whether the item at `address` loads now: always; or, on click, once this page view's Load form named it. */

@@ -3,7 +3,8 @@
   own proxy): every such item loads only through it, as the viewer chose (page data `externalContent`: always, click or
   never, #lib/outside-content/choice.ts). Until it loads, nothing is requested from that site. Load is a form posting
   the item's address to the page's `?/outside` action (#lib/server/outside-content.ts), with the page's own query kept,
-  so it works without script and a link alone can never load it. With never, only the link to the site and the setting show.
+  so it works without script and a link alone can never load it. With never, only the link to the site and the setting show;
+  with null (the member's choice could not be read), only the link to the site.
 -->
 <script lang="ts">
   import { asOpened } from "#lib/shell/opened-for.ts";
@@ -34,7 +35,8 @@
   } = $props();
 
   // A page that does not say, and so has no `?/outside` action, loads nothing.
-  const choice = $derived((page.data as { externalContent?: OutsideChoice }).externalContent ?? "never");
+  const chosen = $derived((page.data as { externalContent?: OutsideChoice | null }).externalContent);
+  const choice = $derived(chosen ?? "never");
   // The address Load approved here; a card reused for another item after navigation does not inherit it.
   let approved = $state<string>();
   const loads = $derived(outsideLoads(choice, address, approved ?? loadedOf(page.form)));
@@ -72,7 +74,7 @@
         target="_blank"
         aria-describedby={newTabNote}>Open on {site}</Button
       >
-      {#if choice === "never"}
+      {#if choice === "never" && chosen !== null}
         <a class="text-sm underline underline-offset-4" href="{resolve('/(app)/settings/privacy')}#external-title"
           >Content from other sites is off</a
         >

@@ -4,12 +4,14 @@
   In the editor (`editor`) it draws the same display, with each picture a button that opens picture-form.svelte, and
   pictures the display leaves out stay in reach through the carousel controls or the "+N" tile. Adding a picture sends the
   file at once to POST /me/images (ItemEditor `upload`); it is a draft shown by its file's name and size until the next save.
+  A saved picture this viewer hides is never asked for there either: its tile says so, and its form has no crop.
   A card taken away while its file goes drops the picture.
 -->
 <script lang="ts">
   import IconButton from "../icon-button.svelte";
   import type { CardSize } from "@unset-sh/card-grid";
   import { untrack } from "svelte";
+  import { page } from "$app/state";
   import { SvelteSet } from "svelte/reactivity";
   import type { CardOf, Crop } from "#lib/card-board/cards.ts";
   import {
@@ -24,6 +26,7 @@
   } from "#lib/card-board/content.ts";
   import { aspectFor } from "#lib/image-library/crop.ts";
   import { drawingOf } from "#lib/image-library/library-image.ts";
+  import { verdictFor } from "#lib/image-library/sensitive.ts";
   import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/image-library/upload.ts";
   import LibraryPicker from "../../image-library/library-picker.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -85,6 +88,9 @@
 
   /** The addresses whose drawing failed in the editor's tiles, which show their placeholder instead. */
   const broken = new SvelteSet<string>();
+
+  /** The card's saved pictures are hidden from this viewer (sensitive.ts). */
+  const hidden = $derived(verdictFor(card.labels, page.data).show === "hide");
 
   /** A picture's tile's name: its place and its description. */
   const tileName = (alt: string, index: number) =>
@@ -280,7 +286,7 @@
         closeFocus={edit.closeFocus}
       >
         {#snippet trigger(props)}
-          {@const src = drawingOf(image, owner)}
+          {@const src = hidden ? undefined : drawingOf(image, owner)}
           <button
             type="button"
             {...props}
@@ -292,7 +298,7 @@
             aria-label={tileName(image.alt, index)}
             {@attach contextActions(() => rowsOf(edit, index))}
           >
-            <Icon name="tabler:photo" />
+            <Icon name={hidden && !isDraftImage(image) ? "tabler:eye-off" : "tabler:photo"} />
             {#if src !== undefined && !broken.has(src)}
               <CroppedImage
                 {src}
@@ -305,12 +311,14 @@
               {#if file !== undefined}
                 <span data-caption><span>{file.name}</span><span>{fileSize(file.size)}</span></span>
               {/if}
+            {:else if hidden}
+              <span data-caption aria-hidden="true"><span>Hidden picture</span></span>
             {/if}
             {#if image.alt.trim() === ""}<span data-role="missing-alt" aria-hidden="true">No description</span>{/if}
           </button>
         {/snippet}
         {@const file = isDraftImage(image) ? edit.uploaded(image.draft) : undefined}
-        {@const src = drawingOf(image, owner)}
+        {@const src = hidden ? undefined : drawingOf(image, owner)}
         <PictureForm
           alt={image.alt}
           crop={image.crop}

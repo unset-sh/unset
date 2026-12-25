@@ -207,6 +207,7 @@
                   edit.onopen(null);
                   remove(edit, index);
                 }}
+                labels={card.labels}
                 {owner}
                 upload={edit.upload}
                 uploaded={edit.uploaded}

@@ -41,6 +41,8 @@
   } = $props();
 </script>
 
+<!-- Labels taken off leave `content` without the field, so `card`'s stay until the save: a picture hidden from this
+     viewer is not asked for by unmarking it. -->
 {#if card.kind === "text"}
   <TextCard bind:value bind:actions {surface} {label} placeholder="Write…" />
 {:else if card.kind === "unknown"}
