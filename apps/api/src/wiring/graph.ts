@@ -65,6 +65,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     notificationStore,
     memberUser,
     identity,
+    publicProfiles,
   } = deps;
   const spaces = memberSpaces(pdsCall, log);
   const turns = memberTurns(deps);
@@ -118,7 +119,8 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     ...spaces,
     reader: spaceReader,
     ended: createAccessEnded(pool),
-    isMember: (did) => createKnownAccounts(pool).signedInOrInChat(did),
+    hasProfile: (did) => publicProfiles.hasProfile(did),
+    knownHere: (did) => createKnownAccounts(pool).knownHere(did),
     active: warnOnFailure(log, "graph.account_check_failed", createInactiveAccounts(pool).active),
     ...graphNotices({ log, memberUser, identity, settings: notificationSettings, store: notificationStore }),
     pending: warnOnFailure(log, "graph.pending_failed", changed),
@@ -242,5 +244,6 @@ type GraphDeps = Pick<
   | "notificationStore"
   | "memberUser"
   | "identity"
+  | "publicProfiles"
 >;
 export type GraphWiring = ReturnType<typeof wireGraph>;

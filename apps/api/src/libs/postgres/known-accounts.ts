@@ -16,5 +16,12 @@ export function createKnownAccounts(pool: Pool) {
             OR EXISTS (SELECT 1 FROM app.chat_account WHERE did = ${did}) AS known`);
       return row?.known === true;
     },
+    /** Whether the account ever signed in here or has chat, signed out or not, until it is erased. */
+    async knownHere(did: Did): Promise<boolean> {
+      const [row] = await db.execute<{ known: boolean }>(sql`
+        SELECT EXISTS (SELECT 1 FROM app.member WHERE did = ${did})
+            OR EXISTS (SELECT 1 FROM app.chat_account WHERE did = ${did}) AS known`);
+      return row?.known === true;
+    },
   };
 }

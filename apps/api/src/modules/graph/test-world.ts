@@ -36,6 +36,8 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
         ? Promise.resolve({ ok: false as const, failure: "scope_missing" as const })
         : undefined;
   const localMembers = new Set<Did>([A, B, C]);
+  /** What is said of an account's profile, where that is not what `localMembers` says of the account. */
+  const profiles = new Map<Did, "yes" | "no" | "unknown">();
   const discoveryFailures = new Map<Did, "not_found" | "unavailable" | "unsupported">();
   let clock = 0;
   let key = 0;
@@ -132,7 +134,8 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
     },
     ended: endedInMemory(ahead),
     ...(ELSEWHERE.on ? { isElsewhere: () => Promise.resolve(true) } : {}),
-    isMember: (did) => Promise.resolve(localMembers.has(did)),
+    knownHere: (did) => Promise.resolve(localMembers.has(did)),
+    hasProfile: (did) => Promise.resolve(profiles.get(did) ?? (localMembers.has(did) ? "yes" : "no")),
     active: (did) => Promise.resolve(!inactive.has(did)),
     tell: (to, reason, about) => {
       told.push(`${reason} ${about} -> ${to}`);
@@ -180,6 +183,7 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
     refused,
     open,
     localMembers,
+    profiles,
     discoveryFailures,
     pending,
     ahead,

@@ -295,7 +295,11 @@ describe("an account without a profile", () => {
   const HANDLE = "ada.unset.sh";
   const PROFILE = { "sh.unset.actor.profile": { displayName: "Ada" } };
   const PAGE = { "sh.unset.actor.page": { cards: [], visibility: "public" } };
-  const reader = (records: Record<string, unknown>, standing: Standing = "active", pds?: (collection: string) => Response) => {
+  const reader = (
+    records: Record<string, unknown>,
+    standing: Standing = "active",
+    pds?: (collection: string) => Response,
+  ) => {
     const asked: string[] = [];
     const fetch: Fetch = async (input) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
@@ -335,6 +339,20 @@ describe("an account without a profile", () => {
     for (const from of [reader({ "sh.unset.actor.profile": value }), reader({}, "active", live)]) {
       const read = await from.profiles.read(DID);
       expect(read.ok && read.profile).toEqual({ did: DID, handle: HANDLE, ...shown });
+      expect(await from.profiles.hasProfile(DID)).toBe("yes");
+    }
+  });
+
+  test("is told from one that nobody could look up", async () => {
+    expect(await reader({}).profiles.hasProfile(DID)).toBe("no");
+    expect(await reader(PAGE).profiles.hasProfile(DID)).toBe("no");
+    for (const status of [429, 500, 503])
+      expect(await reader({}, "active", () => new Response("", { status })).profiles.hasProfile(DID)).toBe("unknown");
+    // Erased here, whatever its server still has; nothing is asked of one whose standing keeps it from being read.
+    const said = { erased: "no", inactive: "unknown", unavailable: "unknown" } as const;
+    for (const standing of ["erased", "inactive", "unavailable"] as const) {
+      const { asked, profiles } = reader(PROFILE, standing);
+      expect([await profiles.hasProfile(DID), asked]).toEqual([said[standing], []]);
     }
   });
 

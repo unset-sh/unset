@@ -163,6 +163,15 @@ function whileActive({ foreign, active }: Pick<GraphPorts, "foreign" | "active">
   };
 }
 
+/**
+ * Whether `did` may have records or lists of unset's that an ending still has to reach: anyone known here, and else a
+ * member by their profile. A profile that is missing, or that nobody could look up, stops no ending by itself.
+ */
+export const mayUseUnset = async (
+  { knownHere, hasProfile }: Pick<GraphPorts, "knownHere" | "hasProfile">,
+  did: Did,
+): Promise<boolean> => (await knownHere(did)) || (await hasProfile(did)) !== "no";
+
 export function createContext(ports: GraphPorts): Context {
   const { own, members, ended, now } = ports;
   const foreign = whileActive(ports);

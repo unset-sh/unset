@@ -34,12 +34,7 @@ import {
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
-import type {
-  AudiencePagesPort,
-  PrivatePagesPort,
-  ProfilesPort,
-  PublicProfilesPort,
-} from "./contracts.ts";
+import type { AudiencePagesPort, PrivatePagesPort, ProfilesPort, PublicProfilesPort } from "./contracts.ts";
 import type { GraphPort } from "../graph/contracts.ts";
 
 export type ProfileDeps = {
