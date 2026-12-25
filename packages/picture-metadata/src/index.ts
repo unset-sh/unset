@@ -7,9 +7,6 @@ import { isJpeg, stripJpeg } from "./jpeg.ts";
 import { isPng, stripPng } from "./png.ts";
 import { isWebp, stripWebp } from "./webp.ts";
 
-/** The formats the image worker converts (apps/image-worker src/convert.ts). */
-export type PictureType = "image/jpeg" | "image/png" | "image/webp" | "image/avif";
-
 /**
  * `unsupported`: not JPEG, PNG, WebP or AVIF. `animated`: a moving one, which the image worker refuses too.
  * `unreadable`: one of them, but its structure does not parse, so it is not sent at all rather than sent with its
@@ -19,12 +16,15 @@ export type Stripped =
   | { readonly ok: true; readonly bytes: Uint8Array<ArrayBuffer>; readonly type: PictureType }
   | { readonly ok: false; readonly reason: "unsupported" | "animated" | "unreadable" };
 
+/** The formats the image worker converts (apps/image-worker src/convert.ts). */
 const FORMATS = [
   { type: "image/jpeg", is: isJpeg, strip: stripJpeg },
   { type: "image/png", is: isPng, strip: stripPng },
   { type: "image/webp", is: isWebp, strip: stripWebp },
   { type: "image/avif", is: isAvif, strip: stripAvif },
 ] as const;
+
+export type PictureType = (typeof FORMATS)[number]["type"];
 
 /** `picture` without its metadata, in a new array; the format is read from the bytes, never from a name or type. */
 export function stripMetadata(picture: Uint8Array): Stripped {
