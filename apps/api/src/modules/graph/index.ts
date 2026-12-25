@@ -39,7 +39,7 @@ export type GraphDeps = {
   readonly graph: GraphPort;
   readonly publicProfiles: PublicProfilesPort;
   readonly authorizer: Authorizer;
-  readonly trust: Pick<TrustPort, "allow" | "refund" | "newcomer">;
+  readonly trust: Pick<TrustPort, "allow" | "refund">;
 };
 
 const refusals = { ...GraphRefused, ...ALWAYS, 400: GraphRefused[400] };
@@ -261,7 +261,7 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
           description:
             "Reads the caller's inbox space now (made on the first read): friend requests not yet answered, newest " +
             "first, and the notices others left. Reading applies those notices to the caller's own records (a " +
-            "friendship accepted or ended). `newMember` marks an asker still under the new-account limits. Anyone may " +
+            "friendship accepted or ended). Anyone may " +
             "write an inbox, so one answer takes the writers it has time for; `cursor` says there are more and asks " +
             "for them.",
           tags: ["graph"],
@@ -270,11 +270,7 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
       async ({ session, query, status }) => {
         const read = await graph.inbox(session.did, query.cursor);
         if (!read.ok) return refusal(status, read.failure);
-        const requests = await Promise.all(
-          (await named(read.value.requests)).map(async (request) =>
-            (await trust.newcomer(request.did)) ? { ...request, newMember: true as const } : request,
-          ),
-        );
+        const requests = await named(read.value.requests);
         const { cursor } = read.value;
         return { requests, notices: await named(read.value.notices), ...(cursor === undefined ? {} : { cursor }) };
       },

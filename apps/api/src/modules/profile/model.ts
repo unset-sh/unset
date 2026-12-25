@@ -60,8 +60,6 @@ export const PublicProfileBody = closed({
   unpublished: t.Optional(t.Literal(true)),
   /** Only for the member themself: how many cards their page lists that are not there or cannot be made out. */
   leftOut: t.Optional(t.Integer({ minimum: 1 })),
-  /** The member is new, still under the new-account limits (GET /me/trust); shown beside their name. */
-  newMember: t.Optional(t.Literal(true)),
   /**
    * How the page meets search (modules/profile/discoverability/discoverability.ts `searchPresence`): `indexable` only for a public page
    * whose member let search engines list it, and the member's search title and description once they opted into

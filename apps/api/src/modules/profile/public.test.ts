@@ -57,7 +57,8 @@ describe("GET /users/:actor/profile", () => {
     });
   });
 
-  test("a new member's profile says so, whether or not they saved records yet", async () => {
+  test("a profile says nothing of its member being new, whether or not they saved records yet", async () => {
+    const asked: string[] = [];
     const asNew = (read: PublicProfilesPort["read"]) =>
       internalApi(
         testDeps({
@@ -65,7 +66,7 @@ describe("GET /users/:actor/profile", () => {
           discoverability: noChoices,
           sessions: { current: async () => null },
           members: { has: async () => true, standing: async () => "known" },
-          trust: { ...testDeps().trust, newcomer: async (did) => did === DID },
+          trust: { ...testDeps().trust, newcomer: async (did) => asked.push(did) > 0 },
           authorizer: openPage,
         }),
       ).handle(new Request(`http://backend/users/${DID}/profile`));
@@ -76,7 +77,8 @@ describe("GET /users/:actor/profile", () => {
       style: DEFAULT_STYLE,
       cards: [],
     }));
-    expect(((await page.json()) as { newMember?: true }).newMember).toBe(true);
+    expect(page.status).toBe(200);
+    expect(await page.json()).not.toHaveProperty("newMember");
     const empty = await asNew(async () => ({
       ok: false,
       reason: "no_records",
@@ -84,7 +86,9 @@ describe("GET /users/:actor/profile", () => {
       handle: "ada.example.com",
       style: DEFAULT_STYLE,
     }));
-    expect(((await empty.json()) as { newMember?: true }).newMember).toBe(true);
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).not.toHaveProperty("newMember");
+    expect(asked).toEqual([]);
   });
 
   test("the owner is told how many of their cards could not be shown, and nobody else is", async () => {

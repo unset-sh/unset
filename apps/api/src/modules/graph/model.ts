@@ -53,13 +53,11 @@ export const InboxQuery = t.Object({ cursor: t.Optional(t.String({ minLength: 1,
 /** One part of the inbox. `cursor` is present when writers are left; send it back as `?cursor=` for the next part. */
 export const InboxBody = closed({
   cursor: t.Optional(t.String()),
-  /** `newMember`: the asker is a new member, still under the new-account limits. */
   requests: t.Array(
     closed({
       ...Person,
       kind: Asked,
       createdAt: t.String(),
-      newMember: t.Optional(t.Literal(true)),
     }),
   ),
   notices: t.Array(

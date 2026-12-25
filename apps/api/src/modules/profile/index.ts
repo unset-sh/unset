@@ -42,7 +42,6 @@ import type {
   PublicProfilesPort,
 } from "./contracts.ts";
 import type { GraphPort } from "../graph/contracts.ts";
-import type { TrustPort } from "../account/trust/contracts.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -65,7 +64,6 @@ export type ProfileDeps = {
    * own side of a follow or friendship, which a follower or friend page also asks for.
    */
   readonly graph: Pick<GraphPort, "blocked" | "side" | "sync" | "access">;
-  readonly trust: Pick<TrustPort, "newcomer">;
   /** The automatic text checks on the name and description an edit writes (shared/text-safety). Left out, nothing is checked. */
   readonly textScreens?: (where: Where) => TextScreen;
   /** VIEWER_PATIENCE_MS unless a test is in a hurry. */
@@ -95,7 +93,6 @@ export function plugin({
   members,
   audiencePages,
   graph,
-  trust,
   textScreens = () => OPEN_SCREEN,
   viewerPatienceMs = VIEWER_PATIENCE_MS,
   readMs = READ_MS,
@@ -267,7 +264,6 @@ export function plugin({
             for (let again = true; result.ok; again = false) {
               const { profile, visibility, held } = result;
               const owner = profile.did as Did;
-              const newcomer = trust.newcomer(owner);
               // A choice that cannot be read is no choice: the page stays out of search, and still shows.
               const choices =
                 visibility === "public" && result.noPage !== true
@@ -283,7 +279,6 @@ export function plugin({
                 ...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
                 search: { ...search },
                 style: result.style,
-                ...((await newcomer) ? { newMember: true as const } : {}),
               };
               const isOwner = viewer?.did === owner;
               // The owner's "Preview as": what that audience reads, worked out here by the same rule the publishing and
@@ -347,7 +342,6 @@ export function plugin({
                   cards: [],
                   ...(viewer?.did === result.did ? {} : { restricted: true as const }),
                   unpublished: true as const,
-                  ...((await trust.newcomer(result.did)) ? { newMember: true as const } : {}),
                   search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) },
                   style: result.style,
                 };
