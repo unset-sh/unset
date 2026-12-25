@@ -218,11 +218,24 @@ describe("what is kept", () => {
     });
   });
 
+  test("is listed, ended and deleted also when it is more than can be read, and its export is refused", async () => {
+    const { store, spaces, kept, listed, stateOf, endWrites, delete: remove } = setup();
+    await store.write(ME, NOTES, "k", { n: 1 }, always);
+    Object.assign(spaces, { read: () => Promise.reject(new Error("too much")) });
+    await expect(kept(ME)).rejects.toThrow("too much");
+    expect(await listed(ME)).toEqual({ listed: [{ key: NOTES_KEY, plugin: NOTES, deleting: false }], more: false });
+    expect(await stateOf(ME, NOTES)).toBe("kept");
+    await endWrites(ME, NOTES);
+    expect(await remove(asUser(ME), NOTES_KEY)).toBe("deleted");
+    expect(await listed(ME)).toEqual({ listed: [], more: false });
+  });
+
   test("throws, and never answers less, while the data server is away", async () => {
-    const { store, kept, state } = setup();
+    const { store, kept, listed, state } = setup();
     await store.write(ME, NOTES, "k", { n: 1 }, always);
     state.away = true;
-    for (const asked of [kept(ME), store.read(ME, NOTES, "k")]) expect(await asked.catch(() => "threw")).toBe("threw");
+    for (const asked of [kept(ME), listed(ME), store.read(ME, NOTES, "k")])
+      expect(await asked.catch(() => "threw")).toBe("threw");
   });
 });
 

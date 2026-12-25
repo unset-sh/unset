@@ -38,7 +38,7 @@ export type PluginDeps = {
   /** What stands in then for the caller's own installations. */
   readonly pluginsWhenOff: PluginsWhenOff;
   /** What plugins stored in members' own data servers, whether or not plugins run. Undefined while nothing can be there. */
-  readonly spaceValues?: Pick<SpaceValues, "kept" | "delete"> | undefined;
+  readonly spaceValues?: Pick<SpaceValues, "listed" | "delete"> | undefined;
   /** Whether plugins store there now, so that a removal leaves the values. */
   readonly valuesStay?: boolean;
 };
@@ -362,10 +362,10 @@ export function plugin({
       async ({ session, status }) => {
         if (spaceValues === undefined) return { data: [], more: false };
         // Answered as unavailable, never as an empty list.
-        const found = await spaceValues.kept(session.did).catch(() => null);
+        const found = await spaceValues.listed(session.did).catch(() => null);
         if (found === null) return status(503, problem(503, "plugin_data_unavailable"));
         return {
-          data: found.kept.map(({ key, plugin, deleting }) => ({ key, ...plugin, deleting })),
+          data: found.listed.map(({ key, plugin, deleting }) => ({ key, ...plugin, deleting })),
           more: found.more,
         };
       },
