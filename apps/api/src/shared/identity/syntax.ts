@@ -27,9 +27,8 @@ const WEB_PREFIX = "did:web:";
 /** The longest handle or DID that names an account: a did:web on the longest hostname. */
 export const MAX_ACCOUNT_NAME = WEB_PREFIX.length + MAX_HOSTNAME;
 
-/** Whether `name` is a handle, all in lowercase, that may be looked up. */
-const isResolvableHostname = (name: string): boolean =>
-  isHandleString(name) && name === name.toLowerCase() && !DISALLOWED_TLDS.has(name.slice(name.lastIndexOf(".") + 1));
+/** Whether the lowercase hostname `name` may be looked up. */
+const isResolvable = (name: string): boolean => !DISALLOWED_TLDS.has(name.slice(name.lastIndexOf(".") + 1));
 
 /**
  * `did:plc:` and 24 base32 characters, or `did:web:` and a lowercase hostname a handle could use (no port, path or
@@ -37,8 +36,9 @@ const isResolvableHostname = (name: string): boolean =>
  */
 export function parseDid(raw: string): Did | null {
   if (PLC.test(raw)) return raw as Did;
-  if (raw.startsWith(WEB_PREFIX) && isResolvableHostname(raw.slice(WEB_PREFIX.length))) return raw as Did;
-  return null;
+  if (!raw.startsWith(WEB_PREFIX)) return null;
+  const host = raw.slice(WEB_PREFIX.length);
+  return isHandleString(host) && host === host.toLowerCase() && isResolvable(host) ? (raw as Did) : null;
 }
 
 /** A handle typed by a person: trimmed, one leading `@` removed, lowercased. Null when it may not be resolved. */
@@ -48,5 +48,5 @@ export function parseHandle(raw: string): Handle | null {
   // Before lowercasing, because some non-ASCII letters lowercase to ASCII (U+212A → k).
   if (!isHandleString(bare)) return null;
   const handle = bare.toLowerCase();
-  return isResolvableHostname(handle) ? (handle as Handle) : null;
+  return isResolvable(handle) ? (handle as Handle) : null;
 }
