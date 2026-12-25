@@ -77,8 +77,23 @@ describe("client", () => {
     expect(metadata.jwks?.keys[0]?.x).toBe((key.publicJwk as Record<string, unknown>).x as string);
   });
 
+  test("https_publishes_only_the_named_members_of_a_key_that_has_more", async () => {
+    const { privateJwk } = await JoseKey.generate(["ES256"], "staging-test");
+    const more = { key_ops: ["sign"], ext: true, iat: 1, x5t: "thumbprint", unknown: "kept nowhere" };
+    const { client, metadata } = await createOAuthClient({
+      ...baseOptions(),
+      redirectUri: "https://unset.example/auth/callback",
+      signingKeyset: new Secret(JSON.stringify({ keys: [{ ...privateJwk, ...more }] })),
+    });
+    expect(metadata.jwks?.keys.map((key) => Object.keys(key).sort())).toEqual([["alg", "crv", "kid", "kty", "x", "y"]]);
+    // A boolean, as above.
+    const secret = (privateJwk as Record<string, unknown>).d as string;
+    expect(JSON.stringify([metadata, client.clientMetadata, client.jwks]).includes(secret)).toBe(false);
+  });
+
   test("https_refuses_absent_invalid_public_only_or_duplicate_signing_keys_without_echoing_them", async () => {
     const key = await JoseKey.generate(["ES256"], "staging-test");
+    const other = await JoseKey.generate(["ES256"], "other-test");
     const now = Math.floor(Date.now() / 1000);
     const bad = [
       undefined,
@@ -90,6 +105,10 @@ describe("client", () => {
       JSON.stringify({ keys: [{ ...key.privateJwk, d: "invalid-private-marker" }] }),
       JSON.stringify({ keys: [{ ...key.privateJwk, kid: undefined }] }),
       JSON.stringify({ keys: [{ ...key.privateJwk, alg: "ES384" }] }),
+      JSON.stringify({ keys: [{ ...key.privateJwk, key_ops: ["verify"] }] }),
+      JSON.stringify({ keys: [{ ...key.privateJwk, key_ops: ["deriveBits"] }] }),
+      // The private part of another key: it signs, but not what the published key verifies.
+      JSON.stringify({ keys: [{ ...key.privateJwk, d: (other.privateJwk as Record<string, unknown>).d }] }),
       JSON.stringify({ keys: [{ ...key.privateJwk, nbf: now + 3600 }] }),
       JSON.stringify({ keys: [{ ...key.privateJwk, exp: now - 60 }] }),
       JSON.stringify({ keys: [{ ...key.privateJwk, revoked: { revoked_at: now - 60 } }] }),
