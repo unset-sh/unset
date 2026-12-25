@@ -406,6 +406,7 @@ describe("what another app wrote", () => {
       [reader.did, await members.signIn(reader.did)],
     ]);
     const api = apiOf([owner, reader], tokens);
+    await put(owner, "sh.unset.actor.profile", MAIN_PAGE, { createdAt: CREATED });
     await put(owner, CARD_COLLECTION, keyOf("same"), content("same"));
     const cards = [entry(owner.did, keyOf("same"))];
     const level = written === undefined ? {} : { visibility: written };
@@ -415,6 +416,24 @@ describe("what another app wrote", () => {
     expect(await api.shown(reader.did, owner.did)).toEqual(answer);
     expect(await api.shown(null, owner.did)).toEqual(answer);
     expect(await api.shown(owner.did, owner.did)).toEqual(["same"]);
+  });
+
+  test("a public page is shown to others only once its owner has a profile", async () => {
+    const [owner, reader] = [await servers.owner.newMember(), await servers.reader.newMember()];
+    const tokens = new Map([
+      [owner.did, await members.signIn(owner.did)],
+      [reader.did, await members.signIn(reader.did)],
+    ]);
+    const api = apiOf([owner, reader], tokens);
+    await put(owner, CARD_COLLECTION, keyOf("same"), content("same"));
+    const cards = [entry(owner.did, keyOf("same"))];
+    await put(owner, PAGE_COLLECTION, MAIN_PAGE, { createdAt: CREATED, visibility: "public", cards });
+    await api.settle(owner.did);
+    expect(await api.shown(reader.did, owner.did)).toEqual([]);
+    expect(await api.shown(null, owner.did)).toEqual([]);
+    await put(owner, "sh.unset.actor.profile", MAIN_PAGE, { createdAt: CREATED });
+    expect(await api.shown(reader.did, owner.did)).toEqual(["same"]);
+    expect(await api.shown(null, owner.did)).toEqual(["same"]);
   });
 });
 
