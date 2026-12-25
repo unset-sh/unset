@@ -66,17 +66,18 @@ export function createTabStore(options: TabStoreOptions): TabStore {
     const space = tabSpace(group, tab);
     // Reading the tab and getting the group's token are independent; together they halve the wait to open the editor.
     const deadline = answerDeadline();
-    const reading = memberServiceAuth(options.pdsCall, options.did, member, LIST_RECORDS, deadline).then((auth) =>
-      auth.ok
-        ? readTab({ fetch: hostFetch, url: options.url, bearer: auth.value, deadline }, group, tab, [
-            PAGE_COLLECTION,
-            CARD_COLLECTION,
-            IMAGE_COLLECTION,
-          ])
-        : auth,
-    );
+    const readAs = async (until: AbortSignal, collections?: readonly string[]) => {
+      const auth = await memberServiceAuth(options.pdsCall, options.did, member, LIST_RECORDS, until);
+      if (!auth.ok) return auth;
+      return readTab(
+        { fetch: hostFetch, url: options.url, bearer: auth.value, deadline: until },
+        group,
+        tab,
+        collections,
+      );
+    };
     const [read, token, stale] = await Promise.all([
-      reading,
+      readAs(deadline),
       options.asGroup(member, group, space),
       tab !== "public" ? picturesNeedSignIn(options.pdsCall, options.did, member) : false,
     ]);
@@ -88,10 +89,24 @@ export function createTabStore(options: TabStoreOptions): TabStore {
     const records = read.records;
     /** A commit got no clear answer, so `records`, read before it, no longer says which cards are not there. */
     let unclear = false;
-    const listed = (collection: string): ListedRecord[] =>
-      [...records].flatMap(([key, { value, cid }]) =>
+    const listed = (collection: string, from = records): ListedRecord[] =>
+      [...from].flatMap(([key, { value, cid }]) =>
         key.startsWith(`${collection}/`) ? [{ rkey: key.slice(collection.length + 1), cid, value }] : [],
       );
+
+    let pictures: ReturnType<CardRepo["listRecords"]> | undefined;
+    /**
+     * The tab's picture records, asked for by the first who needs them, with a signature of their own: the uploads before
+     * may have taken longer than the first one holds.
+     */
+    const readPictures = async (): ReturnType<CardRepo["listRecords"]> => {
+      if (!read.exists) return { ok: true, records: [] };
+      const images = await readAs(answerDeadline(), [IMAGE_COLLECTION]);
+      if (!images.ok) return { ok: false, failure: storeFailure(images.failure) };
+      // The space was there when the cards were read.
+      if (!images.exists) return { ok: false, failure: "failed" };
+      return { ok: true, records: listed(IMAGE_COLLECTION, images.records) };
+    };
 
     /** A write was stopped, unsent, because the turn is another save's now. */
     let turnLost = false;
@@ -116,7 +131,10 @@ export function createTabStore(options: TabStoreOptions): TabStore {
             : { ok: true, value: card.value, cid: card.cid },
         );
       },
-      listRecords: (_did, collection) => Promise.resolve({ ok: true, records: listed(collection) }),
+      listRecords: (_did, collection) =>
+        collection === IMAGE_COLLECTION
+          ? (pictures ??= readPictures())
+          : Promise.resolve({ ok: true, records: listed(collection) }),
       allocateRkey: newRecordKey,
       async uploadPicture(_did, webp) {
         if (!agent.ok) return { ok: false, failure: storeFailure(agent.failure) };

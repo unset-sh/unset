@@ -124,7 +124,7 @@ function app({ signedIn, viewer, admits }: Case) {
     const caller = new Headers(init?.headers).get("authorization") === "Bearer as-the-caller";
     if (tab !== "public" && !(caller && admits.includes(tab)))
       return Response.json({ error: "NotAuthorized" }, { status: 403 });
-    const collection = url.searchParams.get("collection") ?? "";
+    const collection = url.searchParams.get("collection") ?? url.searchParams.get("uri")?.split("/").at(-2) ?? "";
     const card = `${CARD_COLLECTION}/3jzfcijpj2z2a`;
     const record =
       collection === PAGE_COLLECTION

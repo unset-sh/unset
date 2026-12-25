@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { recordCid } from "@unset-sh/lexicons";
+import { inChangeTime } from "../../../shared/change-time.ts";
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
 import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
@@ -105,6 +106,58 @@ describe("a community tab as its admins edit it", () => {
     if (!repo.ok) throw new Error("expected a store");
     expect(await repo.value.loadCard(GROUP, "3jzfcijpj2z2a")).toEqual({ ok: true, value: { text: "hi" }, cid: CID });
     expect(await repo.value.loadCard(GROUP, "3jzfcijpj2z2b")).toEqual({ ok: false, failure: "not_found" });
+  });
+
+  /** A store whose host answers each list of the tab's pictures with `pictures`, and how often it was asked for one. */
+  const withPictures = async (pictures: (signal: AbortSignal | null | undefined) => Response | Promise<Response>) => {
+    let lists = 0;
+    const opened = await createTabStore({
+      url: new URL("https://groups.unset.test"),
+      did: "did:web:groups.unset.test",
+      stillHeld: async () => true,
+      pdsCall,
+      fetch: (input, init) => {
+        const query = new URL(input instanceof Request ? input.url : input).searchParams;
+        if (query.get("collection") !== IMAGE_COLLECTION) return index({ "3jzfcijpj2z2a": { text: "hi" } })(input);
+        lists += 1;
+        return Promise.resolve(pictures(init?.signal ?? (input instanceof Request ? input.signal : undefined)));
+      },
+      asGroup: host().asGroup,
+    })(ME, GROUP, "public");
+    if (!opened.ok) throw new Error("expected a store");
+    return { list: () => opened.value.listRecords(GROUP, IMAGE_COLLECTION), lists: () => lists };
+  };
+  const PICTURE = { uri: `${SPACE}/${GROUP}/${IMAGE_COLLECTION}/3jzfcijpj2z2i`, repo: GROUP, cid: CID, value: {} };
+
+  test("a tab's pictures are asked for by the first who needs them, once for everyone", async () => {
+    const { list, lists } = await withPictures(() => Response.json({ records: [PICTURE] }));
+    expect(lists()).toBe(0);
+    const found = { ok: true, records: [{ rkey: "3jzfcijpj2z2i", cid: CID, value: {} }] } as const;
+    expect(await Promise.all([list(), list()])).toEqual([found, found]);
+    expect(await list()).toEqual(found);
+    expect(lists()).toBe(1);
+  });
+
+  test.each([
+    ["does not answer", () => new Response("", { status: 502 }), "pds_unreachable"],
+    ["refuses", () => Response.json({ error: "NotAuthorized" }, { status: 401 }), "failed"],
+    ["no longer has the space", () => Response.json({ error: "NotFound" }, { status: 400 }), "failed"],
+    ["never ends the list", () => Response.json({ records: [PICTURE], cursor: "again" }), "failed"],
+  ] as const)("when the host %s, the pictures are a failure and not none", async (_what, answer, failure) => {
+    const { list } = await withPictures(answer);
+    expect(await list()).toEqual({ ok: false, failure });
+    expect(await list()).toEqual({ ok: false, failure });
+  });
+
+  test("a list of pictures the host holds up ends with the change it is for", async () => {
+    const { list } = await withPictures((signal) => {
+      const { promise, reject } = Promise.withResolvers<Response>();
+      signal?.addEventListener("abort", () => reject(new Error("cut off")));
+      return promise;
+    });
+    const begun = performance.now();
+    expect(await inChangeTime(list, 100)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(performance.now() - begun).toBeLessThan(5_000);
   });
 
   test("the first save makes the space under its policy, then writes as the group with a new token", async () => {
@@ -304,8 +357,11 @@ describe("two saves of one tab at the same time", () => {
       stillHeld: async () => true,
       pdsCall,
       fetch: async (input) => {
-        const collection = new URL(input instanceof Request ? input.url : input).searchParams.get("collection");
-        const records = [...held].filter(([key]) => key.startsWith(`${collection}/`));
+        const query = new URL(input instanceof Request ? input.url : input).searchParams;
+        const [collection, one] = [query.get("collection"), query.get("uri")];
+        const records = [...held].filter(([key]) =>
+          one === null ? key.startsWith(`${collection}/`) : uri(key) === one,
+        );
         return Response.json({ records: records.map(([key, record]) => ({ uri: uri(key), repo: GROUP, ...record })) });
       },
       asGroup,

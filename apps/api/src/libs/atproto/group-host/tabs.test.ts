@@ -21,6 +21,9 @@ const inSpace = (tab: "public" | "members", repo: string, collection: string, rk
 const page = { $type: PAGE_COLLECTION, cards: [{ uri: NOTE }] };
 const note = (text: string) => ({ $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text } });
 
+/** The collection a call to the host names, by itself or in the URI of the one record it asks for. */
+const collectionOf = (query: URLSearchParams) => query.get("collection") ?? query.get("uri")?.split("/").at(-2);
+
 /** `ungranted`: the methods the member's sign-in holds no rpc scope for, which their PDS will not sign. */
 function tabs(host: (query: URLSearchParams) => Response | Promise<Response>, ungranted: readonly string[] = []) {
   const asked: { auth: string | null; query: URLSearchParams }[] = [];
@@ -69,7 +72,7 @@ describe("a community's tabs", () => {
     const { read, asked } = tabs((query) =>
       Response.json({
         records:
-          query.get("collection") === PAGE_COLLECTION
+          collectionOf(query) === PAGE_COLLECTION
             ? [inSpace("public", GROUP, PAGE_COLLECTION, "self", page)]
             : [
                 inSpace("public", ME, CARD_COLLECTION, "3jzfcijpj2z2a", note("Not theirs.")),
@@ -101,7 +104,7 @@ describe("a community's tabs", () => {
     ["left without an answer", {}, 502, "host_unreachable"],
   ] as const)("a member %s between the page and its cards gets neither", async (_how, body, status, failure) => {
     const { read } = tabs((query) =>
-      query.get("collection") === PAGE_COLLECTION
+      collectionOf(query) === PAGE_COLLECTION
         ? Response.json({ records: [inSpace("members", GROUP, PAGE_COLLECTION, "self", page)] })
         : Response.json(body, { status }),
     );
@@ -121,7 +124,7 @@ describe("a community's tabs", () => {
   test("the page and the cards are asked for side by side, and neither is shown without the other", async () => {
     const both = Promise.withResolvers<void>();
     const answers = (failing?: string) => async (query: URLSearchParams) => {
-      const collection = query.get("collection");
+      const collection = collectionOf(query);
       if (collection === CARD_COLLECTION) both.resolve();
       // The page is answered only once the cards are asked for too.
       else await both.promise;
@@ -142,7 +145,7 @@ describe("a community's tabs", () => {
 
   test.each([
     ["a later page of its first list", (query: URLSearchParams) => query.has("cursor")],
-    ["a list after its first", (query: URLSearchParams) => query.get("collection") === CARD_COLLECTION],
+    ["a list after its first", (query: URLSearchParams) => collectionOf(query) === CARD_COLLECTION],
   ])("a space that goes at %s fails the tab, and is not an empty one", async (_when, gone) => {
     const { read } = tabs((query) =>
       gone(query)
@@ -158,7 +161,7 @@ describe("a community's tabs", () => {
   test("a list the host never ends fails the tab: it is not shown, or saved over, as if that were all", async () => {
     let page_ = 0;
     const { read } = tabs((query) => {
-      const collection = query.get("collection") ?? "";
+      const collection = collectionOf(query) ?? "";
       if (collection === PAGE_COLLECTION)
         return Response.json({ records: [inSpace("public", GROUP, PAGE_COLLECTION, "self", page)] });
       page_ += 1;
@@ -167,6 +170,37 @@ describe("a community's tabs", () => {
     });
     expect(await read(GROUP, { tab: "public" })).toEqual({ ok: false, failure: "failed" });
     expect(page_).toBeGreaterThan(1);
+  });
+
+  test("a tab opens however many pages other apps keep in its space", async () => {
+    const { read } = tabs((query) => {
+      if (query.get("collection") === PAGE_COLLECTION)
+        return Response.json({ records: [inSpace("public", GROUP, PAGE_COLLECTION, "other", {})], cursor: "more" });
+      const record =
+        collectionOf(query) === PAGE_COLLECTION
+          ? inSpace("public", GROUP, PAGE_COLLECTION, "self", page)
+          : inSpace("public", GROUP, CARD_COLLECTION, "3jzfcijpj2z2a", note("Welcome."));
+      return Response.json({ records: [record] });
+    });
+    expect(await read(GROUP, { tab: "public" })).toMatchObject({ ok: true, value: [{ text: "Welcome." }] });
+  });
+
+  test.each([0, 1, 12, 100])("a tab of %i cards is read without a call for each of them", async (count) => {
+    const digits = "234567abcdefghijklmnopqrstuvwxyz";
+    const rkeys = Array.from({ length: count }, (_, at) => `3jzfcijpj2${digits[at >> 5]}${digits[at & 31]}a`);
+    const cards = rkeys.map((rkey) => ({ uri: `at://${GROUP}/${CARD_COLLECTION}/${rkey}` }));
+    const stored = rkeys.map((rkey) => inSpace("public", GROUP, CARD_COLLECTION, rkey, note(rkey)));
+    const { read, asked } = tabs((query) => {
+      if (collectionOf(query) === PAGE_COLLECTION)
+        return Response.json({ records: [inSpace("public", GROUP, PAGE_COLLECTION, "self", { ...page, cards })] });
+      // As the host does (group-host 0.13.0, index_api.rs), a full page names a next one also when nothing is left.
+      const [from, limit] = [Number(query.get("cursor") ?? 0), Number(query.get("limit"))];
+      const records = stored.slice(from, from + limit);
+      return Response.json({ records, ...(records.length === limit ? { cursor: String(from + limit) } : {}) });
+    });
+    const shown = await read(GROUP, { tab: "public" });
+    expect(shown.ok && shown.value.length).toBe(count);
+    expect(asked.length).toBeLessThanOrEqual(3);
   });
 
   test("Members asks a member signed in before unset read tab pictures to sign in again", async () => {
@@ -184,7 +218,7 @@ describe("a community's tabs", () => {
     const other = `at://${GROUP}/${CARD_COLLECTION}/3jzfcijpj2z2b`;
     const stored = { ...page, ...more, cards: [{ uri: NOTE, ...entry }, { uri: other }] };
     const records =
-      query.get("collection") === PAGE_COLLECTION
+      collectionOf(query) === PAGE_COLLECTION
         ? [inSpace("public", GROUP, PAGE_COLLECTION, "self", stored)]
         : [
             inSpace("public", GROUP, CARD_COLLECTION, "3jzfcijpj2z2a", note("Marked.")),

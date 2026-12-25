@@ -70,13 +70,17 @@ function groupHost(
   } = {},
 ) {
   const asked: string[] = [];
+  /** The collections listed whole. */
+  const listed: string[] = [];
   let tokens = 0;
   const records = new Map<string, { value: unknown; cid: string }>();
   const fetch = async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const prefix = `${url.searchParams.get("space")}/${GROUP}/${url.searchParams.get("collection")}/`;
     if (host.empty === true) return Response.json({ error: "NotFound" }, { status: 400 });
-    const found = [...records].filter(([uri]) => uri.startsWith(prefix));
+    const one = url.searchParams.get("uri");
+    if (one === null) listed.push(url.searchParams.get("collection") ?? "");
+    const found = [...records].filter(([uri]) => (one === null ? uri.startsWith(prefix) : uri === one));
     return Response.json({ records: found.map(([uri, record]) => ({ uri, repo: GROUP, ...record })) });
   };
   const write = async (token: number, path: string, init: RequestInit) => {
@@ -136,6 +140,11 @@ function groupHost(
         communities: async () => ({ ok: true, community: { did: GROUP, handle: "riders.c.unset.test" } }),
         tabStore: tabStores[at] as (typeof tabStores)[number],
         tabLease: leases[at] as (typeof leases)[number],
+        images: {
+          ...testDeps().images,
+          draft: () =>
+            Promise.resolve({ webp: new Uint8Array([82, 73, 70]), width: 640, height: 480, saved: async () => {} }),
+        },
       }),
     );
     const response = await api.handle(
@@ -153,10 +162,33 @@ function groupHost(
       stopped?: string;
     };
   };
-  return { save, shown, asked, elsewhere, stored };
+  return { save, shown, asked, listed, elsewhere, stored };
 }
 
+const PICTURE = "bafkreih4j5i765zcp45qgcgt4eprrhjytufkk6xtshmulofcf7tju7dlum";
 const newCard = (key: string, text: string) => ({ rkey: "", cid: "", key, text });
+
+test("a picture the tab has already is not stored twice, and only a save with a picture lists them", async () => {
+  const image = { $type: "blob", ref: { $link: PICTURE }, mimeType: "image/webp", size: 3 };
+  const { save, asked, listed, elsewhere, stored } = groupHost({
+    answer: async (nsid) => (nsid.endsWith("uploadBlob") ? Response.json({ blob: image }) : undefined),
+  });
+  await elsewhere("public", "sh.unset.embed.image/3jzfcijpj2z2i", {
+    $type: "sh.unset.embed.image",
+    image,
+    aspectRatio: { width: 640, height: 480 },
+    createdAt: "2026-12-10T12:00:00.000Z",
+  });
+  expect((await save(ADA, 0, "public", newCard("3jzfcijpj2z2a", "Words"))).saved).toHaveLength(1);
+  expect(listed).not.toContain("sh.unset.embed.image");
+  const draft = "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f";
+  const content = { kind: "pictures", images: [{ draft, alt: "Ride" }] };
+  expect((await save(ADA, 0, "public", { rkey: "", cid: "", key: "3jzfcijpj2z2b", content })).saved).toHaveLength(1);
+  expect(asked.filter((nsid) => nsid.endsWith("uploadBlob"))).toHaveLength(1);
+  expect(JSON.stringify(stored("public", "sh.unset.card/3jzfcijpj2z2b"))).toContain(
+    "sh.unset.embed.image/3jzfcijpj2z2i",
+  );
+});
 
 test("each admin's new card is on the tab's page, though both were saved at once over two connection pools", async () => {
   const { save, shown } = groupHost();
