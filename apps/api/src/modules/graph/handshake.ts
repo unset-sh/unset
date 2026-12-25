@@ -153,7 +153,10 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
     return [await requestRef(me, other, id, createdAt)];
   }
 
-  /** The request `from` left `me`, in either form; unavailable when one of them could not be read. */
+  /**
+   * The request `from` left `me`, in either form, and the version of one in the earlier form; unavailable when one of them
+   * could not be read.
+   */
   async function readRequest(reader: SpaceReading, me: Did, from: Did, left?: Allowance): Promise<Read> {
     const space = spaceOf(me, INBOX);
     const [old, asked] = await Promise.all([
@@ -164,7 +167,8 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
     if (!old.ok && old.reason !== "not_found") return old;
     // Its version names a request that has no id, which only the new records need: off, times decide as they did.
     const earlier: Read = portable || !old.ok ? old : { ok: true, value: old.value };
-    return newestRequest(me, from, earlier, asked.ok ? asked.records : []);
+    const newest = newestRequest(me, from, earlier, asked.ok ? asked.records : []);
+    return newest.ok && old.ok && refOf(newest.value) === undefined ? { ...newest, cid: old.cid ?? null } : newest;
   }
 
   /** Every notice `from` left `me`, their responses among them. */

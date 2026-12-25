@@ -166,6 +166,15 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
       if (answer.status !== 200) throw new Error(`${asked[1]} ${asked[2]}: ${JSON.stringify(answer)}`);
       return answer.body;
     },
+    /** `me` accepts the request of `asker` that their inbox shows. */
+    accept: async (me: Did, asker: Did) => {
+      const { body } = await ask(me, "GET", "/me/inbox");
+      const listed = body.requests as readonly { did: Did; request: string }[];
+      const request = listed.find(({ did }) => did === asker)?.request;
+      const answer = { did: asker, kind: "friend", request, answer: "approved" };
+      const { status } = await ask(me, "POST", "/me/inbox/answers", answer);
+      if (status !== 200) throw new Error(`the acceptance was answered ${status}`);
+    },
     visit: (did: Did) => graph.reconcile(did),
     /** Reads the page's level again, as a visit of the page job does. */
     settle: async (did: Did) => {
@@ -234,7 +243,7 @@ async function everyone() {
   const follow = (person: Person) => api.must(one(person), "PUT", `/users/${owner}/follow`);
   const befriend = async (person: Person) => {
     await api.must(one(person), "PUT", `/users/${owner}/friend`);
-    await api.must(owner, "POST", "/me/inbox/answers", { did: one(person), kind: "friend", answer: "approved" });
+    await api.accept(owner, one(person));
   };
   const choose = (person: Person) => api.must(owner, "PUT", `/me/chosen/${one(person)}`);
   const allThree = ["blocked", "erased reader"] as const;
@@ -368,7 +377,7 @@ test("a card goes with its page from friends to followers, and back, and one for
   for (const { did } of [owner, follower, friend]) await api.must(did, "GET", "/me/inbox");
   await api.must(follower.did, "PUT", `/users/${owner.did}/follow`);
   await api.must(friend.did, "PUT", `/users/${owner.did}/friend`);
-  await api.must(owner.did, "POST", "/me/inbox/answers", { did: friend.did, kind: "friend", answer: "approved" });
+  await api.accept(owner.did, friend.did);
   await api.visit(friend.did);
   const both = ["friends", "same"];
   const shown = async () => ({
@@ -434,7 +443,7 @@ test("whoever is taken off chosen, or blocked, while the member's server is away
   for (const { did } of [owner, picked, friend]) await api.must(did, "GET", "/me/inbox");
   await api.must(owner.did, "PUT", `/me/chosen/${picked.did}`);
   await api.must(friend.did, "PUT", `/users/${owner.did}/friend`);
-  await api.must(owner.did, "POST", "/me/inbox/answers", { did: friend.did, kind: "friend", answer: "approved" });
+  await api.accept(owner.did, friend.did);
   await api.visit(friend.did);
   expect(await api.shown(picked.did, owner.did)).toContain("chosen");
   expect(await api.shown(friend.did, owner.did)).toContain("friends");

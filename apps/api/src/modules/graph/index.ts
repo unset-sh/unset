@@ -293,12 +293,14 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
             "friends and leaves them a notice; the friendship is then mutual. Follows need no answer. Denying takes back " +
             "an approval that did not go through. It holds from now on, also when the caller's data server does not " +
             "answer: then `waiting`, and unset tells it later. Denying somebody who is a friend by now ends nothing: " +
-            "`already_friends`.",
+            "`already_friends`. `request` is the one that is answered, as the inbox names it: where that one was withdrawn, " +
+            "answered or replaced by now, or the caller's own setting hides it from an approval, nothing is done and the " +
+            "answer is `friendship_changed`.",
           tags: ["graph"],
         },
       },
       async ({ session, body, status }) => {
-        const answered = await graph.answer(session.did, body.did as Did, body.answer === "approved");
+        const answered = await graph.answer(session.did, body.did as Did, body.answer === "approved", body.request);
         return answered.ok ? { ...body, ...waitingOf(answered.value) } : refusal(status, answered.failure);
       },
     )

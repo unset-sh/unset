@@ -12,6 +12,8 @@ import { memberOf, refusalCode, shown } from "#lib/server/route.ts";
 import { returnTo, sinceOf } from "./query.ts";
 
 const PAGE_LIMIT = 50;
+/** An answer to a request that is not the one that waits now, or that no longer waits. */
+const REQUEST_CHANGED = "That request has changed or is gone, so nothing was done.";
 
 export const load: PageServerLoad = async ({ url, request, locals, cookies }) => {
   const member = memberOf(locals);
@@ -42,7 +44,7 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies }) =>
     ...(bell === undefined ? {} : { bell }),
     requests: requests?.ok
       ? requests.inbox.requests.map((each) =>
-          only(each, "did", "handle", "lastHandle", "displayName", "kind", "createdAt", "newMember"),
+          only(each, "did", "handle", "lastHandle", "displayName", "kind", "createdAt", "newMember", "request"),
         )
       : null,
     part,
@@ -57,7 +59,7 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies }) =>
 };
 
 export const actions = {
-  /** Approves or denies one friend request; the row then shows the outcome. */
+  /** Approves or denies the one friend request the page showed; the row then shows the outcome. */
   answer: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const form = await request.formData();
@@ -71,12 +73,21 @@ export const actions = {
     ) {
       return fail(400, { error: messageOf("http.bad_request") });
     }
-    const answered = await services().accounts.answer(member.token, did, answer === "approve", locals.deadline);
+    // A page from before requests were named does not say which one it showed, so it answers none.
+    const shownRequest = single(form, "request");
+    if (shownRequest === null || shownRequest === "") return fail(409, { error: REQUEST_CHANGED, changed: true });
+    const approved = answer === "approve";
+    const answered = await services().accounts.answer(member.token, did, shownRequest, approved, locals.deadline);
+    if (!answered.ok && answered.code === "graph.friendship_changed")
+      return fail(ERROR_CODES[answered.code].status, { error: REQUEST_CHANGED, changed: true });
     // A no from an old page: they became friends meanwhile, which it does not end.
     if (!answered.ok && answered.code === "graph.already_friends")
-      return fail(ERROR_CODES[answered.code].status, { answered: { did, approved: false, friends: true } });
-    if (!answered.ok) return fail(ERROR_CODES[answered.code].status, { error: shown(answered, cookies), did });
-    return { answered: { did, approved: answer === "approve", ...(answered.waiting && { waiting: true }) } };
+      return fail(ERROR_CODES[answered.code].status, {
+        answered: { did, request: shownRequest, approved: false, friends: true },
+      });
+    if (!answered.ok)
+      return fail(ERROR_CODES[answered.code].status, { error: shown(answered, cookies), request: shownRequest });
+    return { answered: { did, request: shownRequest, approved, ...(answered.waiting && { waiting: true }) } };
   },
   /** The bell opened: mark what it showed seen, and stay on the page the member is on. */
   seen: async ({ request, locals, cookies }) => {

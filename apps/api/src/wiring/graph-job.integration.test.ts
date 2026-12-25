@@ -5,8 +5,7 @@
 import { spaceAnswer } from "../libs/atproto/test-space-rules.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Connection } from "@unset-sh/server-kit";
-import { createGraph, type Graph } from "../modules/graph/graph.ts";
-import { A, B, C, inboxOf, underWay, world } from "../modules/graph/test-world.ts";
+import { A, B, C, createGraph, type Graph, inboxOf, underWay, world } from "../modules/graph/test-world.ts";
 import { askerOf, type Did } from "../shared/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createPdsCall, underLease } from "../libs/atproto/pds/pds-call.ts";

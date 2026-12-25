@@ -9,6 +9,7 @@ const at = vi.hoisted(() => ({ url: new URL("https://unset.test/notifications") 
 vi.mock("$app/state", () => ({ page: at }));
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const REQUEST = "id:3lzy2ji4nxx2k";
 const data = {
   inbox: { entries: [], more: false },
   requests: [
@@ -17,6 +18,7 @@ const data = {
       kind: "friend",
       handle: "ada.example.com",
       createdAt: "2026-12-01T00:00:00.000Z",
+      request: REQUEST,
     },
   ],
   chosen: null,
@@ -80,13 +82,22 @@ test("a friend-request notification leads to its pending request, so it can be a
   expect(render(Page, { props: answered }).body).toContain("This request has been answered or withdrawn.");
 });
 
+test("without script, the form names the request it answers, and a refused answer is said above what waits now", () => {
+  const form = { error: "That request has changed or is gone, so nothing was done.", changed: true };
+  const { body } = render(Page, { props: { data, form } as unknown as Props });
+  expect(body).toContain(`<input type="hidden" name="request" value="${REQUEST}"`);
+  expect(body).toContain("That request has changed or is gone, so nothing was done.");
+  expect(body).toContain("Accept request");
+  expect(body).not.toContain("Couldn’t answer the request");
+});
+
 test("without script, the reloaded page says how the answer went though the request has left the list", () => {
-  const form = { answered: { did: DID, approved: true } };
+  const form = { answered: { did: DID, request: REQUEST, approved: true } };
   const { body } = render(Page, {
     props: { data: { ...data, requests: [], request: null }, form } as unknown as Props,
   });
   expect(body).toContain("Request accepted.");
-  const kept = { answered: { did: DID, approved: false, waiting: true } };
+  const kept = { answered: { did: DID, request: REQUEST, approved: false, waiting: true } };
   const declined = render(Page, {
     props: { data: { ...data, requests: [], request: null }, form: kept } as unknown as Props,
   });
@@ -94,7 +105,7 @@ test("without script, the reloaded page says how the answer went though the requ
 });
 
 test("without script, a no to a friend says so once the request has left the list", () => {
-  const form = { answered: { did: DID, approved: false, friends: true } };
+  const form = { answered: { did: DID, request: REQUEST, approved: false, friends: true } };
   const { body } = render(Page, {
     props: { data: { ...data, requests: [], request: null }, form } as unknown as Props,
   });

@@ -1,8 +1,8 @@
 // Every case of graph.test.ts and every-ending.test.ts again, with everybody's data server counting as another than ours,
 // so that a removal asks the other person's in a turn of its own.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { createGraph, type GraphPorts } from "./graph.ts";
-import { A, B, ELSEWHERE, underWay, world } from "./test-world.ts";
+import { type GraphPorts } from "./graph.ts";
+import { A, B, createGraph, ELSEWHERE, underWay, world } from "./test-world.ts";
 
 beforeAll(() => {
   ELSEWHERE.on = true;

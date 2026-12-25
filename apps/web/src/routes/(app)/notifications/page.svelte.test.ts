@@ -8,8 +8,14 @@ import Page from "./+page.svelte";
 
 const at = vi.hoisted(() => ({ url: new URL("https://unset.test/notifications") }));
 vi.mock("$app/state", () => ({ page: at }));
+/** The page's own handler of the answer form, which Kit would call. */
+const answering = vi.hoisted((): { submit?: unknown } => ({}));
+vi.mock("$app/forms", () => ({
+  enhance: (_form: HTMLFormElement, submit: unknown) => ((answering.submit = submit), {}),
+}));
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const REQUEST = "id:3lzy2ji4nxx2k";
 const data = {
   inbox: { entries: [], more: false },
   requests: [
@@ -18,6 +24,7 @@ const data = {
       kind: "friend",
       handle: "ada.example.com",
       createdAt: "2026-12-01T00:00:00.000Z",
+      request: REQUEST,
     },
   ],
   chosen: null,
@@ -63,7 +70,15 @@ test("the status line is on the page, empty, before the request is answered", ()
 });
 
 test("a request from someone whose handle can't be checked is named by their DID, not by the last one known", () => {
-  const requests = [{ did: DID, kind: "friend", lastHandle: "ada.example.com", createdAt: "2026-12-01T00:00:00.000Z" }];
+  const requests = [
+    {
+      did: DID,
+      kind: "friend",
+      lastHandle: "ada.example.com",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      request: REQUEST,
+    },
+  ];
   const { container } = render(Page, { props: { data: { ...data, requests }, form: null } as unknown as Props });
   expect(screen.getByRole("heading", { name: `${DID} wants to be friends` })).toBeInTheDocument();
   expect(container).not.toHaveTextContent("ada.example.com");
@@ -81,21 +96,21 @@ test("a row keeps focus when its detail opens beside the list", () => {
 });
 
 test("answering fills that status line and removes the controls", () => {
-  const form = { answered: { did: DID, approved: true } };
+  const form = { answered: { did: DID, request: REQUEST, approved: true } };
   const { container } = render(Page, { props: { data, form } as unknown as Props });
   expect(statusOf(container)).toHaveTextContent("Request accepted");
   expect(screen.queryByRole("button", { name: "Accept request" })).not.toBeInTheDocument();
 });
 
 test("a no that the member's data server has not heard of says so", () => {
-  const form = { answered: { did: DID, approved: false, waiting: true } };
+  const form = { answered: { did: DID, request: REQUEST, approved: false, waiting: true } };
   const { container } = render(Page, { props: { data, form } as unknown as Props });
   expect(statusOf(container)).toHaveTextContent("Request declined");
   expect(statusOf(container)).toHaveTextContent("We're still telling your data server.");
 });
 
 test("a no to a friend says they are friends already, and leads to ending that", () => {
-  const form = { answered: { did: DID, approved: false, friends: true } };
+  const form = { answered: { did: DID, request: REQUEST, approved: false, friends: true } };
   const { container } = render(Page, { props: { data, form } as unknown as Props });
   expect(statusOf(container)).toHaveTextContent("You are friends already");
   expect(statusOf(container)).not.toHaveTextContent("Request declined");
@@ -107,11 +122,42 @@ test("a no to a friend says they are friends already, and leads to ending that",
 test("a failed answer is shown once, beside the request", () => {
   const form = {
     error: "The service is unavailable.",
-    did: DID,
+    request: REQUEST,
   };
   render(Page, { props: { data, form } as unknown as Props });
   expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t answer the request.");
+});
+
+test("the form names the request on screen, and an outcome or failure of another one never shows on it", async () => {
+  const { container, rerender } = render(Page, { props: { data, form: null } as unknown as Props });
+  expect(container.querySelector('form[action*="?/answer"] input[name="request"]')).toHaveValue(REQUEST);
+  // They withdrew that one and asked again: the same person, another request.
+  const requests = [{ ...data.requests[0], request: "id:3lzy2ji4nxx2m" }];
+  const later = { ...data, requests };
+  const show = (form: object) => rerender({ data: later, form } as never);
+  await show({ answered: { did: DID, request: REQUEST, approved: true } });
+  expect(statusOf(container)).toHaveTextContent(/^\s*$/);
+  expect(screen.getByRole("button", { name: "Accept request" })).toBeInTheDocument();
+  await show({ error: "The service is unavailable.", request: REQUEST });
+  expect(screen.queryByText(/Couldn’t answer the request/)).not.toBeInTheDocument();
+  await show({ error: "That request has changed or is gone, so nothing was done.", changed: true });
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(screen.getByRole("alert")).toHaveTextContent("That request has changed or is gone, so nothing was done.");
+  expect(container.querySelector('form[action*="?/answer"] input[name="request"]')).toHaveValue("id:3lzy2ji4nxx2m");
+});
+
+test.each([
+  ["one refused because the request changed reads the page again", { type: "failure", data: { changed: true } }, true],
+  ["one that failed keeps the page", { type: "failure", data: { error: "x", request: REQUEST } }, false],
+  ["one that went through keeps the page", { type: "success", data: {} }, false],
+])("with script, of the answers %s", async (_what, result, refreshAll) => {
+  const { container } = render(Page, { props: { data, form: null } as unknown as Props });
+  const formElement = container.querySelector('form[action*="?/answer"]');
+  const update = vi.fn(() => Promise.resolve());
+  const submit = answering.submit as (sent: object) => (done: object) => Promise<void>;
+  await submit({ formElement })({ result, update });
+  expect(update).toHaveBeenCalledWith({ refreshAll, reset: false, navigate: false });
 });
 
 const entry = (id: string, sentAt: string) => ({

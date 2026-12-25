@@ -4,9 +4,9 @@ import { isEnded } from "./ended.ts";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import { changeTime, inChangeTime, untilStopped } from "../../shared/change-time.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import { CHOSEN_LIMIT, createGraph, type Graph, type GraphPorts, UNREAD } from "./graph.ts";
+import { CHOSEN_LIMIT, type GraphPorts, UNREAD } from "./graph.ts";
 import friendshipFixtures from "./fixtures/friendship-v1.json";
-import { A, B, C, inboxOf, inPages, underWay, world } from "./test-world.ts";
+import { A, B, C, createGraph, type Graph, inboxOf, inPages, underWay, world } from "./test-world.ts";
 
 /** The friend request `from` left `to`, in the form this run of the cases writes, with its id: the old record or its key. */
 function requestLeft(spaces: ReadonlyMap<string, unknown>, from: Did, to: Did) {
@@ -462,7 +462,7 @@ describe("ending something with somebody whose server is slow", () => {
             : reader.read(viewer, space, repo, collection, ...rest),
       },
     });
-    expect((await flaky.answer(A, B, true)).ok).toBe(false);
+    expect((await flaky.answer(A, B, true, "id:!")).ok).toBe(false);
     expect(await flaky.end(A, B, "friend")).toMatchObject({ ok: true });
     await flaky.reconcile(A);
     expect(await flaky.side(A, B, "friend")).toEqual({ ok: true, value: "none" });
@@ -773,7 +773,7 @@ describe("follows", () => {
       await graph.unblock(B, A);
       const nothing = async () => {
         expect(await graph.inbox(B)).toMatchObject({ ok: true, value: { requests: [] } });
-        expect(await graph.answer(B, A, true)).toEqual({ ok: false, failure: "failed" });
+        expect(await graph.answer(B, A, true)).toEqual({ ok: false, failure: "friendship_changed" });
         expect(told).toEqual([]);
         // To the asker it looks like one that was not answered yet.
         expect(friendOf(own, A, B)).toMatchObject({ state: "pending", requestId });
@@ -814,7 +814,7 @@ describe("follows", () => {
       return inbox.value.requests.length;
     };
     await at("00:02:00").reconcile(A);
-    expect(await at("00:02:00").answer(B, A, true)).toEqual({ ok: false, failure: "failed" });
+    expect(await at("00:02:00").answer(B, A, true)).toEqual({ ok: false, failure: "friendship_changed" });
     expect(await requests("00:02:00")).toBe(0);
     expect(w.told).toEqual([]);
     // Also once the time it gives has come.
@@ -2780,7 +2780,7 @@ describe("portable friendship lifecycle", () => {
     await w.graph.end(A, B, "friend");
     const inbox = await w.graph.inbox(B);
     expect(inbox.ok && inbox.value.requests).toEqual([]);
-    expect(await w.graph.answer(B, A, true)).toEqual({ ok: false, failure: "failed" });
+    expect(await w.graph.answer(B, A, true)).toEqual({ ok: false, failure: "friendship_changed" });
     expect([...w.own.keys()].filter((key) => key.startsWith(`${B} `))).toEqual([]);
   });
 
@@ -3105,7 +3105,7 @@ describe("bringing a relationship up to date from what the other account left", 
     w.release();
     await withdrawn(w);
     expect(await w.graph.inbox(B)).toMatchObject({ ok: true, value: { requests: [] } });
-    expect(await w.graph.answer(B, A, true)).toEqual({ ok: false, failure: "failed" });
+    expect(await w.graph.answer(B, A, true)).toEqual({ ok: false, failure: "friendship_changed" });
     expect([...w.list(B, "sh.unset.space.friends")]).toEqual([]);
     expect(naming(w)).toEqual([]);
     // A new request is another attempt, and stands.

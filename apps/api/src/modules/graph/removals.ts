@@ -253,11 +253,12 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
   /**
    * A no to `other`'s request that cannot simply be written: a yes of the member's is still under way, or their server is
    * away. It is recorded and finished as the end of a friendship is, so it holds at once, also against the graph job. What
-   * an earlier end waits for is kept with it.
+   * an earlier end waits for is kept with it. `request`: the one it is to, as the page showed it; `yes`: the friendship
+   * that a yes under way would make.
    */
   const decline =
     (turns: (other: Did) => Turns) =>
-    async (me: Did, other: Did, yes: string | undefined): Promise<Outcome<Removed>> => {
+    async (me: Did, other: Did, request: string, yes: string | undefined): Promise<Outcome<Removed>> => {
       const action = "end_friendship";
       const before = await standing({ actor: me, other, action }).catch(() => null);
       if (before === null) return fail("failed");
@@ -265,7 +266,7 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
         before === undefined
           ? { at: "", ...(yes === undefined ? {} : { id: yes }) }
           : (before.record ?? { at: before.askedAt });
-      const begun = await begin([action], me, other, undefined, { [action]: { ...meant, declined: true } });
+      const begun = await begin([action], me, other, undefined, { [action]: { ...meant, declined: true, request } });
       if (begun === null) return fail("failed");
       const done = await complete(begun, me, turns(other));
       // The no is through; what is left is what waited before it.

@@ -78,13 +78,15 @@ export const RECORDS_DONE = "\u00a7last";
  * to a request (./removals.ts `decline`), and the rest names what an earlier end of the same meant. With none, `at` is ""
  * and `id` the friendship a yes under way would have made. `at` is "" as well where only the name of the friendship the
  * member was shown is known (./friendships.ts `named`); `by` is then whose request that is, the member's or the other
- * person's, or that their record did not say it.
+ * person's, or that their record did not say it. `request`, beside `declined`, is the one request the no is to, as the page
+ * showed it (./ended.ts `shownAs`); a row from before that was kept has none, and is a no to all they had asked until then.
  */
 export type Seen = {
   readonly at: string;
   readonly id?: string;
   readonly by?: "mine" | "theirs" | "unsaid";
   readonly declined?: true;
+  readonly request?: string;
 } | null;
 
 /** The lists of a member's that let the people on them in. */

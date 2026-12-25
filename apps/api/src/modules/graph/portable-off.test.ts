@@ -3,8 +3,8 @@
 // recorded by this file at 51e3f53d7 with RECORD_BEFORE_PORTABLE). A later change to what a step does records it anew.
 import { expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
-import { createGraph, type GraphPorts } from "./graph.ts";
-import { A, B, C, inboxOf, world } from "./test-world.ts";
+import { type GraphPorts } from "./graph.ts";
+import { A, B, C, createGraph, inboxOf, requestShown, world } from "./test-world.ts";
 
 const FIXTURE = new URL("./fixtures/before-portable.json", import.meta.url);
 const FRIEND_REQUEST = "sh.unset.graph.friendRequest";
@@ -38,6 +38,9 @@ async function story() {
     reader: noted("reader", w.ports.reader, calls),
   };
   const graph = createGraph(ports);
+  // The page was read before, so what it shows is none of the step's calls.
+  const answer = async (me: Did, other: Did, approved: boolean) =>
+    graph.answer(me, other, approved, await requestShown(w.ports, me, other));
   const steps: { step: string; answer: unknown; calls: string[]; stored: Record<string, unknown> }[] = [];
   const rows = () => ({ ...Object.fromEntries(w.own), ...Object.fromEntries(w.spaces), told: [...w.told] });
   const step = async (name: string, run: () => Promise<unknown>) => {
@@ -62,18 +65,18 @@ async function story() {
 
   await step("A asks B", () => graph.ask(A, B, "friend"));
   await visits(B);
-  await step("B accepts", () => graph.answer(B, A, true));
+  await step("B accepts", () => answer(B, A, true));
   await visits(A, B, A);
   await step("A ends it", () => graph.end(A, B, "friend"));
   await visits(B, A);
   await step("A asks B again", () => graph.ask(A, B, "friend"));
   await step("B asks A as well", () => graph.ask(B, A, "friend"));
   await visits(A, B);
-  await step("B declines", () => graph.answer(B, A, false));
+  await step("B declines", () => answer(B, A, false));
   await visits(A, B);
   nameless(C, B, "2026-12-01T00:00:00Z");
   await step("B reads a request without an id", () => graph.inbox(B));
-  await step("B declines it", () => graph.answer(B, C, false));
+  await step("B declines it", () => answer(B, C, false));
   await visits(B);
   nameless(C, A, "2026-12-01T00:00:00Z");
   await step("A blocks C", () => graph.block(A, C));

@@ -181,12 +181,12 @@ export function createRelationships(client: BackendClient) {
         ({ waiting }) => (waiting ? { waiting } : {}),
       ),
 
-    /** Approves or denies one friend request; `waiting` as in `setChosen`. */
-    answer: (token: string, did: string, approved: boolean, deadline: AbortSignal) =>
+    /** Approves or denies the one friend request the inbox called `request`; `waiting` as in `setChosen`. */
+    answer: (token: string, did: string, request: string, approved: boolean, deadline: AbortSignal) =>
       answer(
         () =>
           api.me.inbox.answers.post(
-            { did, kind: "friend", answer: approved ? "approved" : "denied" },
+            { did, kind: "friend", request, answer: approved ? "approved" : "denied" },
             as(token, deadline),
           ),
         GRAPH,

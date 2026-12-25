@@ -2,8 +2,7 @@
 // that it did what it did not.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
-import { createGraph } from "./graph.ts";
-import { A, B, inboxOf, world } from "./test-world.ts";
+import { A, B, createGraph, inboxOf, world } from "./test-world.ts";
 
 const FRIENDS = "sh.unset.space.friends";
 type World = ReturnType<typeof world>;

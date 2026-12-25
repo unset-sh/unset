@@ -6,7 +6,7 @@ import { followEndedBy, friendEndedBy } from "./ended.ts";
 import { OK, SIDE, fail, field, stateOf, type Failure, type Outcome } from "./types.ts";
 
 /** Failures that come before anything is written. */
-const REFUSED: ReadonlySet<Failure> = new Set(["self", "blocked", "requests_closed"]);
+const REFUSED: ReadonlySet<unknown> = new Set<Failure>(["self", "blocked", "requests_closed"]);
 
 export function createPublisher({ ports, own, ended, now }: Context) {
   /**
@@ -68,8 +68,8 @@ export function createPublisher({ ports, own, ended, now }: Context) {
    * starts and taken back once all of it is done, so what is cut off or fails is finished without the member.
    */
   const publishing =
-    <Args extends readonly unknown[], T>(operation: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
-    async (me: Did, ...args: Args): Promise<Outcome<T>> => {
+    <Args extends readonly unknown[], T, F = Failure>(operation: (me: Did, ...args: Args) => Promise<Outcome<T, F>>) =>
+    async (me: Did, ...args: Args): Promise<Outcome<T, F>> => {
       // Both ports log their own failure; the records in the member's space remain, for the job's look at everyone.
       // ast-grep-ignore: no-silent-catch
       const finished = await ports.ahead?.(me).catch(() => undefined);

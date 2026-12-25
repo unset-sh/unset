@@ -34,6 +34,9 @@ import {
   isAnswered,
   isEndOf,
   isEnded,
+  isYesToShown,
+  idShown,
+  shownAs,
   fromTheirSide,
   type Name,
   nameIn,
@@ -983,31 +986,60 @@ export function createFriendships({
 
   /**
    * The no of `ended` (./removals.ts `decline`): the request is answered with it, and a yes from before it is taken back
-   * wherever it got to, as ending that friendship does.
+   * wherever it got to, as ending that friendship does. A yes to another request is taken back only where the one the no
+   * is to is there: the other one is gone then.
    */
   async function finishNo(ended: Ended): Promise<Outcome> {
     const { actor: me, other, askedAt } = ended;
     const listed = await own.list(me, DELIVERY);
     if (!listed.ok) return fail(listed.failure);
     const jobs = listed.value.filter(({ value }) => field(value, "subject") === other);
+    const left = await readRequest(reader, me, other);
+    const shown = ended.record?.request;
+    const lies = left.ok && shown !== undefined && shownAs(left) === shown;
+    const isToAnother = ({ value }: Job) => shown !== undefined && !isYesToShown(value, shown);
     const approvals = jobs.filter(
-      ({ value }) => isYesTo(value, other) && !madeSince(field(value, "createdAt"), askedAt),
+      (job) =>
+        isYesTo(job.value, other) && !madeSince(field(job.value, "createdAt"), askedAt) && (lies || !isToAnother(job)),
     );
     const ends = jobs.filter(({ value }) => field(value, "kind") === "friend-ended");
     if (approvals.length > 0) {
       const off = await takeOff(me, [FRIENDS], [other]);
       if (!off.ok) return fail(off.failure);
     }
+    // Taking back a yes notes a no to what it was to, so the no to the request that is there comes after.
+    const before = await takeBackYes(me, ended, approvals.filter(isToAnother), ends);
+    if (!before.ok) return before;
     const noted = await own.get(me, ANSWER, `friend:${other}`);
     if (!noted.ok) return fail(noted.failure);
     const last = field(noted.value?.value, "createdAt");
-    // One noted since is of this no as well, or of what they asked later.
-    if (typeof last !== "string" || madeSince(askedAt, last)) {
-      const no = await noToAll(me, other, askedAt, field(approvals[0]?.value, "responseTo"));
+    // One noted since is of this no as well, or of what they asked later: not where the request it is to is still there.
+    const isNoted =
+      typeof last === "string" &&
+      !madeSince(askedAt, last) &&
+      !(lies && idOf(noted.value?.value) !== nameOf(left.ok ? left.value : undefined));
+    const replaced = left.ok && shown !== undefined && !lies;
+    if (!replaced && !isNoted) {
+      const no =
+        shown === undefined
+          ? await noToAll(me, other, left, askedAt, field(approvals[0]?.value, "responseTo"))
+          : await noToShown(me, other, left, askedAt, shown);
       if (!no.ok) return no;
       const answered = await own.put(me, ANSWER, `friend:${other}`, no.value);
       if (!answered.ok) return fail(answered.failure);
     }
+    return takeBackYes(
+      me,
+      ended,
+      approvals.filter((job) => !isToAnother(job)),
+      ends,
+    );
+  }
+
+  /** Takes back each of `approvals`, wherever it got to, for the no of `ended`. */
+  async function takeBackYes(me: Did, ended: Ended, approvals: readonly Job[], ends: readonly Job[]): Promise<Outcome> {
+    if (approvals.length === 0) return OK;
+    const { other } = ended;
     const held = await own.get(me, FRIEND, other);
     if (!held.ok) return fail(held.failure);
     const record = held.value?.value;
@@ -1050,10 +1082,10 @@ export function createFriendships({
   async function noToAll(
     me: Did,
     other: Did,
+    left: Read,
     askedAt: string,
     accepted: unknown,
   ): Promise<Outcome<Readonly<Record<string, unknown>>>> {
-    const left = await readRequest(reader, me, other);
     const lies = left.ok && field(left.value, "subject") === me ? left.value : undefined;
     const meant =
       !madeSince(field(lies, "createdAt"), askedAt) || (accepted !== undefined && nameOf(lies) === accepted);
@@ -1074,12 +1106,39 @@ export function createFriendships({
     };
   }
 
-  /** The yes of `me`'s to `other` that is under way, by the friendship it makes; null for none. */
-  async function approving(me: Did, other: Did): Promise<Outcome<{ readonly id: string | undefined } | null>> {
+  /**
+   * A no to the one request `shown`, also while `left`, what `other` left in the inbox, cannot be read. One that has only
+   * a version is then answered by its time, as any without an id is.
+   */
+  async function noToShown(
+    me: Did,
+    other: Did,
+    left: Read,
+    askedAt: string,
+    shown: string,
+  ): Promise<Outcome<Readonly<Record<string, unknown>>>> {
+    const id = idShown(shown) ?? (left.ok ? nameOf(left.value) : undefined);
+    if ((id !== undefined || left.ok) && !(await untell(me, other, requestEvent(me, other, id), askedAt)))
+      return fail("failed");
+    return {
+      ok: true,
+      value: {
+        $type: ANSWER,
+        subject: other,
+        kind: "friend",
+        answer: "denied",
+        createdAt: askedAt,
+        ...version(id),
+      },
+    };
+  }
+
+  /** The yes of `me`'s to `other` that is under way; null for none. */
+  async function approving(me: Did, other: Did): Promise<Outcome<{ readonly yes: unknown } | null>> {
     const jobs = await own.list(me, DELIVERY);
     if (!jobs.ok) return fail(jobs.failure);
     const yes = jobs.value.find(({ value }) => isYesTo(value, other));
-    return { ok: true, value: yes === undefined ? null : { id: idOf(yes.value) } };
+    return { ok: true, value: yes === undefined ? null : { yes: yes.value } };
   }
 
   /** Marks the request `other` left in `me`'s inbox as answered, with a no. */
@@ -1181,16 +1240,19 @@ export function createFriendships({
   }
 
   /**
-   * Answers a friend request the member received. `sync` first brings their records up to date from the inbox. Answered,
-   * the request is no longer waiting, so its pointer goes too; a new request from them is announced again.
+   * Answers the friend request the member was `shown` (./ended.ts `shownAs`). `sync` first brings their records up to date
+   * from the inbox. Where that request is withdrawn, answered or replaced by now, or a yes is to one that the member's own
+   * preference hides, it is `friendship_changed` and nothing is written about what lies there. Answered, the request is no
+   * longer waiting, so its pointer goes too; a new request from them is announced again.
    */
   async function answer(
     me: Did,
     other: Did,
     approved: boolean,
+    shown: string,
     sync: (me: Did, other: Did) => Promise<Outcome<readonly { readonly value: unknown }[]>>,
     watching: Watch,
-  ): Promise<Outcome> {
+  ): Promise<Outcome<undefined, Failure | Changed>> {
     if (me === other) return fail("self");
     const blocked = await hasBlocked(me, other);
     if (!blocked.ok) return fail(blocked.failure);
@@ -1207,21 +1269,22 @@ export function createFriendships({
     // Before it is read: a request that comes later is not the one answered.
     const answeredAt = now();
     const incoming = await readRequest(reader, me, other);
+    if (incoming.ok ? shownAs(incoming) !== shown : incoming.reason === "not_found") return CHANGED;
     if (!incoming.ok) return fail(incoming.reason === "unavailable" ? "pds_unreachable" : "failed");
     const at = field(incoming.value, "createdAt");
     if (field(incoming.value, "subject") !== me || typeof at !== "string") return fail("failed");
     const incomingId = idOf(incoming.value);
     if (withdrawn(synced.value, me, incomingId) || (await endedMeanwhile(me, other, incomingId, watching)))
-      return fail("failed");
+      return CHANGED;
     const held = await own.get(me, FRIEND, other);
     if (!held.ok) return fail(held.failure);
     const current = held.value?.value;
-    if (field(current, "state") === "ended" && sameAttempt(current, incomingId)) return fail("failed");
+    if (field(current, "state") === "ended" && sameAttempt(current, incomingId)) return CHANGED;
     const prior = await own.get(me, ANSWER, `friend:${other}`);
     if (!prior.ok) return fail(prior.failure);
     const priorValue = prior.value?.value;
     const already = isAnswered(priorValue, incoming.value, now());
-    if (already && field(priorValue, "answer") !== (approved ? "approved" : "denied")) return fail("failed");
+    if (already && field(priorValue, "answer") !== (approved ? "approved" : "denied")) return CHANGED;
     const requestId =
       field(current, "state") === "pending" && incomingId !== undefined && idOf(current) !== undefined
         ? [incomingId, idOf(current) as string].sort()[0]
@@ -1239,6 +1302,14 @@ export function createFriendships({
     );
     // A yes that is under way has to be taken back first (./removals.ts `decline`).
     if (!approved && jobs.value.some(({ value }) => isYesTo(value, other))) return fail("failed");
+    // Said again after an answer that was lost, a yes stands whatever the preference says by now. One that waits for the
+    // member's word (`settles`) is given anew.
+    const repeated = (existing !== undefined || already) && watching.settles === undefined;
+    if (approved && !repeated) {
+      const open = await admits(me, other, false);
+      if (!open.ok) return open;
+      if (!open.value) return CHANGED;
+    }
     if (existing) return settle(me, existing.rkey, existing.value, watching);
     if (already)
       return (await untell(me, other, requestEvent(me, other, incomingId), answeredAt)) ? OK : fail("failed");

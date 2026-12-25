@@ -9,6 +9,7 @@ import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
 import { spaceOf } from "../modules/graph/graph.ts";
+import { requestShown } from "../modules/graph/test-world.ts";
 import { BLOCK, DELIVERY, FRIEND, FOLLOW, FRIEND_REQUEST, INBOX, NOTICE } from "../modules/graph/types.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
@@ -71,6 +72,13 @@ async function pair(portable = false, send = keptLoopbackFetch) {
     if (!read.ok) throw new Error(read.failure);
     return read.value.includes(other(me));
   };
+  /** The request each last had on their page. */
+  const pages = new Map<Did, string>();
+  const look = async (me: Did) => {
+    const shown = await requestShown(ports, me, other(me));
+    if (shown !== "id:none") pages.set(me, shown);
+    return pages.get(me) ?? shown;
+  };
   return {
     ana,
     ben,
@@ -82,17 +90,22 @@ async function pair(portable = false, send = keptLoopbackFetch) {
     portably: () => copy(0, true),
     set: async (me: Did, what: "follow" | "friend" | "block", yes = true, api = one) => {
       const at = `/users/${other(me)}`;
-      if (yes || what !== "friend") return api.send(me, yes ? "PUT" : "DELETE", `${at}/${what}`);
+      if (yes || what !== "friend") {
+        const done = await api.send(me, yes ? "PUT" : "DELETE", `${at}/${what}`);
+        if (what === "friend") await look(other(me));
+        return done;
+      }
       // As its page does: by the name it shows.
       const { friendship = "none" } = (await api.send(me, "GET", `${at}/relationship`)).body as {
         friendship?: string;
       };
       return api.send(me, "DELETE", `${at}/friend?friendship=${encodeURIComponent(friendship)}`);
     },
-    answer: (me: Did, approve: boolean, api = one) =>
+    answer: async (me: Did, approve: boolean, api = one) =>
       api.send(me, "POST", "/me/inbox/answers", {
         did: other(me),
         kind: "friend",
+        request: await look(me),
         answer: approve ? "approved" : "denied",
       }),
     inbox: async (me: Did) => (await one.send(me, "GET", "/me/inbox")).body,
@@ -163,6 +176,8 @@ type Pair = Awaited<ReturnType<typeof pair>>;
 const NONE = { follow: "none", friend: "none", followers: false, friends: false } as const;
 const FRIENDS = { ...NONE, friend: "accepted", friends: true } as const;
 const PENDING = { ...NONE, friend: "pending" } as const;
+/** The answer to one that is not there to answer any more. */
+const GONE = { status: 409, body: { code: "friendship_changed" } } as const;
 const visits = (p: Pair) => p.visit(p.ana, p.ben, p.ana, p.ben);
 /** Ben asks and Ana accepts. */
 const befriend = async (p: Pair) => {
@@ -182,7 +197,7 @@ test("two requests that cross make one friendship, whoever answers, and nothing 
   await visits(p);
   expect(await p.state()).toEqual({ ana: FRIENDS, ben: FRIENDS });
   await p.set(p.ana, "friend", false);
-  for (const each of [p.ben, p.ana]) expect((await p.answer(each, true)).status).toBe(502);
+  for (const each of [p.ben, p.ana]) expect(await p.answer(each, true)).toMatchObject(GONE);
   await visits(p);
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
 }, 300_000);
@@ -238,7 +253,7 @@ test("of two crossed requests, one withdrawn before its acceptance was read leav
   await p.set(p.ben, "friend");
   await p.answer(p.ana, true);
   await p.set(p.ben, "friend", false);
-  expect((await p.answer(p.ben, true)).status).toBe(502);
+  expect(await p.answer(p.ben, true)).toMatchObject(GONE);
   await visits(p);
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
 }, 300_000);
@@ -288,7 +303,7 @@ test("an old request is not answered again: not a refused one, and not a withdra
   const [old] = (await p.left(p.ben, FRIEND_REQUEST)) as readonly { value: object }[];
   await p.answer(p.ana, false);
   await p.visit(p.ben);
-  expect((await p.answer(p.ana, true)).status).toBe(502);
+  expect(await p.answer(p.ana, true)).toMatchObject(GONE);
   await p.set(p.ben, "friend");
   await p.set(p.ben, "friend", false);
   if (old === undefined) throw new Error("no request was sent");
@@ -296,7 +311,7 @@ test("an old request is not answered again: not a refused one, and not a withdra
   expect(put).toMatchObject({ ok: true });
   expect(await p.left(p.ben, FRIEND_REQUEST)).toMatchObject([{ value: old.value }]);
   expect(await p.inbox(p.ana)).toMatchObject({ requests: [] });
-  expect((await p.answer(p.ana, true)).status).toBe(502);
+  expect(await p.answer(p.ana, true)).toMatchObject(GONE);
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
 }, 300_000);
 
@@ -386,7 +401,7 @@ test("what someone did while blocked lets them in nowhere after the unblock, unt
   // The asker's visit did send it, and the owner is not shown it.
   expect(await p.left(p.ben, FRIEND_REQUEST)).toHaveLength(1);
   expect(await p.inbox(p.ana)).toMatchObject({ requests: [] });
-  expect((await p.answer(p.ana, true)).status).toBe(502);
+  expect(await p.answer(p.ana, true)).toMatchObject(GONE);
   expect(await p.state()).toEqual(looks);
   for (const what of ["follow", "friend"] as const) {
     await p.set(p.ben, what, false);

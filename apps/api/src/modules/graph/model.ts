@@ -23,6 +23,8 @@ export const KindParams = t.Object({ actor: Did, kind: Kind });
 /** A friendship as the relationship names it (./ended.ts `nameText`): whose request it is, and its id. */
 const Friendship = t.String({ minLength: 1, maxLength: "theirs:".length + 128 });
 export const EndQuery = t.Object({ friendship: t.Optional(Friendship) });
+/** A friend request as the inbox names it (./ended.ts `shownAs`), sent back as it is to answer that one. */
+const RequestName = t.String({ minLength: 1, maxLength: "cid:".length + 128 });
 export const DidParams = t.Object({ did: Did });
 
 /**
@@ -58,6 +60,7 @@ export const InboxBody = closed({
     closed({
       ...Person,
       kind: Asked,
+      request: RequestName,
       createdAt: t.String(),
       newMember: t.Optional(t.Literal(true)),
     }),
@@ -77,6 +80,7 @@ export const HiddenBody = closed({
 export const AnswerBody = closed({
   did: Did,
   kind: Asked,
+  request: RequestName,
   answer: t.UnionEnum(["approved", "denied"]),
 });
 export const AnsweredBody = closed({ ...AnswerBody.properties, waiting });
