@@ -1,11 +1,13 @@
 // What plugins' stored values rely on in a member's own data server (libs/atproto/pds/plugin-spaces.ts), checked against a real PDS:
 // one record key in two plugins' spaces is two values, of two writes built on one read a single one lands, and a write
-// that was under way when its plugin's values were deleted is refused. Run as libs/atproto/spaces.check.ts is; it fails, not skips,
+// that was under way when its plugin's values were deleted is refused. The export and each deletion take values over many
+// pages, and say so when they did not. Run as libs/atproto/spaces.check.ts is; it fails, not skips,
 // without the PDS.
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../shared/identity/index.ts";
 import { asUser } from "../shared/identity/test-user.ts";
+import { pluginSpacesOf } from "../modules/account/export.ts";
 import { createSpaceValues, spaceKeyOf } from "../modules/plugins/space-values.ts";
 import { memoryDeletions } from "../modules/plugins/test-ports.ts";
 import { newAccount, PDS, pdsCall } from "../libs/atproto/accounts.check.ts";
@@ -22,9 +24,12 @@ const spaces = createPluginSpaces(pdsCall);
 const keyOf = (plugin: typeof NOTES) => spaceKeyOf(plugin) as string;
 const always = () => Promise.resolve(true);
 
-/** The erasure's own calls, cut off for good once the server has answered the first of its deletes. */
-async function interruptedErasure(did: Did) {
-  let deletes = 0;
+/**
+ * The erasure's own calls, cut off for good once the server has answered so many of its deletes in a space. Counted for
+ * each space, since it goes through several at once.
+ */
+async function interruptedErasure(did: Did, after = 1) {
+  const deletes = new Map<string, number>();
   const cut: typeof pdsCall = (ctx, member, op, options) =>
     pdsCall(
       ctx,
@@ -35,9 +40,12 @@ async function interruptedErasure(did: Did) {
           memberClient(
             {
               fetchHandler: async (path, init) => {
-                if (deletes > 0) throw new Error("the process is gone");
+                if (!path.includes("com.atproto.space.applyWrites")) return client.agent.fetchHandler(path, init);
+                const { space } = JSON.parse(init.body as string) as { space: string };
+                const before = deletes.get(space) ?? 0;
+                if (before >= after) throw new Error("the process is gone");
                 const response = await client.agent.fetchHandler(path, init);
-                if (path.includes("com.atproto.space.applyWrites") && response.ok) deletes += 1;
+                if (response.ok) deletes.set(space, before + 1);
                 return response;
               },
             },
@@ -47,7 +55,7 @@ async function interruptedErasure(did: Did) {
       options,
     );
   const ended = await createMemberRecordsCleanup(cut, undefined, [PLUGIN_SPACE])(did);
-  return { ended, deletes };
+  return { ended, deletes: [...deletes.values()] };
 }
 
 function valuesOf(ports = spaces) {
@@ -67,6 +75,13 @@ const recordsOf = (did: Did, key: string, collection: string) =>
     },
     { idempotent: true },
   );
+
+/** The fence of a plugin's space, made with the space when there is none, whatever values there are. */
+async function fenceOf(did: Did, plugin: typeof NOTES) {
+  const held = (await spaces.readOne(did, keyOf(plugin), "k")) ?? (await spaces.open(did, keyOf(plugin)));
+  if (held.fence === null) throw new Error("no fence");
+  return { fence: held.fence };
+}
 
 test("one key in two plugins, and in two authors' plugins of one name, holds a value for each", async () => {
   const { did } = await newAccount();
@@ -128,7 +143,7 @@ test("what an erasure that stopped half way left is exported, given to no plugin
   await values.store.write(did, NOTES, "k", { n: 1 }, always);
   const under = await spaces.open(did, keyOf(NOTES));
   const cut = await interruptedErasure(did);
-  expect(cut.deletes).toBe(1);
+  expect(cut.deletes).toEqual([1]);
   expect(cut.ended).not.toBe("ok");
   expect(await recordsOf(did, keyOf(NOTES), sh.unset.fence.$type)).toMatchObject({ kind: "ok", value: [] });
 
@@ -273,3 +288,164 @@ test("a deletion that a later one overtook leaves what the plugin stored since",
   expect(values.marked.size).toBe(0);
   expect((await values.kept(did)).kept.map((kept) => kept.values)).toEqual([{ "k.new": { n: 2 } }]);
 }, 60_000);
+
+describe("values over more pages than one", () => {
+  /** A page of a listing holds 100, and a batch takes 200 writes. */
+  const MANY = 250;
+  const rkeys = Array.from({ length: MANY }, (_, n) => `k.${String(n).padStart(3, "0")}`);
+  const valuesFrom = (from: string) => Object.fromEntries(rkeys.map((rkey, n) => [rkey, { from, n }]));
+  const recordsFrom = (from: string) =>
+    rkeys.map((rkey, n) => ({ collection: sh.unset.plugin.value.$type, rkey, value: { from, n } }));
+
+  /** A member with the same keys in two plugins, each with values of its own. */
+  async function filled() {
+    const { did } = await newAccount();
+    for (const plugin of [NOTES, FEED]) {
+      const puts = Object.entries(valuesFrom(plugin.name)).map(
+        ([rkey, value]) => ({ op: "put", rkey, value, held: false }) as const,
+      );
+      for (let at = 0; at < puts.length; at += 100) {
+        const { fence } = await spaces.open(did, keyOf(plugin));
+        expect(await spaces.change(did, keyOf(plugin), fence, puts.slice(at, at + 100))).toBe("made");
+      }
+    }
+    return { did, ...valuesOf() };
+  }
+  /** What the member's data export holds, its records in the order of their keys. */
+  const exported = async (did: Did, { kept }: Pick<ReturnType<typeof valuesOf>, "kept">) =>
+    (await pluginSpacesOf(kept, did))
+      .map((held) =>
+        held.available ? { ...held, records: held.records.toSorted((a, b) => (a.rkey < b.rkey ? -1 : 1)) } : held,
+      )
+      .toSorted((a, b) => (a.space < b.space ? -1 : 1));
+  const spaceOf = (plugin: typeof NOTES, records = recordsFrom(plugin.name)) => ({
+    space: `${PLUGIN_SPACE}/${keyOf(plugin)}`,
+    available: true,
+    records,
+  });
+  const late = [{ op: "put", rkey: "k.late", value: {}, held: false }] as const;
+
+  test("are all in the export, those of two plugins with the same keys apart", async () => {
+    const { did, ...values } = await filled();
+    expect(await exported(did, values)).toEqual([spaceOf(FEED), spaceOf(NOTES)]);
+    expect(await values.store.read(did, NOTES, "249")).toEqual({ from: "notes", n: 249 });
+    expect(await values.store.read(did, FEED, "249")).toEqual({ from: "feed", n: 249 });
+  }, 60_000);
+
+  test("are said to be missing from the export when a page after the first is not answered", async () => {
+    const { did } = await filled();
+    let pages = 0;
+    const cut: typeof pdsCall = (ctx, member, op, options) =>
+      pdsCall(
+        ctx,
+        member,
+        (agent, client) =>
+          op(
+            agent,
+            memberClient(
+              {
+                fetchHandler: (path, init) => {
+                  if (path.includes("listRecords") && path.includes("cursor=")) {
+                    pages += 1;
+                    throw new Error("the server is away");
+                  }
+                  return client.agent.fetchHandler(path, init);
+                },
+              },
+              member,
+            ),
+          ),
+        options,
+      );
+    expect(await exported(did, valuesOf(createPluginSpaces(cut)))).toEqual([{ space: PLUGIN_SPACE, available: false }]);
+    expect(pages).toBeGreaterThan(0);
+  }, 60_000);
+
+  test("are said to be missing from the export when they are more than one listing may take", async () => {
+    const { did } = await newAccount();
+    // Only another app can store this much there. A listing takes 16 MiB (libs/atproto/listing.ts).
+    const text = "a".repeat(900_000);
+    for (let n = 0; n < 20; n += 1) {
+      const { fence } = await fenceOf(did, NOTES);
+      const put = { op: "put", rkey: `k.${n}`, value: { text }, held: false } as const;
+      expect(await spaces.change(did, keyOf(NOTES), fence, [put])).toBe("made");
+    }
+    expect(await exported(did, valuesOf())).toEqual([{ space: PLUGIN_SPACE, available: false }]);
+    // An erasure of the account keeps no page, so it takes them.
+    expect(await createMemberRecordsCleanup(pdsCall, undefined, [PLUGIN_SPACE])(did)).toBe("ok");
+    expect(await exported(did, valuesOf())).toEqual([]);
+  }, 120_000);
+
+  test("are all deleted for one plugin, and the other's with the same keys stay", async () => {
+    const { did, ...values } = await filled();
+    const under = await spaces.open(did, keyOf(NOTES));
+    expect(await values.delete(asUser(did), keyOf(NOTES))).toBe("deleted");
+    expect(await spaces.change(did, keyOf(NOTES), under.fence, late)).toBe("superseded");
+    expect(await exported(did, values)).toEqual([spaceOf(FEED)]);
+    expect(await values.state(did, NOTES)).toBe("none");
+  }, 60_000);
+
+  test("are left by a removal, and a write on its way then does not arrive", async () => {
+    const { did, ...values } = await filled();
+    let removed = false;
+    const removal = async () => {
+      if (removed) return false;
+      removed = true;
+      await values.endWrites(did, NOTES);
+      // It was asked before the removal, and answered after.
+      return true;
+    };
+    expect(await values.store.write(did, NOTES, "late", {}, removal)).toBe("denied");
+    expect(await exported(did, values)).toEqual([spaceOf(FEED), spaceOf(NOTES)]);
+  }, 60_000);
+
+  test("that an erasure stopped among are exported, given to no plugin, and gone after the next try", async () => {
+    const { did, ...values } = await filled();
+    // Of each space, the fence and two pages.
+    let cut: Awaited<ReturnType<typeof interruptedErasure>> | undefined;
+    const during = async () => {
+      cut ??= await interruptedErasure(did, 3);
+      return true;
+    };
+    // This write read the fence before the erasure began, and is sent after it stopped.
+    await expect(values.store.write(did, NOTES, "late", {}, during)).rejects.toThrow("not all deleted");
+    expect(cut?.deletes).toEqual([3, 3]);
+    expect(cut?.ended).not.toMatch(/^ok/);
+
+    const left = await exported(did, values);
+    expect(left).toHaveLength(2);
+    expect((await values.kept(did)).kept.map(({ deleting }) => deleting)).toEqual([true, true]);
+    for (const [at, plugin] of [FEED, NOTES].entries()) {
+      const space = left[at];
+      const kept = space?.available === true ? space.records.map(({ rkey }) => rkey) : [];
+      expect(kept).toHaveLength(MANY - 200);
+      expect(space).toEqual(
+        spaceOf(
+          plugin,
+          recordsFrom(plugin.name).filter(({ rkey }) => kept.includes(rkey)),
+        ),
+      );
+      // A key that is left, and one that is gone already.
+      const gone = rkeys.find((rkey) => !kept.includes(rkey)) as string;
+      for (const rkey of [kept[0] as string, gone])
+        await expect(values.store.read(did, plugin, rkey.slice("k.".length))).rejects.toThrow("not all deleted");
+    }
+
+    expect(await createMemberRecordsCleanup(pdsCall, undefined, [PLUGIN_SPACE])(did)).toBe("ok");
+    expect(await exported(did, values)).toEqual([]);
+    for (const plugin of [NOTES, FEED]) {
+      expect(await recordsOf(did, keyOf(plugin), sh.unset.plugin.value.$type)).toMatchObject({ kind: "ok", value: [] });
+      expect(await values.state(did, plugin)).toBe("none");
+    }
+  }, 60_000);
+
+  test("that an erasure stopped among are deleted by the member too", async () => {
+    const { did, ...values } = await filled();
+    await interruptedErasure(did, 3);
+    for (const plugin of [NOTES, FEED]) expect(await values.delete(asUser(did), keyOf(plugin))).toBe("deleted");
+    expect(values.marked.size).toBe(0);
+    expect(await exported(did, values)).toEqual([]);
+    expect(await values.store.write(did, NOTES, "new", { n: 2 }, always)).toBe("ok");
+    expect(await values.store.read(did, NOTES, rkeys[0]?.slice("k.".length) as string)).toBeUndefined();
+  }, 60_000);
+});
