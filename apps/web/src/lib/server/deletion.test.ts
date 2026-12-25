@@ -32,7 +32,8 @@ function visit() {
   };
   const loads = async () => {
     const [layout, page] = await Promise.all([shell(event as never), account(event as never)]);
-    return [layout?.deletion, page?.deletion];
+    const seen: unknown[] = [layout?.deletion, page?.deletion];
+    return seen;
   };
   return { event, loads };
 }
