@@ -32,7 +32,8 @@ const PAGE = {
   cards: [{ uri: `at://${DID}/sh.unset.card/${RKEY}` }],
   createdAt: NOW,
 };
-const PUBLISHED = { "sh.unset.card": CARD, "sh.unset.actor.page": PAGE } as const;
+const PROFILE = { $type: "sh.unset.actor.profile" };
+const PUBLISHED = { "sh.unset.card": CARD, "sh.unset.actor.page": PAGE, "sh.unset.actor.profile": PROFILE } as const;
 
 let postgres: TestPostgres;
 let database: string;

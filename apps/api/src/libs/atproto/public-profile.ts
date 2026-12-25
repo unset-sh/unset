@@ -143,9 +143,9 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const head = (await (latest ??= readLatestCommit(fetch, host, did)))?.rev;
       const record = await readPublicRecord(fetch, host, did, collection, rkey);
       if (record.ok) return { ...record, head, known };
-      // No page reads as a public one, so it is believed only from a PDS that is not behind.
-      const noPage = collection === PAGE_COLLECTION && rkey === MAIN_PAGE && record.reason === "not_found";
-      return noPage && !isCurrent([], WHOLE_PAGE, { head, known }) ? { ok: false, reason: "unavailable" } : record;
+      // No page reads as a public one, and no profile as no member, so each is believed only from a PDS that is not behind.
+      const none = (collection === PAGE_COLLECTION || collection === PROFILE_COLLECTION) && rkey === MAIN_PAGE;
+      return none && record.reason === "not_found" && !isCurrent([], WHOLE_PAGE, { head, known }) ? { ok: false, reason: "unavailable" } : record;
     };
     const ahead = new Map<string, IndexRead>();
     /** Asks the index for the page's cards at once; `read` answers each from it, for this visit only. */

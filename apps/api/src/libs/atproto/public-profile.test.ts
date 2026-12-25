@@ -295,14 +295,15 @@ describe("an account without a profile", () => {
   const HANDLE = "ada.unset.sh";
   const PROFILE = { "sh.unset.actor.profile": { displayName: "Ada" } };
   const PAGE = { "sh.unset.actor.page": { cards: [], visibility: "public" } };
-  const reader = (records: Record<string, unknown>, standing: Standing = "active", pds?: () => Response) => {
+  const reader = (records: Record<string, unknown>, standing: Standing = "active", pds?: (collection: string) => Response) => {
     const asked: string[] = [];
     const fetch: Fetch = async (input) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       if (url.host === "plc.test") return Response.json(didDocument(DID, "https://pds.test", [HANDLE]));
       if (url.host !== "pds.test") return new Response("", { status: 404 });
-      asked.push(url.searchParams.get("collection") ?? "");
-      return pds?.() ?? Response.json({ error: "RecordNotFound", message: "no record" }, { status: 400 });
+      const collection = url.searchParams.get("collection") ?? "";
+      asked.push(collection);
+      return pds?.(collection) ?? Response.json({ error: "RecordNotFound", message: "no record" }, { status: 400 });
     };
     const identity = identityOver({ fetch, txt: async () => [`did=${DID}`] });
     return { asked, profiles: createPublicProfiles({ fetch, identity, index: indexOf(records, standing) }) };
@@ -317,6 +318,24 @@ describe("an account without a profile", () => {
   test("is not told of while its server cannot be asked", async () => {
     const { profiles } = reader(PAGE, "active", () => new Response("", { status: 500 }));
     expect(await profiles.read(DID)).toEqual({ ok: false, reason: "unavailable" });
+  });
+
+  test.each([
+    ["another type", { $type: "sh.unset.actor.page", displayName: "Ada", description: 7 }, { displayName: "Ada" }],
+    ["fields of a wrong type", { $type: "sh.unset.actor.profile", displayName: ["Ada"], avatar: "x" }, {}],
+    ["text over its limit", { displayName: "a".repeat(5000), description: "Hi" }, { description: "Hi" }],
+    ["no fields at all", {}, {}],
+  ])("is not one whose profile has %s: a member, without what cannot be used", async (_what, value, shown) => {
+    const cid = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+    const live = (collection: string) =>
+      collection === "sh.unset.actor.profile"
+        ? Response.json({ uri: `at://${DID}/${collection}/self`, cid, value })
+        : Response.json({ error: "RecordNotFound", message: "no record" }, { status: 400 });
+    // From the index, and from the member's own server, which holds what the index refuses.
+    for (const from of [reader({ "sh.unset.actor.profile": value }), reader({}, "active", live)]) {
+      const read = await from.profiles.read(DID);
+      expect(read.ok && read.profile).toEqual({ did: DID, handle: HANDLE, ...shown });
+    }
   });
 
   test("goes by its handle in chat and to plugins while it has a page, and by nothing without one", async () => {
