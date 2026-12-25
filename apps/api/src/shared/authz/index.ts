@@ -21,7 +21,7 @@ export type Resources = {
   readonly installation: { readonly actions: PluginOperation };
 };
 
-/** The Core operations a member can grant a plugin (packages/plugin-contract generates them from the lexicons). */
+/** The Core operations a member can grant a plugin (packages/plugin-contract/operations.ts). */
 export type PluginOperation = Grant;
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = {

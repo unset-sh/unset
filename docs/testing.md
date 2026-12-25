@@ -210,7 +210,7 @@ since it runs no Bluesky app view.
 `bun run check` is `bun run check:repo`, then each workspace's own `check`, then every test (`bun run test --strict`).
 The `root` job runs `bun run check:repo`, the repository-wide half: format, brand drift, the root typecheck (`tsc -p
 tsconfig.json` over `scripts/`, `deploy/` and the chat policy tests), lint, boundaries, unused code, advisories, release
-age, lexicon compatibility, generated tables and contracts, the staging Coolify copy, the SearXNG plugin's Python tests
+age, lexicon compatibility, generated tables, the staging Coolify copy, the SearXNG plugin's Python tests
 and the root `scripts/` tests (`bun test ./scripts`, a path; a bare `scripts` is a substring filter that also matches
 `apps/*/scripts`). Among those, `compose-files.test.ts` has Docker Compose read each stack's compose file without starting
 it. The other half runs per workspace:
