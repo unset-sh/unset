@@ -76,8 +76,8 @@ export type NotificationStore = {
   ): Promise<{ readonly entries: ListedEntry[]; readonly unseen: number }>;
   /** Whether entries wait to be listed until the member's choices are known. */
   hasWaiting(viewer: NotificationViewer): Promise<boolean>;
-  dismiss(viewer: NotificationViewer, ids: readonly NotificationId[]): Promise<Entry[]>;
-  dismissUpTo(viewer: NotificationViewer, upTo: NotificationId): Promise<Entry[]>;
+  dismiss(viewer: NotificationViewer, ids: readonly NotificationId[]): Promise<void>;
+  dismissUpTo(viewer: NotificationViewer, upTo: NotificationId): Promise<void>;
   markSeen(viewer: NotificationViewer, upTo: NotificationId): Promise<void>;
   /**
    * Inserts the notification unless the member was already sent `limit` like it in the last `hours`; true when
