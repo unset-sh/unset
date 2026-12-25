@@ -9,9 +9,6 @@ import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOption
 import { memberOf, refusalCode } from "#lib/server/route.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
-/** The plugin whose member is asked what happens to what it stored before, and the permissions they had ticked. */
-export type KeptFor = { readonly name: string; readonly author: string; readonly ticked: readonly string[] };
-
 const NAME = /^[a-z][a-z0-9-]{1,39}$/;
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
@@ -64,7 +61,7 @@ export const actions = {
     const operations = form.getAll("operation").filter((o): o is string => typeof o === "string");
     const author = form.get("author");
     if (typeof name !== "string" || !NAME.test(name) || typeof author !== "string")
-      return fail(400, { pluginError: messageOf("http.bad_request") });
+      return fail(400, { pluginError: messageOf("http.bad_request"), keptFor: null });
     const chosen = form.get("kept");
     const kept: "use" | "delete" | undefined = chosen === "use" || chosen === "delete" ? chosen : undefined;
     const choices = { again: form.get("again") === "yes", ...(kept === undefined ? {} : { kept }) };
@@ -76,7 +73,7 @@ export const actions = {
         pluginError: messageOf(code),
         stepUp: code === "security.passkey_required",
         // Asked beside the plugin, with the permissions as they were ticked.
-        ...(code === "plugins.values_kept" ? { keptFor: { name, author, ticked: operations } satisfies KeptFor } : {}),
+        keptFor: code === "plugins.values_kept" ? { name, author, ticked: operations } : null,
         // Backend may have stored it, or switched the plugin off, before what follows was unavailable.
         changed: code === "plugins.removal_unfinished" || code === "plugins.unavailable",
       });

@@ -1,11 +1,14 @@
 // Settings › Plugins, for an installed plugin whose newer version asks for more.
 import { render, screen, within } from "@testing-library/svelte";
 import { expect, test } from "vitest";
-import type { KeptFor } from "./+page.server.ts";
+import type { ActionData } from "./$types";
 import Page from "./+page.svelte";
 
 /** What the install action answers with when it asks what happens to what the plugin stored. */
-const asked = (ticked: readonly string[]): { readonly keptFor: KeptFor } => ({
+const asked = (ticked: string[]): ActionData => ({
+  pluginError: "Choose.",
+  stepUp: false,
+  changed: false,
   keptFor: { name: "hello", author: "did:web:unset.sh", ticked },
 });
 
@@ -163,11 +166,7 @@ test("a plugin that stored something before asks what happens to it, and keeps w
     props: {
       data: { stored: [], valuesStay: true, plugins: [absent] } as never,
       params: {},
-      form: {
-        pluginError: "Choose.",
-        stepUp: false,
-        ...asked(["sh.unset.plugin.notify"]),
-      } as never,
+      form: asked(["sh.unset.plugin.notify"]),
     },
   });
   expect(screen.getByRole("button", { name: "Add and give it back" })).toHaveValue("use");
@@ -184,13 +183,8 @@ test("one whose removal did not finish is asked the same when it is added again,
     openable: false,
     installation: { ...plugin.installation, enabled: false },
   };
-  const form = {
-    pluginError: "Choose.",
-    stepUp: false,
-    ...asked([]),
-  };
   render(Page, {
-    props: { data: { stored: [], valuesStay: true, plugins: [unfinished] } as never, params: {}, form: form },
+    props: { data: { stored: [], valuesStay: true, plugins: [unfinished] } as never, params: {}, form: asked([]) },
   });
   const use = screen.getByRole<HTMLButtonElement>("button", { name: "Add and give it back" });
   expect(use.closest("details")).toHaveAttribute("open");
