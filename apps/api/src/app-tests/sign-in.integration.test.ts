@@ -386,7 +386,7 @@ beforeAll(async () => {
         recordsCleared.push(did);
         return clearing(leaving);
       },
-      exportOf: (did, headers) =>
+      exportOf: (did, headers, signedIn) =>
         exportMember(
           {
             sessions: (asked) => sessions.list(asked),
@@ -419,6 +419,7 @@ beforeAll(async () => {
           },
           did,
           headers,
+          signedIn,
         ),
       // The real step-up in front of a stand-in signer: only the passkey gate is under test here.
       chat: createChat({

@@ -216,9 +216,8 @@ export async function exportMember(
   ports: ExportPorts,
   did: Did,
   headers: Headers,
+  signedIn: readonly ListedSession[],
 ): Promise<MemberExport | "no_session" | "sign_in_again"> {
-  const listed = await ports.sessions(headers);
-  if (!listed.ok) return listed.reason;
   const userId = await ports.userOf(did);
   if (userId === null) return "no_session";
   const [auth, app, plugins, spaces, chatServer] = await Promise.all([
@@ -239,7 +238,7 @@ export async function exportMember(
   const { passkeys, agentConsents, ...account } = auth;
   return {
     account: { did, ...account },
-    signIns: listed.sessions.map((s) => ({
+    signIns: signedIn.map((s) => ({
       browser: s.label,
       thisBrowser: s.current,
       signedInAt: s.createdAt,

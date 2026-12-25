@@ -99,11 +99,13 @@ test("a chat server that does not answer is unavailable; no chat account is null
     ports(() => Promise.reject(new Error("down"))),
     DID,
     new Headers(),
+    [],
   );
   const none = await exportMember(
     ports(async () => null),
     DID,
     new Headers(),
+    [],
   );
   expect(typeof down === "object" && down.chatServer).toEqual({ available: false });
   expect(typeof none === "object" && none.chatServer).toBeNull();
@@ -138,7 +140,7 @@ test("a member deleted while their copy is gathered gets none of it", async () =
     chatServer: async () => null,
   };
   const during = (happens: () => void) =>
-    exportMember({ ...ports, spaces: async () => (happens(), []) }, DID, new Headers());
+    exportMember({ ...ports, spaces: async () => (happens(), []) }, DID, new Headers(), []);
   expect(await during(() => undefined)).toMatchObject({ account: { did: DID } });
   expect(await during(() => (user = "another"))).toBe("no_session");
   user = "u";

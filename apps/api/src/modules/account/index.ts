@@ -167,7 +167,7 @@ export function plugin({
         const taken = await passkeys.takeStepUp(request.headers);
         if (taken === "no_session") return status(401, problem(401, taken));
         if (taken !== null) return status(403, problem(403, taken));
-        const held = await exportOf(session.did, request.headers);
+        const held = await exportOf(session.did, request.headers, listed.sessions);
         if (held === "no_session") return status(401, problem(401, held));
         if (held === "sign_in_again") return status(403, problem(403, held));
         return status(200, exportBody(held));
