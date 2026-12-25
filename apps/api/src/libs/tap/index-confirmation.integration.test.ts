@@ -1,7 +1,7 @@
 // What becomes of records Tap sent after a newer delete, at an API that cannot write the index: it has the login of `backend` alone.
 // Over real Postgres and the real queue, with the members' PDS a server on this machine. That such a record is marked
 // is in index-reader.integration.test.ts. Fails, never skips, without them (PGHOST, PGUSER, VALKEY_URL, VALKEY_PASSWORD).
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createPublicProfiles } from "../atproto/public-profile.ts";
 import type { Narrowing } from "../../shared/documents/narrowing.ts";
 import { boundAtprotoFetch } from "../atproto/bounded-fetch.ts";
@@ -126,7 +126,7 @@ beforeEach(async () => {
 afterEach(() => jobs?.stop());
 
 /** An API without PG_INDEXER_PASSWORD. It looks at once, and then every ten seconds. */
-const startApi = (ownHosts: string[] = [], covers = () => true) => {
+const startApi = (ownHosts: string[] = [], covers: (pds: URL) => boolean = () => true) => {
   jobs = createJobs({
     valkey: { url, password, timeoutMs: 1_000 },
     log,
@@ -135,7 +135,7 @@ const startApi = (ownHosts: string[] = [], covers = () => true) => {
   const guard = createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) });
   const publicRepos = {
     fetch: boundAtprotoFetch(libraryFetch(guard)),
-    pdsOf: (did: string) => Promise.resolve(new URL(`http://${host(did)}:${pds.port}`)),
+    pdsOf: async (did: string) => new URL(`http://${host(did)}:${pds.port}`),
   };
   createPublicIndex({ config: { INTERNAL_HOSTS: ownHosts }, log, guard, pool: backend, publicRepos, covers } as never, jobs);
 };
@@ -181,22 +181,61 @@ test("only the card the PDS has as Tap sent it is shown; a deleted one goes; a c
   expect(await dueCount()).toBe(1);
 }, 30_000);
 
-/** Tap tells of ADA's account. */
+/** Tap tells of ADA's account, and what follows of that is done. */
 const accountHeard = async (active: boolean) => {
   const { apply } = await createIndexWriter(indexer, { quietMs: 0 }).takeTurn(async () => true);
   const status = active ? "active" : "deactivated";
   await apply({ id: 2, type: "identity", did: ADA, handle: "ada.test", active, status } as never);
+  // The page job asks its PDS whether it serves the account, and has it active again.
+  if (active) await postgres.sql(database, "UPDATE appview.account SET active = true, status = 'active'");
 };
 
 test("what an account had before it was deactivated is asked about once it is back, and shown again if it is there", async () => {
   await send(KEPT, { again: false });
   await send(GONE, { again: false });
   await accountHeard(false);
-  expect([await rows(), await dueCount()]).toEqual([`${KEPT} unseen,${GONE} unseen`, 0]);
+  expect([await rows(), await dueCount()]).toEqual([`${KEPT} unseen,${GONE} unseen`, 1]);
   await accountHeard(true);
   startApi();
   await until(async () => (await rows()) === KEPT);
   await until(async () => (await dueCount()) === 0);
+}, 30_000);
+
+describe.each([
+  { waits: "one record", more: 0 },
+  { waits: "more than are asked for singly", more: 30 },
+])("of $waits nothing is confirmed by a server Tap does not listen to", ({ more }) => {
+  // The first look-up is for the turn. The server at `localhost` is not one Tap listens to.
+  test.each([
+    { when: "found after ours", ours: (at: number) => at <= 2, fails: 0 },
+    { when: "found after a look-up that failed", ours: () => false, fails: 2 },
+  ])("when it is $when", async ({ ours, fails }) => {
+    const rkeys = [KEPT, ...Array.from({ length: more }, (_, at) => `more-${at}`)];
+    has = Object.fromEntries(rkeys.map((rkey) => [rkey, CID]));
+    elsewhere = has;
+    for (const rkey of rkeys) await send(rkey, { again: false });
+    await accountHeard(false);
+    await accountHeard(true);
+    await postgres.sql(database, "UPDATE appview.comparison_due SET due_at = now()");
+    let found = 0;
+    host = () => {
+      if (++found === fails) throw new Error("the directory does not answer");
+      return ours(found) ? "127.0.0.1" : "localhost";
+    };
+    startApi([], ({ hostname }) => hostname === "127.0.0.1");
+    await until(async () => (await postgres.sql(database, "SELECT max(attempts) FROM appview.comparison_due")) === "1");
+    await Bun.sleep(500);
+    expect(await postgres.sql(database, "SELECT count(*) FROM appview.record WHERE unconfirmed")).toBe(`${rkeys.length}`);
+  });
+});
+
+test("an answer from before an account was deactivated confirms nothing", async () => {
+  await send(KEPT);
+  meanwhile = () => accountHeard(false);
+  startApi();
+  await until(() => asked.length >= 3);
+  await Bun.sleep(300);
+  expect(await rows()).toBe(`${KEPT} unseen`);
 }, 30_000);
 
 test("nothing is confirmed by a server Tap does not listen to", async () => {

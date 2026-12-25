@@ -1112,7 +1112,9 @@ signatures and structure, backfills a repo when it is added and resends each eve
   whose PDS cannot be told now; it asks about the 24 people of a page at most, from the same cached document as their handle.
 - When Tap reports an account inactive, and when the daily comparison finds one on another server, its rows are marked
   `unconfirmed`: it may be changed where nobody here hears of it. They are confirmed as any other, by the PDS the account is
-  on, asked 5 seconds after Tap reports it active, and never by a server that is not in `INDEXED_SERVERS`. An account the
+  on, and never by a server that is not in `INDEXED_SERVERS`: the one that is read is the one that is looked up in it, and
+  a failed look-up confirms nothing. Marking them voids an answer that is under way (`comparison_due.version`). An inactive
+  account is not asked about; one that is active again is, 5 seconds after Tap reports it. An account the
   comparison marked is asked about again after a minute, then ever less often, up to six hours apart, so search can find it that much later.
   A row so marked loses the proof that Tap saw it written: a page its member had closed here and opened in another app is
   closed again, and they are asked (`shared/documents/put-back.ts`).

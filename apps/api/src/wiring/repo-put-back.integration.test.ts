@@ -230,8 +230,7 @@ async function member() {
       passes: createComparisonPass(indexerPool),
       left: createLeftRepos(indexerPool),
       isOurs: async () => true,
-      covered: async () => true,
-      publicRepos: { fetch: (input, init) => fetch(input, init), pdsOf: async () => new URL(pds.url) },
+      publicRepos: { fetch: (input, init) => fetch(input, init), pdsOf: async () => new URL(pds.url), covers: () => true },
       doubt: changes.doubt,
     })(did, new AbortController().signal);
   /** The PDS says, for the index, that the card is there as the index has it. */

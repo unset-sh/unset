@@ -8,6 +8,10 @@ import { createPublicImages } from "../libs/atproto/public-image.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import type { Fetch } from "../libs/egress/library-fetch.ts";
+import { createComparisonDue } from "../libs/postgres/comparison-due.ts";
+import { createComparisonPass } from "../libs/postgres/comparison-pass.ts";
+import { createLeftRepos } from "../libs/postgres/left-repos.ts";
+import { createIndexComparison } from "../libs/tap/index-comparison.ts";
 import { createAccountChecks } from "../libs/postgres/account-checks.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
@@ -87,6 +91,8 @@ let home: string;
 let servers: Record<string, Server>;
 /** Whether a PDS says if it serves an account. */
 let tellsStatus: boolean;
+/** What happens once a PDS has listed records and before its answer comes. */
+let whileListed: (() => Promise<void>) | undefined;
 /** Each question a PDS was asked, its method alone. */
 let asked: string[];
 let now = 0;
@@ -115,6 +121,10 @@ const answerOf = (server: Server, url: URL): Response => {
         ? Response.json({ error: "RecordNotFound", message: "none" }, { status: 400 })
         : Response.json({ uri: `at://${OWNER}/${key}`, ...found });
     }
+    case "com.atproto.repo.listRecords": {
+      const of = [...server.records].filter(([key]) => key.startsWith(`${query.get("collection")}/`));
+      return Response.json({ records: of.map(([key, found]) => ({ uri: `at://${OWNER}/${key}`, ...found })) });
+    }
     case "com.atproto.sync.getBlob":
       return new Response(WEBP, { headers: { "content-type": "image/webp" } });
     default:
@@ -132,7 +142,13 @@ const fetch: Fetch = async (input) => {
   const server = servers[url.origin];
   if (server === undefined) return new Response(null, { status: 404 });
   asked.push(`${url.origin === OURS ? "ours" : "elsewhere"} ${url.pathname.split(".").at(-1)}`);
-  return server.status === "away" ? new Response(null, { status: 503 }) : answerOf(server, url);
+  const answer = server.status === "away" ? new Response(null, { status: 503 }) : answerOf(server, url);
+  if (url.pathname.endsWith("listRecords")) {
+    const meanwhile = whileListed;
+    whileListed = undefined;
+    await meanwhile?.();
+  }
+  return answer;
 };
 
 beforeAll(async () => {
@@ -150,6 +166,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await postgres.empty(database);
   tellsStatus = true;
+  whileListed = undefined;
   // A day apart, so that nothing an earlier test looked up is still known.
   now += 24 * 60 * 60_000;
   home = OURS;
@@ -436,6 +453,34 @@ describe("a member who moved away, closed their page there, and came back with i
     await hourlyLook();
     expect(await seen(null)).toEqual({ ...BEFORE, page: "1 cards", picture: 404 });
     expect(await postgres.sql(database, "SELECT string_agg(did, ',') FROM appview.comparison_due")).toBe(OWNER);
+  });
+
+  test.each([
+    { due: "was due", ask: true },
+    { due: "was not due, as in the daily pass", ask: false },
+  ])("is shown as they are now though they left while a comparison read them, when it $due", async ({ ask }) => {
+    const writer = createIndexWriter(indexer);
+    if (ask) await writer.askNow(OWNER);
+    whileListed = () => accountHeard(false);
+    const compare = createIndexComparison({
+      writer,
+      due: createComparisonDue(indexer),
+      passes: createComparisonPass(indexer),
+      left: createLeftRepos(indexer),
+      publicRepos: { fetch, pdsOf: async () => new URL(home), covers: (pds) => pds.origin === OURS },
+      isOurs: async () => false,
+      doubt: async () => {},
+      log: silent,
+    });
+    await compare(OWNER, new AbortController().signal);
+    expect(whileListed).toBeUndefined();
+    move();
+    write(closed);
+    comeBack();
+    await accountHeard(true);
+    await hourlyLook();
+    expect(await seen(null)).toEqual(AFTER);
+    expect([await listed(), (await searched(null)).names]).toEqual([0, []]);
   });
 
   test("is refused while their server is away", async () => {

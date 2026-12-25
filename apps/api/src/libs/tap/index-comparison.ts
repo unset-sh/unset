@@ -8,7 +8,6 @@ import type { IndexWriter, Limit } from "../postgres/appview-ingest.ts";
 import type { ComparisonDue } from "../postgres/comparison-due.ts";
 import type { ComparisonPass } from "../postgres/comparison-pass.ts";
 import type { LeftRepos } from "../postgres/left-repos.ts";
-import type { PublicRepos } from "../atproto/pds/page-store.ts";
 import { PUBLIC_RECORDS } from "./public-records.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
@@ -16,6 +15,7 @@ import {
   AT_ONCE,
   confirmWaiting,
   DUE,
+  type IndexedRepos,
   type InTurn,
   LOOK,
   type Looks,
@@ -44,9 +44,7 @@ type ComparisonDeps = {
   readonly due: ComparisonDue;
   readonly passes: ComparisonPass;
   readonly left: Pick<LeftRepos, "readAgain">;
-  readonly publicRepos: PublicRepos;
-  /** Whether Tap listens to the server the account is on now. */
-  readonly covered: (did: Did) => Promise<boolean>;
+  readonly publicRepos: IndexedRepos;
   /** Whether the account is of a member of ours, all of whose public records the index should have. */
   readonly isOurs: (did: Did) => Promise<boolean>;
   /** Has a member's page looked at, which no comparison could vouch for. */
@@ -54,14 +52,10 @@ type ComparisonDeps = {
 };
 
 export function createIndexComparison(deps: ComparisonDeps) {
-  const { log, writer, due, passes, left, publicRepos, covered, isOurs, doubt } = deps;
+  const { log, writer, due, passes, left, publicRepos, isOurs, doubt } = deps;
   /** Whether the index has the account's page as its PDS does now, or has nothing of it at all. */
   async function compared(did: Did, signal: AbortSignal): Promise<boolean> {
     const limit = { signal, until: performance.now() + RUN_MS };
-    if (!(await covered(did))) {
-      await writer.distrust(did, limit);
-      return false;
-    }
     const version = await due.version(did, limit);
     const here = await writer.collectionsOf(did, limit);
     // Also those of which the index has nothing: a first record Tap lost leaves no other trace.
@@ -74,6 +68,10 @@ export function createIndexComparison(deps: ComparisonDeps) {
     signal.throwIfAborted();
     if (!repo.ok) {
       log.info("index.compare_failed", { reason: repo.reason });
+      if (repo.reason === "uncovered") {
+        await writer.distrust(did, limit);
+        return false;
+      }
       // A repo too large to list whole can still say whether it has a few records. The account stays due, and soon where
       // that got on.
       if (version !== undefined && (await confirmWaiting(deps, did, version, limit)) === "some")

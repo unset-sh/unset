@@ -1042,8 +1042,7 @@ test.each(["in", "out"])(
       passes: createComparisonPass(indexerPool),
       left: createLeftRepos(indexerPool),
       isOurs: async () => true,
-      covered: async () => true,
-      publicRepos: { fetch: (input, init) => fetch(input, init), pdsOf: async () => new URL(pds.url) },
+      publicRepos: { fetch: (input, init) => fetch(input, init), pdsOf: async () => new URL(pds.url), covers: () => true },
       doubt: createPageChanges(pool).doubt,
     });
     await compare(alice.did, new AbortController().signal);

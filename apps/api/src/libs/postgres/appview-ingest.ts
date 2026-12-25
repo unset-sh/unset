@@ -94,6 +94,11 @@ const beforeReadAnew = (did: string, rev: string) => sql`EXISTS (
   SELECT 1 FROM appview.left_repo l WHERE l.did = ${did} AND (l.added_at IS NULL
     OR l.added_at > to_timestamp(${revisionTime(rev)}::float8) - ${CLOCKS_APART}::interval))`;
 
+/** Whether it is what waits to be confirmed already, sent once more: that says nothing new. */
+const waitsAlready = ({ did, collection, rkey, rev }: RecordEvent) => sql`EXISTS (
+  SELECT 1 FROM appview.record w
+  WHERE w.did = ${did} AND w.collection = ${collection} AND w.rkey = ${rkey} AND w.rev = ${rev} AND w.unconfirmed)`;
+
 /** The version there stays, and nothing new was seen of it: it is there for as long as it was. */
 const STAYS = sql`r.cid = EXCLUDED.cid AND NOT r.unconfirmed AND NOT EXCLUDED.seen_live`;
 
@@ -117,7 +122,8 @@ async function writeRecord(db: Tx, event: RecordEvent, limit?: Limit, known = fa
             (did, collection, rkey, cid, rev, value, indexed_at, unconfirmed, since_rev, seen_live)
           SELECT ${did}, ${collection}, ${rkey}, ${write.cid}, ${rev}, ${sql.param(write.value)}::jsonb, now(),
             doubt, CASE WHEN NOT doubt THEN ${rev} END, ${live}::boolean AND NOT doubt
-          FROM (SELECT NOT ${known}::boolean AND (${deletedSince(did, rev)} OR ${beforeReadAnew(did, rev)}) AS doubt) d
+          FROM (SELECT NOT ${known}::boolean AND (${deletedSince(did, rev)} OR ${beforeReadAnew(did, rev)}
+            OR ${waitsAlready(event)}) AS doubt) d
           WHERE app.hold_account(${did}) <> 'gone'
           ON CONFLICT (did, collection, rkey) DO UPDATE
             SET cid = EXCLUDED.cid, rev = EXCLUDED.rev, value = EXCLUDED.value, indexed_at = now(),
@@ -190,16 +196,22 @@ async function askComparison(db: Db | Tx, did: string, afterMs: number): Promise
       due_at = CASE WHEN d.attempts = 0 THEN LEAST(d.due_at, EXCLUDED.due_at) ELSE d.due_at END`);
 }
 
+/** Has the records of `did` that wait confirmed, if any do, by what its PDS says from now on: an answer under way is void. */
+async function askForWaiting(tx: Tx, did: string): Promise<void> {
+  const waits = await tx.execute(sql`SELECT 1 FROM appview.record WHERE did = ${did} AND unconfirmed LIMIT 1`);
+  if (waits.length > 0) await askComparison(tx, did, MARKED_QUIET_MS);
+}
+
 /**
  * Takes back that the records of `did` are confirmed: their account is not where Tap hears of it, or may not have been.
  * Its page is read from its PDS, and search leaves it out, until each is confirmed there. Run it with the account held.
  */
-const distrusted = (did: string) => sql`
-  UPDATE appview.record SET unconfirmed = true, since_rev = NULL, seen_live = false
-  WHERE did = ${did} AND NOT unconfirmed`;
-
-const hasUnconfirmed = async (tx: Tx, did: string): Promise<boolean> =>
-  (await tx.execute(sql`SELECT 1 FROM appview.record WHERE did = ${did} AND unconfirmed LIMIT 1`)).length > 0;
+async function distrustRecords(tx: Tx, did: string): Promise<void> {
+  await tx.execute(sql`
+    UPDATE appview.record SET unconfirmed = true, since_rev = NULL, seen_live = false
+    WHERE did = ${did} AND NOT unconfirmed`);
+  await askForWaiting(tx, did);
+}
 
 /** The collections and keys of `keys`, as two columns. */
 function unnested(keys: readonly RecordKey[]) {
@@ -305,8 +317,7 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
             check_due_at = CASE WHEN EXCLUDED.active AND NOT a.active THEN now() END`);
       if (event.status !== "deleted") {
         // Who moves to another server is deactivated on the one they leave, and what they do there is not heard.
-        if (!event.active) await tx.execute(distrusted(event.did));
-        else if (await hasUnconfirmed(tx, event.did)) await askComparison(tx, event.did, MARKED_QUIET_MS);
+        await (event.active ? askForWaiting : distrustRecords)(tx, event.did);
         return;
       }
       const [gone] = await tx.execute<{ last: string | null }>(sql`
@@ -356,8 +367,7 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
     async distrust(did: string, limit: Limit): Promise<void> {
       await transactionWithin(db, limit, async (tx) => {
         await tx.execute(holdingRecords(did));
-        await tx.execute(distrusted(did));
-        if (await hasUnconfirmed(tx, did)) await askComparison(tx, did, 0);
+        await distrustRecords(tx, did);
       });
     },
 
