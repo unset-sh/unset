@@ -60,13 +60,13 @@ export type SpaceIndex = {
 };
 
 /**
- * Hands `take` each page of `collection` in `space`, newest first, until the last or until it answers false. `no_space`:
- * the group has no such space, as the first page says it. On a later page the same answer means that the space went while it
- * was read, which is a failure.
+ * Hands `take` each page of `collection` in `space`, newest first, until the last or until it answers false, or the one
+ * record `uri` names, if it is there. `no_space`: the group has no such space, as the first page says it. On a later page
+ * the same answer means that the space went while it was read, which is a failure.
  */
 export async function readIndex(
   index: SpaceIndex,
-  at: { readonly group: Did; readonly space: string; readonly collection: string },
+  at: { readonly group: Did; readonly space: string } & ({ readonly collection: string } | { readonly uri: string }),
   take: (records: readonly IndexedRecord[]) => boolean | void,
 ): Promise<MemberFailure | "no_space" | undefined> {
   const left = listingAllowance();
