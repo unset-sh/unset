@@ -293,6 +293,9 @@ member removes the plugin or their account ends. With it on:
 - Deleting the account takes a space's fence before its values. When that stops in between, the values left count as a
   deletion that is unfinished: they are in the export, no plugin reads or adds to them, and the next try of the erasure
   or the member's own button in Settings deletes them.
+- Another app can write a record there without the value it has to hold. A plugin that reads or writes under that key is
+  answered `unavailable`, and the record is not written over; its other keys work. The data export says that some of that
+  plugin's are missing, and deleting what the plugin stored takes that record too.
 - The data export has each such space. When one cannot be read it says the plugin spaces are unavailable. Settings and
   the export read at most 100 spaces (`MAX_KEPT_SPACES`), four at a time: unfinished deletions first, then those that can
   be a plugin's. When there is more, as when another app made thousands, both show what was read and say that it is not

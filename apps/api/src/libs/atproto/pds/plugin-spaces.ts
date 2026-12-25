@@ -71,13 +71,14 @@ async function valueOf(client: Client, space: string, rkey: string) {
   const record = await recordIn(client, space, { collection: VALUE, rkey });
   const value = (record?.value as { value?: unknown } | null | undefined)?.value;
   const fence = await readFence(client, space);
-  if (fence.begun) return { fence, value };
+  const isValueless = record !== null && value === undefined;
+  if (fence.begun) return { fence, value, isValueless };
   // A value is never sent before there is a fence, so this one's is gone. Without one here, others may be left.
-  if (record !== null) return { fence: null, value };
+  if (record !== null) return { fence: null, value, isValueless };
   if ((await firstKeys(client, space, 1)).size === 0) return null;
   // The space may have been made, and its first value written, since the fence was read.
   const since = await readFence(client, space);
-  return { fence: since.begun ? since : null, value };
+  return { fence: since.begun ? since : null, value, isValueless };
 }
 
 /** Up to `most` keys, listed without their values and no further than that, so a space of any size answers. */
@@ -130,7 +131,11 @@ export function createPluginSpaces(pdsCall: PdsCall): PluginSpaces<Fence> {
         return held && { fence: held.fence, keys: held.found };
       }),
 
-    readOne: (did, skey, rkey) => call(did, true, (client) => valueOf(client, prefixOf(did) + skey, rkey)),
+    async readOne(did, skey, rkey) {
+      const held = await call(did, true, (client) => valueOf(client, prefixOf(did) + skey, rkey));
+      if (held?.isValueless) throw new Error("plugin space: a record without its value");
+      return held && { fence: held.fence, value: held.value };
+    },
 
     async open(did, skey) {
       const { fence, values } = await call(did, false, async (client) => {

@@ -64,6 +64,14 @@ test("each plugin's space is a space of the export, and when one cannot be read 
   const more = await pluginSpacesOf(async () => ({ kept, more: true }), DID);
   expect(more).toHaveLength(2);
   expect(more[1]).toEqual({ space: "sh.unset.space.plugin", available: false });
+  const cut = [{ key: "notes:did:web:example.com", values: { "k.a": { n: 1 } }, whole: false as const }, ...kept];
+  const [part, missing, whole, ...rest] = await pluginSpacesOf(async () => ({ kept: cut, more: false }), DID);
+  expect([part, whole]).toMatchObject([
+    { available: true, records: [{ rkey: "k.a" }] },
+    { available: true, records: [{ rkey: "k.a" }, { rkey: "settings" }] },
+  ]);
+  expect(missing).toEqual({ space: "sh.unset.space.plugin/notes:did:web:example.com", available: false });
+  expect(rest).toEqual([]);
   const away = () => Promise.reject(new Error("away"));
   expect(await pluginSpacesOf(away, DID)).toEqual([{ space: "sh.unset.space.plugin", available: false }]);
 });
