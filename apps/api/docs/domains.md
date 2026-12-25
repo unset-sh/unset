@@ -1285,7 +1285,7 @@ runs the operation once more from its start. When that is not possible the opera
 `pds.space_open` is logged, without an account. The notice comes first: `insertState` says whether it was stored, an equal
 one is there, or neither, and in the last case nothing is changed.
 
-The graph job looks at all of a member's spaces on their first visit of a day (`onceADay` in `wiring/graph-job.ts`), in the
+The graph job looks at all of a member's spaces on their first visit of a day (`onceADay` in `modules/graph/jobs.ts`), in the
 member's turn and remembered in the process: a restart looks again.
 
 ## Data list

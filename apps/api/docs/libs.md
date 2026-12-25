@@ -810,7 +810,7 @@ the queue and shifts the clock. It runs against a real PDS when `SPACES_PDS` nam
 
 Follows, friendships, requests and blocks live in the members' own spaces, and so does what must still be sent: a
 delivery stays in its sender's private space until it has arrived. `app.graph_due` in Postgres says whose turn it is, when, and where the last
-visit stopped in their inbox. The `graph` job (`wiring/graph-job.ts`) makes the visit; it works as [page work](#page-work) does,
+visit stopped in their inbox. The `graph` job (`modules/graph/jobs.ts`) makes the visit; it works as [page work](#page-work) does,
 and the queue again only says "look now".
 
 ```mermaid
