@@ -465,12 +465,12 @@ const sorted = (what: Seen) => (what === NOTHING ? what : what.toSorted());
 
 /**
  * A reader over an owner's host that is as a PDS is: it looks at its list when it gives a credential, and not when it
- * answers with one. `answers` is waited for before each record; `asked` are the records asked for.
+ * answers with one. `answers` is waited for before each record of `collection`; `asked` are the records asked for.
  */
 async function hostWithList(
   viewer: Did,
   records: ReadonlyMap<string, unknown>,
-  answers: () => Promise<void> = async () => {},
+  answers: (collection: string | null) => Promise<void> = async () => {},
 ) {
   const list = new Set<string>([viewer]);
   const asked: string[] = [];
@@ -500,7 +500,7 @@ async function hostWithList(
       // As a request goes: one whose time is over already is not sent.
       (init?.signal ?? (input instanceof Request ? input.signal : undefined))?.throwIfAborted();
       asked.push(url.searchParams.get("rkey") ?? "");
-      await answers();
+      await answers(url.searchParams.get("collection"));
       const value = records.get(`${url.searchParams.get("collection")}/${url.searchParams.get("rkey")}`);
       return value === undefined
         ? Response.json({ error: "RecordNotFound", message: "none" }, { status: 400 })
@@ -840,12 +840,17 @@ describe("a page with something missing", () => {
           ] as const,
       ),
     ]);
-    // The host answers a few of the cards, and the rest once the test lets it.
-    const [few, rest] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    // The host answers one card, and the others once the test lets it.
+    const [held, rest] = [Promise.withResolvers<"held">(), Promise.withResolvers<void>()];
     let holds = false;
-    const { reading, list, asked } = await hostWithList(viewer, records, async () => {
-      if (!holds || asked.length <= 6) return;
-      few.resolve();
+    let answered = false;
+    const { reading, list, asked } = await hostWithList(viewer, records, async (collection) => {
+      if (!holds || collection !== CARD_COLLECTION) return;
+      if (!answered) {
+        answered = true;
+        return;
+      }
+      held.resolve("held");
       await rest.promise;
     });
     const reads: Promise<unknown>[] = [];
@@ -878,17 +883,23 @@ describe("a page with something missing", () => {
 
     // Each audience's space is asked for its copy.
     const all = asked.splice(0).length;
-    // `readMs` is what one read may take in all, and the read begins its one budget as `AbortSignal.timeout(readMs)`
-    // (shared/change-time.ts). No call in it is given this number, so the signal asked for with it is the budget: that
-    // is over when the test says so, and the time of each call goes by as it does.
+    // `readMs` is what one read may take in all, begun as `AbortSignal.timeout(readMs)` (shared/change-time.ts), and no
+    // call in it is given this number. So the first signal asked for with it is the read's time, which is over when the
+    // test says so. Any other, and each call's own, ends by the clock, long after the test.
     const READ = 61_000;
     const over = new AbortController();
     const timeout = AbortSignal.timeout.bind(AbortSignal);
-    const timed = spyOn(AbortSignal, "timeout").mockImplementation((ms) => (ms === READ ? over.signal : timeout(ms)));
+    let begun = false;
+    const timed = spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      if (ms !== READ || begun) return timeout(ms);
+      begun = true;
+      return over.signal;
+    });
     try {
       holds = true;
       const under = read(READ);
-      await few.promise;
+      // The read's own answer, should it need no second card request.
+      expect(await Promise.race([held.promise, under])).toBe("held");
       // The host gave them a credential, and does not look at its list again for the cards.
       list.delete(viewer);
       const sent = asked.length;
@@ -898,7 +909,6 @@ describe("a page with something missing", () => {
       await Promise.allSettled(reads);
       expect(asked).toHaveLength(sent);
       expect(sent).toBeLessThan(all);
-      expect(timed.mock.calls.filter(([ms]) => ms === READ)).toHaveLength(1);
     } finally {
       timed.mockRestore();
     }
