@@ -347,13 +347,18 @@ test("a long inbox says more requests are left and leads to them, and an empty p
     } as unknown as Props,
   });
   expect(screen.getByRole("heading", { name: "No requests found so far" })).toBeInTheDocument();
-  expect(screen.queryByText(/No pending requests/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/No requests to show/)).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Show more requests" }).getAttribute("href")).toMatch(
     /f=requests&more=3kbbb$/,
   );
 });
 
-test("failed requests get the same problem with a Try again link, never 'No pending requests'", () => {
+test("the last part of an empty Requests filter says only that there are none to show", () => {
+  shows({ filter: "requests", inbox: { entries: [], next: null }, requests: [] });
+  expect(screen.getByRole("heading", { name: "No requests to show" })).toBeInTheDocument();
+});
+
+test("failed requests get the same problem with a Try again link, never 'No requests to show'", () => {
   at.url = new URL("https://unset.test/notifications?f=requests");
   render(Page, {
     props: {
@@ -363,7 +368,7 @@ test("failed requests get the same problem with a Try again link, never 'No pend
   });
   expect(screen.getByText("Your friend requests couldn't be loaded")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Try again/ })).toHaveAttribute("href", "/notifications?f=requests");
-  expect(screen.queryByText(/No pending requests/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/No requests to show/)).not.toBeInTheDocument();
   at.url = new URL("https://unset.test/notifications");
 });
 

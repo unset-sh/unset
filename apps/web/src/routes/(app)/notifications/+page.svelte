@@ -78,7 +78,7 @@
 
   /** Whether requests are left that this part of the inbox does not list. */
   const moreRequests = $derived((data.nextPart ?? null) !== null);
-  const NO_REQUESTS = $derived(moreRequests ? "No requests found so far" : "No pending requests");
+  const NO_REQUESTS = $derived(moreRequests ? "No requests found so far" : "No requests to show");
 
   /** The query of a link that keeps the filter and page (selection mode, part of the requests) and adds `extra`: "f=unread&n=…". */
   const queryOf = (extra: Record<string, string>, keep = true) => {
