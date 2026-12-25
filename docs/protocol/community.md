@@ -88,13 +88,16 @@ A picture on a tab is served from unset's own origin, through the image route (`
 web, `GET /users/:actor/images/...` on the API), for a DID that is not a member's. The API finds the group's image record
 in the tab's space by its URI and has the host serve its file (`org.atgrp.internal.getSpaceBlob`,
 `libs/atproto/group-host/tab-images.ts`), trying each tab widest first: Public as unset, for anyone; Members, then
-Admins, with service auth the viewer's PDS signs, so the host decides, and web keeps that answer in the viewer's private
-cache only. A card on one tab may show a picture kept on a wider one, which every reader of that tab can also read.
+Admins, with service auth the viewer's PDS signs, so the host decides, and web lets no cache keep the answer. A card on one tab may show a picture kept on a wider one, which every reader of that tab can also read.
 The picture is given only when a card on a tab the viewer reads shows it to them, asked before its file is fetched and
 again before it is given, or when their roles write the tab it is
-on as the group ([0030](../decisions/0030-a-card-keeps-the-store-it-came-from.md)). A
-member who signed in before this asked for `getSpaceBlob` is answered `scope_missing` for the Members and Admins tabs and their editors, and the page asks them to
-sign in again, rather than showing the tab with its pictures missing.
+on as the group ([0030](../decisions/0030-a-card-keeps-the-store-it-came-from.md)).
+
+A tab and its editor open by their own permissions. A member whose sign-in does not cover `getSpaceBlob` sees the tab
+with placeholders: the picture's own request is answered `scope_missing`, only once the host has twice let them read the
+tab and a card or their role gives them the picture. Everyone else is told `not_found`, as for a picture that is not
+there. An `<img>` cannot read that answer, so the page asks again for a picture that failed, for three at most, and shows
+one notice to sign in again (`apps/web/src/lib/image-library/pictures-sign-in.ts`).
 
 ## Saving at the same time
 

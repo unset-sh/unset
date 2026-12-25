@@ -920,8 +920,8 @@ export function plugin({
             "The cards on the tab `tab` of the community `actor` names, in page order, read as the caller " +
             "(org.atgrp.internal.listSpaceRecords, signed by their PDS): `forbidden` unless the group host lets them " +
             "read that space, which Members lets members and every role above them read, and Admins only admins; " +
-            "`scope_missing` when their sign-in predates unset asking to read its pictures " +
-            "(org.atgrp.internal.getSpaceBlob), so they sign in again rather than see it without them. None until it is filled.",
+            "`scope_missing` when their sign-in does not let unset.sh ask for that list, so they sign in again. A " +
+            "picture on it is asked for by itself (GET /users/:actor/images/:rkey/:cid). None until it is filled.",
           tags: ["communities"],
         },
       },

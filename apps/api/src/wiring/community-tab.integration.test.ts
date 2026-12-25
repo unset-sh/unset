@@ -8,7 +8,7 @@ import { recordCid } from "@unset-sh/lexicons";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { createTabStore } from "../libs/atproto/group-host/tab-store.ts";
-import { tabSpace } from "../libs/atproto/group-host/tabs.ts";
+import { GET_SPACE_BLOB, tabSpace } from "../libs/atproto/group-host/tabs.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { LockNamespace } from "../libs/postgres/lock.ts";
@@ -48,13 +48,16 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => postgres?.stop());
 
-const pdsCall = (async (_ctx, _did, op) => ({
-  kind: "ok",
-  value: await op(
-    { com: { atproto: { server: { getServiceAuth: async () => ({ data: { token: "jwt" } }) } } } } as never,
-    undefined as never,
-  ),
-})) as PdsCall;
+/** The admins' own servers, which sign for unset, but not to ask for a picture's file: their sign-in does not cover it. */
+const pdsCall = (async (_ctx, _did, op) => {
+  let lxm = "";
+  const getServiceAuth = async (params: { lxm: string }) => {
+    lxm = params.lxm;
+    return { data: { token: "jwt" } };
+  };
+  const value = await op({ com: { atproto: { server: { getServiceAuth } } } } as never, undefined as never);
+  return lxm === GET_SPACE_BLOB ? { kind: "scope_missing" } : { kind: "ok", value };
+}) as PdsCall;
 
 /**
  * The host's spaces: every record by its space and path. A commit takes a moment, as one over the network does. `asked`
@@ -245,6 +248,34 @@ test("a card another app changed since the editor opened it is a conflict, and i
   const answer = await save(ADA, 0, "public", { rkey: card?.rkey, cid: card?.cid, text: "Over it" });
   expect(answer).toMatchObject({ saved: [], conflicts: [{ rkey: card?.rkey, index: 0 }] });
   expect(shown("public")).toEqual(["Another app's"]);
+});
+
+test("a text saved by an admin who cannot be shown the tab's pictures leaves every picture as it is", async () => {
+  const { save, shown, elsewhere, stored } = groupHost();
+  const [text] = (await save(ADA, 0, "members", newCard("3jzfcijpj2z2a", "First"))).saved;
+  const image = {
+    $type: "sh.unset.embed.image",
+    image: { $type: "blob", ref: { $link: PICTURE }, mimeType: "image/webp", size: 9 },
+    aspectRatio: { width: 1, height: 1 },
+    createdAt: "2026-12-01T12:00:00.000Z",
+  };
+  const [IMAGE, CARD] = ["sh.unset.embed.image/3jzfcijpj2z2i", "sh.unset.card/3jzfcijpj2z2p"];
+  const use = { uri: `at://${GROUP}/${IMAGE}`, cid: await recordCid(image) };
+  const withPicture = {
+    ...(stored("members", `sh.unset.card/${text?.rkey}`) as object),
+    content: { $type: "sh.unset.md.defs#document", text: `Ride ![](${use.uri})`, images: [{ image: use, alt: "" }] },
+  };
+  await elsewhere("members", IMAGE, image);
+  await elsewhere("members", CARD, withPicture);
+  const page = stored("members", "sh.unset.actor.page/self") as { cards: object[] };
+  const cards = [...page.cards, { uri: `at://${GROUP}/${CARD}` }];
+  await elsewhere("members", "sh.unset.actor.page/self", { ...page, cards });
+
+  const edit = { rkey: text?.rkey, cid: text?.cid, text: "Second" };
+  expect(await save(ADA, 0, "members", edit)).toMatchObject({ saved: [{ rkey: text?.rkey }], conflicts: [] });
+  expect(shown("members")).toEqual(["Second", `Ride ![](${use.uri})`]);
+  expect(stored("members", CARD)).toEqual(withPicture);
+  expect(stored("members", IMAGE)).toEqual(image);
 });
 
 test("a save keeps what another app wrote beside it: fields it does not know, and a broken entry", async () => {

@@ -13,6 +13,7 @@
   import { NEW_TAB_NOTE } from "#lib/components/cards/bodies.ts";
   import { cardName } from "#lib/components/cards/registry.ts";
   import { pending } from "#lib/components/pending.ts";
+  import { messageOf } from "#lib/errors/index.ts";
   import { actorName, profileName } from "#lib/profile/path.ts";
   import ProfileHeader from "#lib/profile/profile-header.svelte";
   import ShareButton from "#lib/profile/share-button.svelte";
@@ -247,7 +248,7 @@
       <Alert.Root>
         <Alert.Title>Sign in again to see this page</Alert.Title>
         <Alert.Description>
-          <p>unset now asks your account to show this page's pictures. Sign in again to see it. Nothing was changed.</p>
+          <p>{messageOf("community.tab_sign_in_again")}</p>
           <div class="mt-2"><SignInAgain /></div>
         </Alert.Description>
       </Alert.Root>

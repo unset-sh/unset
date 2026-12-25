@@ -588,3 +588,17 @@ describe("pictures that fail to draw", () => {
     expect(screen.queryByText(NOTICE)).toBeNull();
   });
 });
+
+test("a tab the member's sign-in cannot ask for offers a fresh sign-in, and says nothing of pictures", () => {
+  page(GROUP, {
+    tab: "members",
+    cards: null,
+    signInAgain: true,
+    shell: { signedIn: true },
+    standing: { status: "member", tabs: ["public", "members"], admits: false },
+    members: [],
+  });
+  expect(screen.getByText("Sign in again to see this page")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Sign in again" })).toBeInTheDocument();
+  expect(screen.queryByText(/pictures/)).toBeNull();
+});

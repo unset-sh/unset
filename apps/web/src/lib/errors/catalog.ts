@@ -131,7 +131,7 @@ export const ERROR_CODES = {
   "community.incomplete": { status: 503, public: true },
   // Joining, leaving and reading communities.
   "community.renew_sign_in": { status: 403, public: true },
-  /** The member signed in before unset.sh asked to read a tab's pictures (Members tab or editor `scope_missing`). */
+  /** The member's sign-in does not let unset.sh ask for a tab or its editor (`scope_missing`). */
   "community.tab_sign_in_again": { status: 403, public: true },
   /** The member's sign-in does not let unset.sh ask for a tab's picture they may see (image route `scope_missing`). */
   "community.pictures_sign_in_again": { status: 403, public: true },
