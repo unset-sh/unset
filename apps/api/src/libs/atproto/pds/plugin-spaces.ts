@@ -32,16 +32,28 @@ const NO_FENCE: Fence = { begun: false, newest: undefined };
 
 const prefixOf = (did: Did) => `at:space/${did}/${PLUGIN_SPACE}/`;
 
-/** The values and the fence they were read behind; null when the space, or its fence, is not made yet and nothing is there. */
-async function contentsOf(client: Client, space: string): Promise<SpaceContents<Fence | null> | null> {
+/** What `read` finds and the fence it was read behind; null when the space, or its fence, is not made yet and nothing is there. */
+async function behindFence<Found extends { readonly size: number }>(
+  client: Client,
+  space: string,
+  read: () => Promise<Found>,
+): Promise<{ readonly fence: Fence | null; readonly found: Found } | null> {
   const fence = await readFence(client, space);
-  const values = new Map<string, unknown>();
-  for await (const page of spaceRecords(client, space, VALUE))
-    for (const { rkey, value } of page) values.set(rkey as string, (value as { value?: unknown } | null)?.value);
-  if (fence.begun) return { fence, values };
-  if (values.size === 0) return null;
+  const found = await read();
+  if (fence.begun) return { fence, found };
+  if (found.size === 0) return null;
   // The space may have been made, and its first value written, between the two reads: then it has a fence by now.
-  return (await readFence(client, space)).begun ? contentsOf(client, space) : { fence: null, values };
+  return (await readFence(client, space)).begun ? behindFence(client, space, read) : { fence: null, found };
+}
+
+async function contentsOf(client: Client, space: string): Promise<SpaceContents<Fence | null> | null> {
+  const held = await behindFence(client, space, async () => {
+    const values = new Map<string, unknown>();
+    for await (const page of spaceRecords(client, space, VALUE))
+      for (const { rkey, value } of page) values.set(rkey as string, (value as { value?: unknown } | null)?.value);
+    return values;
+  });
+  return held && { fence: held.fence, values: held.found };
 }
 
 /**
@@ -55,15 +67,20 @@ async function valueOf(client: Client, space: string, rkey: string) {
   if (fence.begun) return { fence, value };
   // A value is never sent before there is a fence, so this one's is gone. Without one here, others may be left.
   if (record !== null) return { fence: null, value };
-  if (!(await hasValues(client, space))) return null;
+  if ((await firstKeys(client, space, 1)).size === 0) return null;
   // The space may have been made, and its first value written, since the fence was read.
   const since = await readFence(client, space);
   return { fence: since.begun ? since : null, value };
 }
 
-async function hasValues(client: Client, space: string): Promise<boolean> {
-  for await (const page of spaceRecords(client, space, VALUE, undefined, true)) if (page.length > 0) return true;
-  return false;
+/** Up to `most` keys, listed without their values and no further than that, so a space of any size answers. */
+async function firstKeys(client: Client, space: string, most: number): Promise<ReadonlySet<string>> {
+  const keys = new Set<string>();
+  for await (const page of spaceRecords(client, space, VALUE, undefined, true)) {
+    for (const { rkey } of page) if (keys.size < most) keys.add(rkey as string);
+    if (keys.size >= most) break;
+  }
+  return keys;
 }
 
 /** Makes the space and its fence. Another process may have made either since: then that one stands. */
@@ -98,6 +115,13 @@ export function createPluginSpaces(pdsCall: PdsCall): PluginSpaces<Fence> {
       ),
 
     read: (did, skey) => call(did, true, (client) => contentsOf(client, prefixOf(did) + skey)),
+
+    readKeys: (did, skey, most) =>
+      call(did, true, async (client) => {
+        const space = prefixOf(did) + skey;
+        const held = await behindFence(client, space, () => firstKeys(client, space, most));
+        return held && { fence: held.fence, keys: held.found };
+      }),
 
     readOne: (did, skey, rkey) => call(did, true, (client) => valueOf(client, prefixOf(did) + skey, rkey)),
 

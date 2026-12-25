@@ -281,6 +281,10 @@ member removes the plugin or their account ends. With it on:
   not arrive afterwards. While the member's data server cannot be reached the removal is not finished: the plugin is off,
   and Settings offers to try again. Settings > Plugins lists them with a button to delete them, for a plugin that is
   gone from the catalogue and with the runner off too. Adding the plugin again asks whether it gets them back.
+- Removing a plugin, the list in Settings and a deletion ask for keys and never for values, so they also work on a space
+  that holds more than unset reads at once, as when another app filled it. A deletion takes 190 records in each batch. The
+  data server's own limit, 5,000 points an hour with one for each record deleted, stops a deletion of more than that; what
+  is gone stays gone, and asking again goes on with the rest.
 - A deletion goes on for a minute at most, and is on record in `app.plugin_deletion` until nothing is left. Until then the plugin stores and reads nothing and
   cannot be added, and Settings says that not all of it is deleted. That holds also when an erasure that stopped, or
   another app, took the values or the whole space meanwhile: Settings still lists the deletion, and asking again makes
@@ -290,9 +294,9 @@ member removes the plugin or their account ends. With it on:
   deletion that is unfinished: they are in the export, no plugin reads or adds to them, and the next try of the erasure
   or the member's own button in Settings deletes them.
 - The data export has each such space. When one cannot be read it says the plugin spaces are unavailable. Settings and
-  the export read at most 100 spaces and about 16 MB (`MAX_KEPT_SPACES`), four at a time: unfinished deletions first,
-  then those that can be a plugin's. When there is more, as when another app made thousands, both show what was read
-  and say that it is not all.
+  the export read at most 100 spaces (`MAX_KEPT_SPACES`), four at a time: unfinished deletions first, then those that can
+  be a plugin's. When there is more, as when another app made thousands, both show what was read and say that it is not
+  all. The export also stops, and says so, after about 16 MB.
 
 `apps/api/src/wiring/plugin-spaces.check.ts` (`bun run check:pds`) holds this to a real data server.
 

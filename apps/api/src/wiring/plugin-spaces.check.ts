@@ -24,42 +24,41 @@ const spaces = createPluginSpaces(pdsCall);
 const keyOf = (plugin: typeof NOTES) => spaceKeyOf(plugin) as string;
 const always = () => Promise.resolve(true);
 
+/** The real calls, each answered by `answer`, which may `send` it to the server. */
+const answeredBy =
+  (answer: (path: string, send: () => Promise<Response>, init: RequestInit) => Promise<Response>): typeof pdsCall =>
+  (ctx, member, op, options) =>
+    pdsCall(
+      ctx,
+      member,
+      (agent, client) => {
+        const fetchHandler = (path: string, init: RequestInit) =>
+          answer(path, () => client.agent.fetchHandler(path as `/${string}`, init), init);
+        return op(agent, memberClient({ fetchHandler }, member));
+      },
+      options,
+    );
+
 /**
  * The erasure's own calls, cut off for good once the server has answered so many of its deletes in a space. Counted for
  * each space, since it goes through several at once.
  */
 async function interruptedErasure(did: Did, after = 1) {
   const deletes = new Map<string, number>();
-  const cut: typeof pdsCall = (ctx, member, op, options) =>
-    pdsCall(
-      ctx,
-      member,
-      (agent, client) =>
-        op(
-          agent,
-          memberClient(
-            {
-              fetchHandler: async (path, init) => {
-                if (!path.includes("com.atproto.space.applyWrites")) return client.agent.fetchHandler(path, init);
-                const { space } = JSON.parse(init.body as string) as { space: string };
-                const before = deletes.get(space) ?? 0;
-                if (before >= after) throw new Error("the process is gone");
-                const response = await client.agent.fetchHandler(path, init);
-                if (response.ok) deletes.set(space, before + 1);
-                return response;
-              },
-            },
-            member,
-          ),
-        ),
-      options,
-    );
+  const cut = answeredBy(async (path, send, init) => {
+    if (!path.includes("com.atproto.space.applyWrites")) return send();
+    const { space } = JSON.parse(init.body as string) as { space: string };
+    const before = deletes.get(space) ?? 0;
+    if (before >= after) throw new Error("the process is gone");
+    const response = await send();
+    if (response.ok) deletes.set(space, before + 1);
+    return response;
+  });
   const ended = await createMemberRecordsCleanup(cut, undefined, [PLUGIN_SPACE])(did);
   return { ended, deletes: [...deletes.values()] };
 }
 
-function valuesOf(ports = spaces) {
-  const { marked, deletions } = memoryDeletions();
+function valuesOf(ports = spaces, { marked, deletions } = memoryDeletions()) {
   return { marked, ...createSpaceValues({ spaces: ports, deletions, countWrite: always }) };
 }
 
@@ -335,28 +334,11 @@ describe("values over more pages than one", () => {
   test("are said to be missing from the export when a page after the first is not answered", async () => {
     const { did } = await filled();
     let pages = 0;
-    const cut: typeof pdsCall = (ctx, member, op, options) =>
-      pdsCall(
-        ctx,
-        member,
-        (agent, client) =>
-          op(
-            agent,
-            memberClient(
-              {
-                fetchHandler: (path, init) => {
-                  if (path.includes("listRecords") && path.includes("cursor=")) {
-                    pages += 1;
-                    throw new Error("the server is away");
-                  }
-                  return client.agent.fetchHandler(path, init);
-                },
-              },
-              member,
-            ),
-          ),
-        options,
-      );
+    const cut = answeredBy((path, send) => {
+      if (!path.includes("listRecords") || !path.includes("cursor=")) return send();
+      pages += 1;
+      throw new Error("the server is away");
+    });
     expect(await exported(did, valuesOf(createPluginSpaces(cut)))).toEqual([{ space: PLUGIN_SPACE, available: false }]);
     expect(pages).toBeGreaterThan(0);
   }, 60_000);
@@ -448,4 +430,98 @@ describe("values over more pages than one", () => {
     expect(await values.store.write(did, NOTES, "new", { n: 2 }, always)).toBe("ok");
     expect(await values.store.read(did, NOTES, rkeys[0]?.slice("k.".length) as string)).toBeUndefined();
   }, 60_000);
+});
+
+describe("values that are more than one listing takes", () => {
+  // Only another app can store this much there. A listing takes 16 MiB and 10,000 records (libs/atproto/listing.ts).
+  const LARGE = { count: 20, text: "a".repeat(900_000), perBatch: 1 };
+  const MANY = { count: 10_100, text: "", perBatch: 190 };
+  const key = keyOf(NOTES);
+  const late = [{ op: "put", rkey: "k.late", value: {}, held: false }] as const;
+
+  async function full({ count, text, perBatch }: typeof LARGE) {
+    const { did } = await newAccount();
+    const puts = Array.from(
+      { length: count },
+      (_, n) => ({ op: "put", rkey: `k.${n}`, value: { text }, held: false }) as const,
+    );
+    for (let at = 0; at < count; at += perBatch) {
+      const { fence } = await fenceOf(did, NOTES);
+      expect(await spaces.change(did, key, fence, puts.slice(at, at + perBatch))).toBe("made");
+    }
+    await expect(spaces.read(did, key)).rejects.toThrow("plugin space");
+    return did;
+  }
+  const left = (did: Did) =>
+    pdsCall(
+      context(),
+      did,
+      async (_agent, client) => {
+        let records = 0;
+        const all = { memory: Infinity, records: 100_000 };
+        const space = `at:space/${did}/${PLUGIN_SPACE}/${key}`;
+        for await (const page of spaceRecords(client, space, sh.unset.plugin.value.$type, all, true))
+          records += page.length;
+        return records;
+      },
+      { idempotent: true },
+    );
+
+  test.each([
+    ["in bytes", LARGE],
+    ["in number", MANY],
+  ])(
+    "%s are listed, stay when the plugin is removed, and are deleted when the member asks",
+    async (_what, much) => {
+      const did = await full(much);
+      const asked: string[] = [];
+      const watched = answeredBy((path, send) => (asked.push(path), send()));
+      const values = valuesOf(createPluginSpaces(watched));
+      const beforeRemoval = await fenceOf(did, NOTES);
+      await values.endWrites(did, NOTES);
+      expect(await spaces.change(did, key, beforeRemoval.fence, late)).toBe("superseded");
+      expect(await left(did)).toMatchObject({ kind: "ok", value: much.count });
+      expect(await values.state(did, NOTES)).toBe("kept");
+      expect(await values.listed(did)).toEqual({ listed: [{ key, plugin: NOTES, deleting: false }], more: false });
+
+      const beforeDeletion = await fenceOf(did, NOTES);
+      expect(await values.delete(asUser(did), key)).toBe("deleted");
+      expect(await spaces.change(did, key, beforeDeletion.fence, late)).toBe("superseded");
+      expect(await left(did)).toMatchObject({ kind: "ok", value: 0 });
+      expect(values.marked.size).toBe(0);
+      expect(await values.state(did, NOTES)).toBe("none");
+      expect(await values.listed(did)).toEqual({ listed: [], more: false });
+      const ofValues = asked.filter((path) => path.includes(sh.unset.plugin.value.$type));
+      expect(ofValues.length).toBeGreaterThan(0);
+      for (const path of ofValues) expect(path).toMatch(/space\.listRecords\?.*excludeValues=true/);
+      expect(await values.store.write(did, NOTES, "new", { n: 2 }, always)).toBe("ok");
+    },
+    240_000,
+  );
+
+  test("stay on record as being deleted when a rate limit stops it, and asking again deletes the rest", async () => {
+    const did = await full(MANY);
+    const deletions = memoryDeletions();
+    let batches = 0;
+    const limited = answeredBy(async (path, send) => {
+      if (!path.includes("applyWrites")) return send();
+      batches += 1;
+      return batches > 1 ? Response.json({ error: "RateLimitExceeded" }, { status: 429 }) : send();
+    });
+    const under = await fenceOf(did, NOTES);
+    const slowed = valuesOf(createPluginSpaces(limited), deletions);
+    await expect(slowed.delete(asUser(did), key)).rejects.toThrow("plugin space");
+    expect(batches).toBe(2);
+
+    const values = valuesOf(spaces, deletions);
+    expect(await left(did)).toMatchObject({ kind: "ok", value: MANY.count - 190 });
+    expect(await values.state(did, NOTES)).toBe("deleting");
+    expect(await values.listed(did)).toEqual({ listed: [{ key, plugin: NOTES, deleting: true }], more: false });
+    await expect(values.store.read(did, NOTES, "0")).rejects.toThrow("being deleted");
+    expect(await spaces.change(did, key, under.fence, late)).toBe("superseded");
+
+    expect(await values.delete(asUser(did), key)).toBe("deleted");
+    expect(await left(did)).toMatchObject({ kind: "ok", value: 0 });
+    expect(deletions.marked.size).toBe(0);
+  }, 240_000);
 });

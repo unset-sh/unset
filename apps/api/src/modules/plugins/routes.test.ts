@@ -531,16 +531,16 @@ describe("what a plugin stored in the member's own data server", () => {
       expect(records.get("hello")?.enabled).toBe(false);
       state.away = false;
       // The write goes on in the middle of adding the plugin: when what is stored is looked at for the second time.
-      const { read } = spaces;
+      const { readKeys } = spaces;
       let reads = 0;
       Object.assign(spaces, {
-        read: async (...asked: Parameters<typeof read>) => {
+        readKeys: async (...asked: Parameters<typeof readKeys>) => {
           reads += 1;
           if (reads === 2) {
             go();
             await run;
           }
-          return read(...asked);
+          return readKeys(...asked);
         },
       });
       expect((await call("PUT", "/me/plugins/hello", { ...wanted, again: true })).status).toBe(204);
