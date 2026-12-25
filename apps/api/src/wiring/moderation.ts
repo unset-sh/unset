@@ -127,5 +127,7 @@ export async function wireModeration(
       serviceReports,
       textScreens,
     },
+    /** Ends the rereading of the known-abuse lists. */
+    stop: () => textLists?.stop(),
   };
 }

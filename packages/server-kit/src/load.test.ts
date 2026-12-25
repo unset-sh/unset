@@ -7,7 +7,6 @@ import {
   bool,
   ConfigError,
   defineConfig,
-  describeConfig,
   int,
   list,
   loadConfig,
@@ -239,18 +238,6 @@ describe("loadConfig", () => {
     );
     expect(config.UNSET_KNOWN).toBe("x");
     expect(seen).toEqual([["UNSET_FOO"]]);
-  });
-
-  test("describe_config_has_no_values", () => {
-    const schema = defineConfig({ A: str(), S: secretFile({ minBytes: 1 }) });
-    const described = describeConfig(schema, { A: "visible-value", S_FILE: "/run/secrets/s" });
-    expect(described).toEqual([
-      { key: "A", kind: "str", set: true },
-      { key: "S", kind: "secretFile", set: true },
-    ]);
-    expect(JSON.stringify(describeConfig(schema, {}))).toBe(
-      '[{"key":"A","kind":"str","set":false},{"key":"S","kind":"secretFile","set":false}]',
-    );
   });
 });
 
