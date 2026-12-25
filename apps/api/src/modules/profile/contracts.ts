@@ -102,13 +102,6 @@ export type AudiencePagesPort = {
 };
 
 /**
- * `has`: whether an account is an unset member (it signed in, or holds a chat account).
- */
-export type MembersPort = {
-  has(did: Did): Promise<boolean>;
-};
-
-/**
  * The member's private cards `keep` lets through, read with their own grant; ok: false when one or the page cannot be
  * read. `listed`: every card the page names, also when one of them then cannot be read; null when the page itself cannot.
  */

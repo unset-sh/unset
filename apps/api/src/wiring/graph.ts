@@ -17,7 +17,7 @@ import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
 import { LockNamespace } from "../libs/postgres/lock.ts";
 import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
-import { createMembers } from "../libs/postgres/members.ts";
+import { createKnownAccounts } from "../libs/postgres/known-accounts.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { createGraph } from "../modules/graph/graph.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
@@ -118,7 +118,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     ...spaces,
     reader: spaceReader,
     ended: createAccessEnded(pool),
-    isMember: (did) => createMembers(pool).has(did),
+    isMember: (did) => createKnownAccounts(pool).signedInOrInChat(did),
     active: warnOnFailure(log, "graph.account_check_failed", createInactiveAccounts(pool).active),
     ...graphNotices({ log, memberUser, identity, settings: notificationSettings, store: notificationStore }),
     pending: warnOnFailure(log, "graph.pending_failed", changed),
