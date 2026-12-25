@@ -2,11 +2,13 @@
   A picture in an item's form (a project's picture, an article's cover): what it holds now, an icon-only Remove, a file
   field that adds a new one, and its description. Choosing a file sends it at once (ItemEditor `upload`) and it becomes a
   draft that Done keeps (content.ts DraftImage) and the next save publishes. A draft shows its file's name and size, since
-  the CSP allows no blob: image. Under it, the crop this use shows (crop-field.svelte).
+  the CSP allows no blob: image. Under it, the crop this use shows (crop-field.svelte). A saved picture this viewer hides is
+  never asked for, so it has no crop to choose; all else about it can be changed.
 -->
 <script lang="ts">
   import IconButton from "../icon-button.svelte";
   import { untrack } from "svelte";
+  import { page } from "$app/state";
   import {
     altError,
     draftUse,
@@ -16,6 +18,7 @@
     withCrop,
   } from "#lib/card-board/content.ts";
   import { drawingOf } from "#lib/image-library/library-image.ts";
+  import { type SelfLabel, verdictFor } from "#lib/image-library/sensitive.ts";
   import { fileSize, PICTURE_TYPES, type Uploaded, type UploadedFile } from "#lib/image-library/upload.ts";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
@@ -31,6 +34,7 @@
     use = $bindable(),
     checked,
     refused,
+    labels,
     owner,
     upload,
     uploaded,
@@ -45,11 +49,17 @@
     checked: boolean;
     /** Why the last save refused this picture, while it is the one that save sent. */
     refused?: string | undefined;
+    /** The card's self-labels. */
+    labels?: readonly SelfLabel[] | undefined;
     /** The DID of the profile the card is on: only its own library images are drawn (library-image.ts). */
     owner: string;
     upload: (file: File) => Promise<Uploaded>;
     uploaded: (draft: string) => UploadedFile | undefined;
   } = $props();
+
+  const hidden = $derived(use !== undefined && !isDraftImage(use) && verdictFor(labels, page.data).show === "hide");
+  /** Where the saved picture is drawn from, or undefined for one that is not drawn here. */
+  const src = $derived(use === undefined || hidden ? undefined : drawingOf(use, owner));
 
   let sending = $state<string | null>(null);
   let failure = $state<Extract<Uploaded, { ok: false }> | null>(null);
@@ -103,7 +113,7 @@
   {#if use !== undefined}
     <!-- Brand's data-picture-now row: the picture's tile, what it is, and Remove. -->
     <div data-picture-now>
-      <PicturePlaceholder alt={use.alt} src={drawingOf(use, owner)} crop={use.crop} {label} />
+      <PicturePlaceholder alt={use.alt} {src} crop={use.crop} labels={hidden ? labels : undefined} {label} />
       <p id="{id}-now"><span>{now[0]}</span><span>{now[1]}</span></p>
       <IconButton
         type="button"
@@ -151,7 +161,6 @@
       <Field.Description id="{id}-alt-hint">What the picture shows, for people who can't see it.</Field.Description>
       {#if altProblem !== undefined}<Field.Error id="{id}-alt-error">{altProblem}</Field.Error>{/if}
     </Field.Field>
-    {@const src = drawingOf(current, owner)}
     {#if file !== undefined || src !== undefined}
       <CropField
         {id}

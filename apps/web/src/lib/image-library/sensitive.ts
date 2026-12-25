@@ -25,12 +25,20 @@ export const LABELS: readonly {
   { label: "graphic-media", key: "graphicMedia", name: "Graphic violence or gore" },
 ];
 
-/** Every label blurred: what a visitor sees, and a member whose choices could not be read. */
+/** Every label blurred: what a visitor sees. */
 export const SENSITIVE_DEFAULT: SensitivePictures = {
   nudity: "blur",
   sexual: "blur",
   porn: "blur",
   graphicMedia: "blur",
+};
+
+/** Every label hidden: a member whose choices could not be read, who may have chosen so. */
+export const SENSITIVE_UNREAD: SensitivePictures = {
+  nudity: "hide",
+  sexual: "hide",
+  porn: "hide",
+  graphicMedia: "hide",
 };
 
 /** How a picture with these labels is drawn: the strictest choice among them, and the names of the labels that chose it. */
@@ -47,6 +55,10 @@ export function verdictOf(labels: readonly SelfLabel[] | undefined, choices: Sen
   if (strictest === "show") return { show: "show" };
   return { show: strictest, names: carried.filter((each) => choices[each.key] === strictest).map((each) => each.name) };
 }
+
+/** The verdict for the viewer a page's data is for. */
+export const verdictFor = (labels: readonly SelfLabel[] | undefined, data: unknown): Verdict =>
+  verdictOf(labels, (data as { sensitivePictures?: SensitivePictures }).sensitivePictures ?? SENSITIVE_DEFAULT);
 
 /** Labels in SELF_LABELS order, each once; none is undefined, so a use without labels stays as it was. */
 export function orderedLabels(labels: Iterable<string>): SelfLabel[] | undefined {

@@ -77,6 +77,7 @@
             content={edit.content}
             refused={edit.problem === undefined ? undefined : { key: edit.problem.field, reason: edit.problem.reason }}
             onapply={(next) => apply(edit, next)}
+            labels={card.labels}
             {owner}
             upload={edit.upload}
             uploaded={edit.uploaded}

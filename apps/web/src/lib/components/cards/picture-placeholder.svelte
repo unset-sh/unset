@@ -12,13 +12,8 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { buttonVariants } from "@unset-sh/ui/components/ui/button/index.js";
   import type { Crop } from "#lib/card-board/cards.ts";
-  import {
-    SENSITIVE_DEFAULT,
-    type SelfLabel,
-    type SensitivePictures,
-    verdictOf,
-  } from "#lib/image-library/sensitive.ts";
   import { picturesSignIn } from "#lib/image-library/pictures-sign-in.ts";
+  import { type SelfLabel, verdictFor } from "#lib/image-library/sensitive.ts";
   import { askAgainMs } from "./picture-drawing.ts";
   import CroppedImage from "../../image-library/cropped-image.svelte";
 
@@ -56,14 +51,7 @@
     const timer = setTimeout(() => (failed = { ...last, asking: true }), askAgainMs());
     return () => clearTimeout(timer);
   });
-  const verdict = $derived(
-    labels === undefined || labels.length === 0
-      ? verdictOf(undefined, SENSITIVE_DEFAULT)
-      : verdictOf(
-          labels,
-          (page.data as { sensitivePictures?: SensitivePictures }).sensitivePictures ?? SENSITIVE_DEFAULT,
-        ),
-  );
+  const verdict = $derived(verdictFor(labels, page.data));
   const marked = $derived(verdict.show === "show" ? "" : verdict.names.join(", "));
 </script>
 

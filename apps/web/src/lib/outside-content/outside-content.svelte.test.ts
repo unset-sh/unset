@@ -73,6 +73,15 @@ describe("outside content gate", () => {
     );
   });
 
+  test("a choice that could not be read loads nothing, and is not said to be off", () => {
+    state.page.data = { externalContent: null };
+    state.page.form = { kind: "outside", outside: ADDRESS };
+    const { container } = drawn();
+    expect(contacts(container)).toBe(false);
+    expect(container.querySelector("form")).toBeNull();
+    expect(screen.getAllByRole("link").map((link) => link.textContent?.trim())).toEqual(["Open on Widgets"]);
+  });
+
   test("always loads at once", () => {
     state.page.data = { externalContent: "always" };
     expect(contacts(drawn().container)).toBe(true);

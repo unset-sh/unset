@@ -27,6 +27,8 @@ export async function startMembers() {
     /** What the API answers a member who starts an authenticator app. */
     authenticator: json({}),
     plugin: { html: "", served: 0, runs: 0, settings: [] as Setting[], values: {} as Record<string, unknown> },
+    /** The members' preferences, or null while they cannot be read. */
+    preferences: null as Record<string, unknown> | null,
     /** What each member's page holds; the page itself is public. */
     cards: [] as OwnedCard[],
     /** Whose notifications a member can choose about, and every list of changes that was sent. */
@@ -102,6 +104,10 @@ export async function startMembers() {
       if (path === "/me/page") return json({ visibility: "public" });
       if (path === "/me/discoverability") {
         return json({ searchEngines: false, aiSearch: false });
+      }
+      if (path === "/me/preferences" && state.preferences !== null) return json(state.preferences);
+      if (/^\/users\/[^/]+\/relationship$/.test(path)) {
+        return json({ follow: "none", friend: "none", blocked: false, muted: false });
       }
       if (path === "/me/style") return json({ accent: "default", typography: "default" });
       if (path === "/me/page/documents") {

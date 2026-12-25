@@ -2,10 +2,20 @@
 // picture a button that opens its form, with every picture in reach (a carousel keeps its count and arrows, a mosaic's
 // "+N" tile is a button). Its controls join the tab order only while the card is selected.
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { PicturesContent } from "#lib/card-board/content.ts";
+import { SENSITIVE_UNREAD, type SensitivePictures } from "#lib/image-library/sensitive.ts";
 import type { ItemEditor } from "./item-editor.ts";
 import PicturesBody from "./pictures-body.svelte";
+
+const state = vi.hoisted(() => {
+  const data: { sensitivePictures?: SensitivePictures } = {};
+  return { page: { data } };
+});
+vi.mock("$app/state", () => state);
+beforeEach(() => {
+  state.page.data = {};
+});
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const CID = "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm";
@@ -83,6 +93,32 @@ describe("PicturesBody in the editor", () => {
     expect(add).toHaveAttribute("data-role", "add-item");
     expect(screen.getByText("No pictures yet.").compareDocumentPosition(add)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(container.querySelector("[data-pictures]")).toBeNull();
+  });
+
+  test("where marked pictures are hidden, a saved one is not drawn but can be described, and a file just added shows", () => {
+    state.page.data = { sensitivePictures: SENSITIVE_UNREAD };
+    const file = new File(["x"], "dunes.png", { type: "image/png" });
+    const saved = pictures(1).images;
+    const added = [{ draft: "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b", alt: "" }];
+    const opened = (images: PicturesContent["images"]) => {
+      const content: PicturesContent = { kind: "pictures", images, labels: ["nudity"] };
+      const uploaded = () => ({ name: file.name, size: file.size, file, width: 4, height: 4 });
+      const editor = { ...editorOf(content, true), open: 0, uploaded };
+      return render(PicturesBody, {
+        props: { card: content, label: "Pictures", size: { w: 2, h: 2 }, owner: DID, editor } as never,
+      });
+    };
+    const first = opened(saved);
+    expect(first.container.querySelector("img, image")).toBeNull();
+    expect(screen.getByText("Hidden picture")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Description" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Remove picture" })).toBeEnabled();
+    expect(screen.queryByRole("group", { name: "Crop" })).not.toBeInTheDocument();
+    first.unmount();
+    opened(added);
+    expect(screen.queryByText("Hidden picture")).not.toBeInTheDocument();
+    expect(screen.getByText("dunes.png")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Crop" })).toBeInTheDocument();
   });
 });
 

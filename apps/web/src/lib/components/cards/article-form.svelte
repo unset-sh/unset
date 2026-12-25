@@ -21,6 +21,7 @@
     type ImageWrite,
     withAlt,
   } from "#lib/card-board/content.ts";
+  import type { SelfLabel } from "#lib/image-library/sensitive.ts";
   import type { Uploaded, UploadedFile } from "#lib/image-library/upload.ts";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
@@ -32,6 +33,7 @@
     content,
     refused,
     onapply,
+    labels,
     owner,
     upload,
     uploaded,
@@ -40,6 +42,8 @@
     /** The field the last save refused ("uri", "publishedAt", "cover"), and why. */
     refused?: { key: string | undefined; reason: string } | undefined;
     onapply: (content: ArticleContent) => void;
+    /** The card's self-labels. */
+    labels?: readonly SelfLabel[] | undefined;
     /** The DID of the profile the card is on, whose library images alone the picture field draws. */
     owner: string;
     upload: (file: File) => Promise<Uploaded>;
@@ -215,6 +219,7 @@
       bind:use={cover}
       {checked}
       refused={coverRefused}
+      {labels}
       {owner}
       {upload}
       {uploaded}

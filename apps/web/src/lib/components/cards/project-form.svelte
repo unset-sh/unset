@@ -16,6 +16,7 @@
     projectOf,
     withAlt,
   } from "#lib/card-board/content.ts";
+  import type { SelfLabel } from "#lib/image-library/sensitive.ts";
   import type { Uploaded, UploadedFile } from "#lib/image-library/upload.ts";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
@@ -28,6 +29,7 @@
     refused,
     onapply,
     onremove,
+    labels,
     owner,
     upload,
     uploaded,
@@ -39,6 +41,8 @@
     onapply: (item: ProjectWrite) => void;
     /** Takes it off the card; absent for a new one. */
     onremove?: () => void;
+    /** The card's self-labels. */
+    labels?: readonly SelfLabel[] | undefined;
     /** The DID of the profile the card is on, whose library images alone the picture field draws. */
     owner: string;
     upload: (file: File) => Promise<Uploaded>;
@@ -141,6 +145,7 @@
       bind:use={image}
       {checked}
       refused={refused?.key === "image" ? refused.reason : undefined}
+      {labels}
       {owner}
       {upload}
       {uploaded}

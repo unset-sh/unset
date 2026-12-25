@@ -317,12 +317,15 @@ test("a member sees whether they bookmarked it, and its bookmark form saves or r
   expect(await bookmark(post({ subject: "nope", key: KEY }))).toMatchObject({ status: 400 });
 });
 
-test("a member's own choice of content from other sites reaches the page, and no answer means click", async () => {
+test("a member's own choice of content from other sites reaches the page, and no answer means links only", async () => {
   accounts.communityStanding.mockResolvedValue({ ok: false, code: "service.unavailable" });
   accounts.preferences.mockResolvedValue({ ok: true, preferences: { externalContent: "never" } });
   expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({ externalContent: "never" });
   accounts.preferences.mockRejectedValue(new Error("down"));
-  expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({ externalContent: "click" });
+  expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({
+    externalContent: null,
+    sensitivePictures: { nudity: "hide", sexual: "hide", porn: "hide", graphicMedia: "hide" },
+  });
 });
 
 test("Load answers with the item's address, and only an https address", async () => {
