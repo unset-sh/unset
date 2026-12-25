@@ -67,13 +67,25 @@ export type PublicProfileResult =
       readonly style: MemberStyle;
     }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
-  /** The account resolves but holds neither an unset profile nor a page. */
+  /** The account resolves and its own server has no unset profile, so it is no member's. `page`: it has a page record. */
   | (HandleNames & {
       readonly ok: false;
-      readonly reason: "no_records";
+      readonly reason: "no_profile";
       readonly did: Did;
-      readonly style: MemberStyle;
+      readonly page?: true;
     });
+
+/** What an account goes by in chat and to plugins: its profile's names, or its handle while only its page is left. */
+export const namesIn = (
+  read: PublicProfileResult,
+): Pick<PublicProfile, "did" | "handle" | "displayName"> | undefined => {
+  if (read.ok) return read.profile;
+  return read.reason === "no_profile" && read.page ? read : undefined;
+};
+
+export type AccountIdentity =
+  | (HandleNames & { readonly ok: true; readonly did: Did })
+  | { readonly ok: false; readonly reason: "not_found" | "unavailable" };
 
 export type PublicProfileOptions = {
   readonly fetch: Fetch;
@@ -219,6 +231,22 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       return readField("displayName", profile.value)?.trim() || undefined;
     },
 
+    /**
+     * Whose account `actor` is and what it is called, whether or not it uses unset; one erased here, or that its host
+     * is known not to serve, is `not_found`. Reads no record.
+     */
+    async identity(actor: string): Promise<AccountIdentity> {
+      try {
+        const { did, handle, pds } = await options.identity.resolve(actor);
+        const standing = await standingOf(did);
+        if (standing === "unavailable") return { ok: false, reason: "unavailable" };
+        if (standing === "erased" || standing === "inactive" || pds === null) return { ok: false, reason: "not_found" };
+        return { ok: true, did, ...publicNamesOf(handle) };
+      } catch (error) {
+        return { ok: false, reason: identityFailure(error) };
+      }
+    },
+
     /** The CID of a record's current version in the DID's public repo, from its PDS; undefined when there is none or it could not be read. */
     async recordVersion(did: Did, collection: string, rkey: string): Promise<string | undefined> {
       try {
@@ -290,9 +318,9 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       ]);
       if (records.hidden() && !own) return { ok: false, reason: "not_found" };
       if (!member.ok) {
-        return member.reason === "not_found"
-          ? { ok: false, reason: "no_records", did: resolved.did, ...names, style }
-          : member;
+        if (member.reason !== "not_found") return member;
+        const { ok: page } = await record(PAGE_COLLECTION, MAIN_PAGE);
+        return { ok: false, reason: "no_profile", did: resolved.did, ...names, ...(page ? { page } : {}) };
       }
       const displayName = readField("displayName", member.profile);
       const description = readField("description", member.profile);

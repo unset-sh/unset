@@ -119,7 +119,7 @@ export function plugin({
     | "unavailable"
   > => {
     const page = await publicProfiles.read(owner);
-    if (!page.ok) return page.reason === "not_found" || page.reason === "no_records" ? "no" : "unavailable";
+    if (!page.ok) return page.reason === "not_found" || page.reason === "no_profile" ? "no" : "unavailable";
     // What a visitor is shown everyone is, so most pictures need no question about the viewer.
     const open = await visibleCards.seen(null, owner, page);
     if (open.ok && showsImage(open.cards, owner, rkey, cid)) return { page, store: "public" };

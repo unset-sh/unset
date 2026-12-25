@@ -562,7 +562,8 @@ beforeAll(async () => {
     const repo = memoryRepo(owner);
     repo.fill(undefined, ["public"]);
     inRepo.set(owner, repo.repo);
-    // No profile beside it, so that people search, which answers 50 at most, stays about the others.
+    // A profile with no name, so that people search, which answers 50 at most, stays about the others.
+    await indexed(owner, "sh.unset.actor.profile", { $type: "sh.unset.actor.profile" });
     for (const [path, value] of repo.records) await indexed(owner, path.split("/")[0] ?? "", value, path.split("/")[1]);
     // What the worker records when it reads the new page.
     await recordLevel(owner, authzLevel(readVisibility({})));
@@ -1184,11 +1185,9 @@ describe("people search and membership", () => {
     expect((await found(null)).filter((person) => looked.has(person)).toSorted()).toEqual(listed.toSorted());
   });
 
-  test("a member with nothing saved has a bare page, a stranger to unset none, and an erased one none", async () => {
-    expect(await ask(`/users/${VIEWERS.stranger}/profile`, null)).toMatchObject({
-      status: 200,
-      body: { did: VIEWERS.stranger, restricted: true, cards: [] },
-    });
+  test("someone signed in here without a profile has no page, as a stranger to unset and an erased member have none", async () => {
+    expect(await seen(VIEWERS.stranger, null)).toBe("404 not_found");
+    expect(await seen(VIEWERS.stranger, VIEWERS.follower)).toBe("404 not_found");
     expect(await seen(did("nobody"), VIEWERS.stranger)).toBe("404 not_found");
     expect(await seen(ERASED, VIEWERS.stranger)).toBe("404 not_found");
   });

@@ -599,7 +599,7 @@ describe("a library image", () => {
     const app = (standing: () => Promise<"known" | "hidden" | "unknown">) =>
       internalApi(
         testDeps({
-          members: { has: async () => false, standing },
+          members: { standing },
           sessions: { current: async () => null },
           libraryImages: {
             read: async (did) => {
@@ -640,7 +640,7 @@ describe("a library image", () => {
     const app = (viewer: Did | null) =>
       internalApi(
         testDeps({
-          members: { has: async () => true, standing: async () => "hidden" },
+          members: { standing: async () => "hidden" },
           sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) },
           communityImages: community,
           communityAvatars: community,
@@ -669,7 +669,7 @@ describe("a library image", () => {
     const asked: unknown[][] = [];
     const app = internalApi(
       testDeps({
-        members: { has: async () => false, standing: async () => "unknown" },
+        members: { standing: async () => "unknown" },
         sessions: { current: async () => null },
         communityAvatars: async (...args) => {
           asked.push(args);
@@ -689,7 +689,7 @@ describe("a library image", () => {
       const asked: unknown[][] = [];
       const app = internalApi(
         testDeps({
-          members: { has: async () => false, standing: async () => "unknown" },
+          members: { standing: async () => "unknown" },
           sessions: { current: async () => (viewer === null ? null : { did: viewer as Did, expiresAt: new Date() }) },
           authorizer: { may: async () => active },
           communityImages: async (...args) => {

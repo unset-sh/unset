@@ -2,6 +2,7 @@
 // stored values sit in the same RustFS behind the API's own key to bucket plugin-data.
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { ASKS_FOR_PLUGIN_SPACES } from "../libs/atproto/oauth/scopes.ts";
+import { namesIn } from "../libs/atproto/public-profile.ts";
 import { createPluginSpaces } from "../libs/atproto/pds/plugin-spaces.ts";
 import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import { createPluginData, pluginDataPolicy } from "../libs/plugin-data/index.ts";
@@ -156,9 +157,9 @@ export function wirePlugins(
           core: {
             // The public name, the same any member reads; the broker has already checked the member may read it.
             readProfile: async (_member, did) => {
-              const read = await publicProfiles.read(did);
-              if (!read.ok) return null;
-              const { displayName, handle } = read.profile;
+              const names = namesIn(await publicProfiles.read(did));
+              if (names === undefined) return null;
+              const { displayName, handle } = names;
               return {
                 did,
                 ...(displayName === undefined || displayName === null ? {} : { displayName }),

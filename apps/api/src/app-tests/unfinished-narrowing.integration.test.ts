@@ -952,7 +952,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
         ...testDeps().images,
         draft: async () => ({ webp: BYTES, width: 4, height: 3, saved: async () => undefined }),
       },
-      members: { has: async () => true, standing: () => standing() },
+      members: { standing: () => standing() },
       discoverability: {
         get: async () => ({ searchEngines: true, aiSearch: false, title: "Found by this", description: "" }),
       },

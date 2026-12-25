@@ -77,9 +77,13 @@ export type PublicProfilesPort = {
         style: MemberStyle;
       }
     | { ok: false; reason: "not_found" | "unavailable" | "failed" }
-    /** The account resolves but holds neither an unset profile nor a page. */
-    | ({ ok: false; reason: "no_records"; did: Did; style: MemberStyle } & HandleNames)
+    /** The account resolves and has no unset profile, so it is no member's. */
+    | ({ ok: false; reason: "no_profile"; did: Did } & HandleNames)
   >;
+  /** Any account on the network, by handle or DID, whether or not it uses unset. */
+  identity(
+    actor: string,
+  ): Promise<({ ok: true; did: Did } & HandleNames) | { ok: false; reason: "not_found" | "unavailable" }>;
 };
 
 /** The cards `keep` lets through of a page for followers, friends or the people chosen, read as `viewer` from its space. */

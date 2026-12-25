@@ -36,7 +36,6 @@ import {
 } from "./model.ts";
 import type {
   AudiencePagesPort,
-  MembersPort,
   PrivatePagesPort,
   ProfilesPort,
   PublicProfilesPort,
@@ -57,7 +56,6 @@ export type ProfileDeps = {
   readonly discoverability: Pick<DiscoverabilityPort, "get">;
   readonly authorizer: Authorizer;
   readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead" | "readsAs">;
-  readonly members: MembersPort;
   readonly audiencePages: AudiencePagesPort;
   /**
    * Whether the owner blocked the viewer (read from the owner's private space with the owner's grant), and the viewer's
@@ -90,7 +88,6 @@ export function plugin({
   discoverability,
   authorizer,
   publicPages,
-  members,
   audiencePages,
   graph,
   textScreens = () => OPEN_SCREEN,
@@ -240,8 +237,8 @@ export function plugin({
             "the caller answers its profile with no cards and `restricted`. Cards come " +
             "by `kind`; a kind this version does not know, or a card with nothing to show, is omitted. " +
             "The owner's carry the grid `layout` the page gives them; a card without one, or one that overlaps another, " +
-            "goes in the next free full-width row. Everyone else's carry the places these cards take without the ones kept from the caller. A member with a page and no profile record " +
-            "has no name or description. A member with neither record has their handle and no cards; an unknown actor, or an account with neither record that never signed in or opened chat, is not_found. A lookup that could not finish is pds_unreachable. " +
+            "goes in the next free full-width row. Everyone else's carry the places these cards take without the ones kept from the caller. An account without a " +
+            "profile record is not a member's: it is not_found, as an unknown actor is. A lookup that could not finish is pds_unreachable. " +
             "`search` says whether the page may be indexed and carries the member's search title and description " +
             "(app data, `GET /me/discoverability`); only a public page whose member opted in has either. " +
             "A page or card the member closes for the caller meanwhile is not in the answer; when that cannot be told, or " +
@@ -332,26 +329,12 @@ export function plugin({
               if (narrowed === "unavailable" || !again) return status(503, problem(503, "pds_unreachable"));
               result = await read();
             }
-            // A member who has not saved a profile or a page yet still has one: their handle, private for now, unlisted.
-            if (result.reason === "no_records") {
-              if (await members.has(result.did)) {
-                return {
-                  did: result.did,
-                  ...(result.handle === undefined ? {} : { handle: result.handle }),
-                  ...(result.lastHandle === undefined ? {} : { lastHandle: result.lastHandle }),
-                  cards: [],
-                  ...(viewer?.did === result.did ? {} : { restricted: true as const }),
-                  unpublished: true as const,
-                  search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) },
-                  style: result.style,
-                };
-              }
-              return status(404, problem(404, "not_found"));
-            }
             const { reason } = result;
             switch (reason) {
+              // An account without a profile is no member's, whatever else it holds here.
+              case "no_profile":
               case "not_found":
-                return status(404, problem(404, reason));
+                return status(404, problem(404, "not_found"));
               case "unavailable":
                 return status(503, problem(503, "pds_unreachable"));
               case "failed":

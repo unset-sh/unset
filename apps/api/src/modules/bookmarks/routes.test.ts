@@ -117,6 +117,15 @@ describe("bookmark routes", () => {
     );
   });
 
+  test("what an account without a profile holds stays saved, with no owner to name", async () => {
+    const without = { ok: false, reason: "no_profile", did: GONE, handle: "gone.test" };
+    const api = app({ publicProfiles: { read: async () => without }, communities: async () => ({ ok: false }) });
+    expect((await api.save(page(GONE))).status).toBe(200);
+    const [saved] = (await api.list()).data;
+    expect(saved).toMatchObject({ subject: page(GONE) });
+    expect(saved).not.toHaveProperty("owner");
+  });
+
   test("a save sent again after its answer was lost is the same bookmark, under the key it was sent with", async () => {
     const api = app();
     api.state.answersLost = 1;

@@ -285,10 +285,7 @@ export async function publicPage(
   };
 }
 
-/**
- * A member's public profile record (`{}` without a saved name or bio) and their page's cards; an account with neither
- * record is not_found.
- */
+/** A member's public profile record and their page's cards; an account without the profile record is not_found. */
 export async function publicMember(
   did: string,
   read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
@@ -312,17 +309,13 @@ export async function publicMember(
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
 > {
   const profile = await read(PROFILE_COLLECTION, MAIN_PAGE);
-  if (!profile.ok && profile.reason !== "not_found") return profile;
-  if (!profile.ok) {
-    const stored = await read(PAGE_COLLECTION, MAIN_PAGE);
-    if (!stored.ok) return stored;
-  }
+  if (!profile.ok) return profile;
   const page = await publicPage(did, read, keep, ahead);
   return page.ok
     ? {
         ok: true,
-        profile: profile.ok ? profile.value : {},
-        profileHad: (profile.ok ? profile.indexed : undefined) ?? null,
+        profile: profile.value,
+        profileHad: profile.indexed ?? null,
         cards: page.cards,
         visibility: page.visibility,
         ...(page.noPage ? { noPage: true } : {}),
