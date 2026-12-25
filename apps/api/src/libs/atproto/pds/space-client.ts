@@ -219,10 +219,13 @@ export async function* publicRecords(client: Client, collection: string, left?: 
   }
 }
 
-/** Every key of `collection`. */
+/**
+ * Every key of `collection`. It throws where the list does not say that it ended: only space-fence.ts asks, and a fence
+ * record that is not named is one a late batch still passes.
+ */
 export async function recordKeys(client: Client, space: string, collection: string): Promise<string[]> {
   const keys: string[] = [];
-  for await (const page of spaceRecords(client, space, collection, undefined, true))
+  for await (const page of spaceRecords(client, space, collection, undefined, true, true))
     keys.push(...page.map(({ rkey }) => rkey as string));
   return keys;
 }

@@ -392,6 +392,29 @@ describe("a batch to the private space that arrives after another one", () => {
     expect(await w.repo.loadCard(DID, other)).toEqual({ ok: false, failure: "not_found" });
   });
 
+  test.each([
+    ["an empty cursor", ""],
+    ["the same cursor over and over", "again"],
+  ])("is not said to be refused where the fence's list ends with %s and leaves out the newest", async (_what, end) => {
+    const w = pds();
+    await create(w.repo, await headOf(w.repo));
+    const head = await headOf(w.repo);
+    let said: boolean | undefined;
+    const answer = await late(
+      w,
+      () => update(w.repo, head, "late"),
+      async () => {
+        w.state.says.set("listRecords", (cursor) => ({
+          records: cursor === null ? [{ rkey: "first", cid: CID }] : [],
+          cursor: end,
+        }));
+        said = await w.repo.refuseLate(DID).catch(() => false);
+        w.state.says.clear();
+      },
+    );
+    expect({ said, answer }).toMatchObject({ said: false, answer: { ok: true } });
+  });
+
   test("lets one of twenty first ones through", async () => {
     const { repo } = pds();
     const head = await headOf(repo);
