@@ -95,7 +95,7 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     editsOther,
     editProblem: owned != null && !owned.ok ? messageOf(refusalCode(owned, cookies)) : null,
     problem: standing !== null && !standing.ok ? messageOf(refusalCode(standing, cookies)) : null,
-    /** The member's sign-in predates the pictures scope: the tab or its editor asks them to sign in again. */
+    /** The member's sign-in does not let unset ask for the tab or its editor, so the page asks them to sign in again. */
     signInAgain: [cards, owned].some((read) => read?.ok === false && read.code === "community.tab_sign_in_again"),
     bookmark,
     /** When another site's content in the tab's cards loads for this viewer (Core's outside content gate). */

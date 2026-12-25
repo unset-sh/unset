@@ -511,7 +511,7 @@ test("what each page reads", async () => {
     ["member page not in the index, visitor", 13, 0, 6, 1],
     ["public picture not in the index, visitor", 15, 0, 7, 0],
     ["community page, visitor", 0, 5, 0, 0],
-    ["community page, member, Members tab", 4, 9, 2, 6],
+    ["community page, member, Members tab", 3, 9, 2, 6],
     ["community picture on the Members tab, member", 2, 10, 2, 2],
   ]);
 }, 300_000);

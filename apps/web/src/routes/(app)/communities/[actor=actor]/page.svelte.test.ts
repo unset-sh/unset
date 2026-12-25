@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { page as state } from "$app/state";
 import { openedForOf } from "#lib/server/http/policy.ts";
 import Page from "./+page.svelte";
@@ -493,4 +493,112 @@ test("an admin's answer to someone who asks to join names the community the page
   });
   for (const action of ["admit", "decline"])
     expect(container.querySelector(`form[action$="community=${GROUP.did}&/${action}"]`)).not.toBeNull();
+});
+
+describe("pictures that fail to draw", () => {
+  const CID = "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm";
+  const NOTICE = "To show this page's pictures, unset needs a fresh sign-in. Sign in again to see them.";
+  const cards = Array.from({ length: 30 }, (_, at) => ({
+    kind: "pictures",
+    images: [
+      {
+        image: { uri: `at://${GROUP.did}/sh.unset.embed.image/3jzfcijpj2z${at + 100}`, cid: CID },
+        alt: `Picture ${at + 1}`,
+      },
+    ],
+  }));
+  const standing = { status: "member", tabs: ["public", "members"], admits: false };
+  const shown = (more: object = {}) =>
+    page(GROUP, { tab: "members", cards, shell: { signedIn: true }, standing, members: [], ...more });
+  const drawn = (container: HTMLElement) => container.querySelectorAll("img[src^='/images/']");
+  /** Every picture fails, as those a browser asked for together do, and each wait is then over. */
+  async function allFail(container: HTMLElement) {
+    for (const image of drawn(container)) await fireEvent.error(image);
+    await vi.advanceTimersByTimeAsync(60_000);
+  }
+  /** The page's questions, answered in turn; the last answer is given to every later one. */
+  const answering = (...answers: (() => Response)[]) => {
+    let asked = 0;
+    const send = vi.fn(() => {
+      const answer = answers[Math.min(asked, answers.length - 1)] as () => Response;
+      asked += 1;
+      return Promise.resolve(answer());
+    });
+    vi.stubGlobal("fetch", send);
+    return send;
+  };
+  const refusal = (code: string, status: number) => () => new Response(`${code}\n`, { status });
+  const signIn = refusal("community.pictures_sign_in_again", 403);
+  const missing = refusal("http.not_found", 404);
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  test("nothing is asked while none has failed", async () => {
+    const send = answering(signIn);
+    const { container } = shown();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(drawn(container)).toHaveLength(30);
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+
+  test("thirty that need a fresh sign-in are one question and one notice, and none is asked for again", async () => {
+    const send = answering(signIn);
+    const { container } = shown();
+    await allFail(container);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByText(NOTICE)).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Sign in again" })).toHaveLength(1);
+    expect(drawn(container)).toHaveLength(0);
+    expect(screen.getByRole("img", { name: "Picture 30" })).toHaveAttribute("data-picture");
+  });
+
+  test("a missing one that failed first does not hide what the next one says", async () => {
+    const send = answering(missing, signIn);
+    await allFail(shown().container);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+  });
+
+  test.each([
+    ["missing", missing],
+    ["not answered for", refusal("service.unavailable", 503)],
+    ["refused for another reason", refusal("profile.forbidden", 403)],
+    ["asked for while offline", () => Response.error()],
+  ])("thirty %s are three questions in all and no notice, and each is tried once more", async (_how, answer) => {
+    const send = answering(answer);
+    const { container } = shown();
+    await allFail(container);
+    expect(drawn(container)).toHaveLength(30);
+    await allFail(container);
+    expect(drawn(container)).toHaveLength(0);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+
+  test("a visitor's are asked about by nobody", async () => {
+    const send = answering(signIn);
+    await allFail(shown({ tab: "public", shell: { signedIn: false }, standing: null, members: null }).container);
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+});
+
+test("a tab the member's sign-in cannot ask for offers a fresh sign-in, and says nothing of pictures", () => {
+  page(GROUP, {
+    tab: "members",
+    cards: null,
+    signInAgain: true,
+    shell: { signedIn: true },
+    standing: { status: "member", tabs: ["public", "members"], admits: false },
+    members: [],
+  });
+  expect(screen.getByText("Sign in again to see this page")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Sign in again" })).toBeInTheDocument();
+  expect(screen.queryByText(/pictures/)).toBeNull();
 });

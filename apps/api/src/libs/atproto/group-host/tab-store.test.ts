@@ -10,6 +10,7 @@ import type { ActAsGroup } from "./as-group.ts";
 import { saveOwnedDocuments } from "../../../shared/documents/own-documents.ts";
 import { tabPolicy } from "./tab-policy.ts";
 import { createTabStore } from "./tab-store.ts";
+import { LIST_RECORDS } from "./space-index.ts";
 import { GET_SPACE_BLOB, tabSpace } from "./tabs.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -70,26 +71,33 @@ describe("a community tab as its admins edit it", () => {
     expect(await store(ME, GROUP, "public")).toEqual({ ok: false, failure: "forbidden" });
   });
 
-  test("an editor of Members signed in before unset read tab pictures is asked to sign in again", async () => {
-    const stale = (async (_ctx, _did, op) => {
+  test.each([
+    [GET_SPACE_BLOB, "opens, since no picture's file is read to edit"],
+    [LIST_RECORDS, "asks to sign in again"],
+  ])("Members for an editor whose sign-in does not cover %s %s", async (uncovered) => {
+    const memberAsked: string[] = [];
+    const narrow = (async (_ctx, _did, op) => {
       let lxm = "";
       const getServiceAuth = async (params: { lxm: string }) => {
         lxm = params.lxm;
+        memberAsked.push(lxm);
         return { data: { token: "member-jwt" } };
       };
       const value = await op({ com: { atproto: { server: { getServiceAuth } } } } as never, undefined as never);
-      return lxm === GET_SPACE_BLOB ? { kind: "scope_missing" } : { kind: "ok", value };
+      return lxm === uncovered ? { kind: "scope_missing" } : { kind: "ok", value };
     }) as PdsCall;
     const store = createTabStore({
       url: new URL("https://groups.unset.test"),
       did: "did:web:groups.unset.test",
       stillHeld: async () => true,
-      pdsCall: stale,
+      pdsCall: narrow,
       fetch: index({}),
       asGroup: async () => ({ ok: true, value: { fetchHandler: async () => Response.json({}) } }),
     });
-    expect(await store(ME, GROUP, "members")).toEqual({ ok: false, failure: "scope_missing" });
-    expect((await store(ME, GROUP, "public")).ok).toBe(true);
+    const opened = await store(ME, GROUP, "members");
+    if (uncovered === GET_SPACE_BLOB) expect(opened.ok).toBe(true);
+    else expect(opened).toEqual({ ok: false, failure: "scope_missing" });
+    expect(memberAsked).toEqual([LIST_RECORDS]);
   });
 
   test("cards are read from the index, with their CIDs", async () => {

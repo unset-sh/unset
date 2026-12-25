@@ -102,11 +102,7 @@ export function createCommunityTabs(options: CommunityTabsOptions): NonNullable<
 
   return async (group, tab) => {
     const deadline = answerDeadline();
-    const [auth, stale] = await Promise.all([
-      bearer(tab, deadline),
-      tab.tab !== "public" ? picturesNeedSignIn(options.pdsCall, options.did, tab.member) : false,
-    ]);
-    if (stale) return { ok: false, failure: "scope_missing" };
+    const auth = await bearer(tab, deadline);
     if (!auth.ok) return auth;
     const listed = await readTab({ fetch: hostFetch, url: options.url, bearer: auth.value, deadline }, group, tab.tab);
     if (!listed.ok) return listed;
@@ -133,13 +129,4 @@ export async function cardsShown(
   const page = await publicPage(group, read, forEveryone);
   if (!page.ok) return undefined;
   return page.visibility === "public" ? page.cards : [];
-}
-
-/**
- * Whether `member` signed in before unset asked to read tab pictures (GET_SPACE_BLOB): their PDS signs nothing for it,
- * so a tab only roles read is answered `scope_missing` rather than drawn without its pictures.
- */
-export async function picturesNeedSignIn(pdsCall: PdsCall, host: string, member: Did): Promise<boolean> {
-  const auth = await memberServiceAuth(pdsCall, host, member, GET_SPACE_BLOB);
-  return !auth.ok && auth.failure === "scope_missing";
 }

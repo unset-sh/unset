@@ -3,7 +3,13 @@
 // yet and a job screens it: it reads the file again, as whoever asked may, within a count for each member and one for all.
 import { createOneEach } from "../../shared/http/places.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
-import type { FoundPictureScreen, LibraryImagesPort, PagePictureScreen, PictureAt, ScreenCounts } from "./contracts.ts";
+import type {
+  CommunityImagesPort,
+  FoundPictureScreen,
+  PagePictureScreen,
+  PictureAt,
+  ScreenCounts,
+} from "./contracts.ts";
 
 /** A job's id: the picture's place, with the reader only for a tab, whose host decides who reads it. */
 const idOf = (at: PictureAt) =>
@@ -38,7 +44,7 @@ export const SCREENS_AT_ONCE = 4;
  * server does not answer, so the queue tries it again; past the count it waits for a later view.
  */
 export function screenLater(deps: {
-  readonly read: (at: PictureAt) => ReturnType<LibraryImagesPort["read"]>;
+  readonly read: (at: PictureAt) => ReturnType<CommunityImagesPort>;
   readonly screen: FoundPictureScreen;
   readonly counts: ScreenCounts;
   /** The host that keeps this member's data; undefined when it cannot be told. */

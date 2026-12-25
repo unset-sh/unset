@@ -259,6 +259,7 @@ export function plugin({
         params: LibraryImageParams,
         response: {
           200: t.ArrayBuffer(),
+          403: LibraryImageRefused[403],
           404: LibraryImageRefused[404],
           502: LibraryImageRefused[502],
           503: LibraryImageRefused[503],
@@ -271,6 +272,7 @@ export function plugin({
             "names it (`application/octet-stream`). Read from the owner's PDS with no session, and answered only " +
             "when it is WebP by its own bytes, at most 1,500,000 bytes, and the very file the record's blob CID " +
             "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken, and a DID that is no member's is `not_found` with nothing fetched, unless it is a community on unset's group host: then the picture comes from its Public tab for anyone, or its Members tab for a signed-in caller the host lets read it, as the host serves it (org.atgrp.internal.getSpaceBlob). A member's picture is answered only to its owner, or with a card of the owner's that the caller is shown and that names this version, wherever the picture is kept; one kept outside the repo also needs a signed-in caller. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check or the known-abuse screen refused it. " +
+            "`scope_missing`: the caller may have this picture of a community's, but their sign-in does not let unset.sh ask the group host for its file, so they sign in again; anyone who may not have it is told `not_found`. " +
             "`failed`: the PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not " +
             "be read, who may see the owner's cards could not be told, no picture check is mounted or answered (modules/image/served.ts), or the picture was not screened yet and will be soon (modules/image/page-pictures.ts).",
           tags: ["images"],
@@ -282,7 +284,7 @@ export function plugin({
             const owner = await ownerFor(params.actor, request.headers);
             if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
             if (owner === "refused") return status(404, problem(404, "not_found"));
-            let result: Awaited<ReturnType<LibraryImagesPort["read"]>>;
+            let result: Awaited<ReturnType<CommunityImagesPort>>;
             if (owner === "unknown") {
               // Not a member: a community unset's group host keeps, whose host decides who reads each tab.
               const group = parseDid(params.actor);
@@ -305,6 +307,8 @@ export function plugin({
             }
             const { reason } = result;
             switch (reason) {
+              case "scope_missing":
+                return status(403, problem(403, reason));
               case "not_found":
                 return status(404, problem(404, reason));
               case "failed":

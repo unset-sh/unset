@@ -45,8 +45,9 @@ export class LibraryChooser {
   async open(shown: Shown, picture: Listed): Promise<File | Problem | null> {
     const response = await this.#send(pictureSrc(shown.did, picture)).catch(() => null);
     const blob = response?.ok === true ? await response.blob().catch(() => null) : null;
+    const code = response?.status === 403 ? (await response.text().catch(() => "")).trim() : "";
     if (this.#chosen !== shown.library) return null;
-    if (blob === null) return { problem: messageOf("picture.unavailable") };
+    if (blob === null) return { problem: messageOf(isErrorCode(code) ? code : "picture.unavailable") };
     return shown.library.own
       ? new LibraryFile(blob, { rkey: picture.rkey, cid: picture.cid })
       : new File([blob], "Picture from this page", { type: "image/webp" });

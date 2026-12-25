@@ -137,7 +137,7 @@ test("a tab the host can't read shows a problem, not an error page", async () =>
   expect(await visit("riders.c.unset.test")).toMatchObject({ tabProblem: expect.any(String) as unknown });
 });
 
-test("a member signed in before unset read Members pictures is asked to sign in again", async () => {
+test("a member whose sign-in cannot ask for the Members tab is asked to sign in again", async () => {
   accounts.communityStanding.mockResolvedValue({
     ok: true,
     standing: { status: "member", tabs: ["public", "members"], admits: false },

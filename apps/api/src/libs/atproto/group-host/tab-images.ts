@@ -30,6 +30,7 @@ const CALL_TIMEOUT_MS = 10_000;
 const AUTH_TTL_S = 60;
 
 type Read = Awaited<ReturnType<LibraryImagesPort["read"]>>;
+type FileRead = Awaited<ReturnType<CommunityImagesPort>>;
 
 export type TabImagesOptions = {
   /** The host's public URL. */
@@ -112,8 +113,10 @@ export function createTabImages(options: TabImagesOptions): TabImages {
     };
   };
 
-  const fileOf = async (group: Did, { space, bearer, record }: Kept): Promise<Read> => {
+  const fileOf = async (group: Did, { space, bearer, record }: Kept): Promise<FileRead> => {
     const blobAuth = await bearer(GET_SPACE_BLOB);
+    // Told apart only here, for a picture the viewer may have; without the scope to list a tab, nothing is said of one.
+    if (!blobAuth.ok && blobAuth.failure === "scope_missing") return { ok: false, reason: "scope_missing" };
     if (!blobAuth.ok) return whyUnread(refused(blobAuth.failure));
     // Not swallowed: a host that gives no answer is told to the caller as `unavailable`.
     // ast-grep-ignore: no-silent-catch
@@ -178,7 +181,7 @@ export function createTabImages(options: TabImagesOptions): TabImages {
         const file = await fileOf(group, may.kept);
         return file.ok ? screen(file) : file;
       };
-      const file = await screened().catch((): Read => ({ ok: false, reason: "unavailable" }));
+      const file = await screened().catch((): FileRead => ({ ok: false, reason: "unavailable" }));
       // Asked again once the file is here and screened, also when it is not: until then nothing is said of it.
       const still = await mayHave(may.tabs);
       return "ok" in still ? still : file;

@@ -48,6 +48,7 @@ export const AvatarQuery = closed({
 });
 
 export const LibraryImageRefused = {
+  403: Problem(403, ["untrusted_origin", "scope_missing"]),
   404: Problem(404, ["not_found"]),
   502: Problem(502, ["failed"]),
   503: Problem(503, ["pds_unreachable"]),

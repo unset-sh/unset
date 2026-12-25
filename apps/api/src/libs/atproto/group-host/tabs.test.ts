@@ -28,6 +28,8 @@ const collectionOf = (query: URLSearchParams) => query.get("collection") ?? quer
 function tabs(host: (query: URLSearchParams) => Response | Promise<Response>, ungranted: readonly string[] = []) {
   const asked: { auth: string | null; query: URLSearchParams }[] = [];
   const signed: string[] = [];
+  /** The methods the member's server was asked to sign for. */
+  const memberAsked: string[] = [];
   const pdsCall = (async (_ctx, did, op) => {
     expect(did).toBe(ME);
     let refused = false;
@@ -36,6 +38,7 @@ function tabs(host: (query: URLSearchParams) => Response | Promise<Response>, un
         atproto: {
           server: {
             getServiceAuth: async (params: { aud: string; lxm: string }) => {
+              memberAsked.push(params.lxm);
               refused = ungranted.includes(params.lxm);
               return { data: { token: `member-${params.aud}-${params.lxm}` } };
             },
@@ -64,7 +67,7 @@ function tabs(host: (query: URLSearchParams) => Response | Promise<Response>, un
       return host(url.searchParams);
     },
   });
-  return { read, asked, signed };
+  return { read, asked, signed, memberAsked };
 }
 
 describe("a community's tabs", () => {
@@ -203,14 +206,33 @@ describe("a community's tabs", () => {
     expect(asked.length).toBeLessThanOrEqual(3);
   });
 
-  test("Members asks a member signed in before unset read tab pictures to sign in again", async () => {
-    const empty = () => Response.json({ records: [] });
-    expect(await tabs(empty, [GET_SPACE_BLOB]).read(GROUP, { tab: "members", member: ME })).toEqual({
-      ok: false,
-      failure: "scope_missing",
+  test("Members opens, pictures and all, for a sign-in that cannot ask for the pictures' files", async () => {
+    const uri = `at://${GROUP}/sh.unset.embed.image/3jzfcijpj2z2i`;
+    const image = { uri, cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi" };
+    const content = { $type: "sh.unset.md.defs#document", text: `Hi ![](${uri})`, images: [{ image, alt: "" }] };
+    const withPicture = (query: URLSearchParams) =>
+      Response.json({
+        records:
+          collectionOf(query) === PAGE_COLLECTION
+            ? [inSpace("members", GROUP, PAGE_COLLECTION, "self", page)]
+            : [inSpace("members", GROUP, CARD_COLLECTION, "3jzfcijpj2z2a", { $type: CARD_COLLECTION, content })],
+      });
+    const pictured = tabs(withPicture, [GET_SPACE_BLOB]);
+    expect(await pictured.read(GROUP, { tab: "members", member: ME })).toMatchObject({
+      ok: true,
+      value: [{ kind: "text", images: [{ image }] }],
     });
-    expect(await tabs(empty).read(GROUP, { tab: "members", member: ME })).toEqual({ ok: true, value: [] });
-    expect(await tabs(empty, [GET_SPACE_BLOB]).read(GROUP, { tab: "public" })).toEqual({ ok: true, value: [] });
+    const empty = tabs(() => Response.json({ records: [] }), [GET_SPACE_BLOB]);
+    expect(await empty.read(GROUP, { tab: "members", member: ME })).toEqual({ ok: true, value: [] });
+    // Nor is the member's server asked about pictures ahead of one.
+    expect([pictured.memberAsked, empty.memberAsked]).toEqual([[LIST_RECORDS], [LIST_RECORDS]]);
+  });
+
+  test("Members asks a member whose sign-in cannot list the tab to sign in again", async () => {
+    const { read, asked } = tabs(() => Response.json({ records: [] }), [LIST_RECORDS]);
+    expect(await read(GROUP, { tab: "members", member: ME })).toEqual({ ok: false, failure: "scope_missing" });
+    expect(asked).toEqual([]);
+    expect((await read(GROUP, { tab: "public" })).ok).toBe(true);
   });
 
   /** A tab's page as another app wrote it, with one card named `level`, beside one that names none. */

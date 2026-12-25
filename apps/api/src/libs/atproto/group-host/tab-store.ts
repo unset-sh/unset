@@ -24,7 +24,7 @@ import { uploadAsGroup } from "./group-upload.ts";
 import { memberServiceAuth } from "./membership.ts";
 import { tabPolicy } from "./tab-policy.ts";
 import { answerDeadline, LIST_RECORDS } from "./space-index.ts";
-import { picturesNeedSignIn, readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
+import { readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
 
 type Tab = CommunityTab["tab"];
 
@@ -76,12 +76,7 @@ export function createTabStore(options: TabStoreOptions): TabStore {
         collections,
       );
     };
-    const [read, token, stale] = await Promise.all([
-      readAs(deadline),
-      options.asGroup(member, group, space),
-      tab !== "public" ? picturesNeedSignIn(options.pdsCall, options.did, member) : false,
-    ]);
-    if (stale) return { ok: false, failure: "scope_missing" };
+    const [read, token] = await Promise.all([readAs(deadline), options.asGroup(member, group, space)]);
     if (!read.ok) return read;
     if (!token.ok) return token;
     let agent: MemberResult<GroupSession> = token;

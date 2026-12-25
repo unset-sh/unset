@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+import { messageOf } from "#lib/errors/index.ts";
 import { LibraryChooser, type Listed, type Shown } from "./chooser.ts";
 import { OWN_PICTURES, tabPictures } from "./libraries.ts";
 import { LibraryFile } from "./upload.ts";
@@ -78,6 +79,18 @@ test("a pick that answers after another library was chosen is dropped", async ()
   void chooser.list(OWN_PICTURES);
   answer("/images/did:plc:group/theirs/cid-theirs", new Response(new Blob(["webp"])));
   expect(await opened).toBeNull();
+});
+
+test("a pick refused for a sign-in that cannot ask for the tab's pictures says to sign in again", async () => {
+  const { send, answer } = held();
+  const chooser = new LibraryChooser(send);
+  const listed = chooser.list(TAB);
+  answer(TAB.list, listing("did:plc:group", "theirs"));
+  const shown = (await listed) as Shown;
+  const opened = chooser.open(shown, first(shown));
+  const refused = new Response("community.pictures_sign_in_again\n", { status: 403 });
+  answer("/images/did:plc:group/theirs/cid-theirs", refused);
+  expect(await opened).toEqual({ problem: messageOf("community.pictures_sign_in_again") });
 });
 
 test("a refused list says why", async () => {

@@ -121,7 +121,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "community.sign_in_again": "To start a community, unset needs a fresh sign-in. Sign in again, then start one.",
   "community.unavailable": "Your community could not be started right now. Try again.",
   "community.renew_sign_in": "To join communities, unset needs a fresh sign-in. Sign in again to continue.",
-  "community.tab_sign_in_again":
+  "community.tab_sign_in_again": "To show this page, unset needs a fresh sign-in. Sign in again to see it.",
+  "community.pictures_sign_in_again":
     "To show this page's pictures, unset needs a fresh sign-in. Sign in again to see them.",
   "community.join_closed": "This community takes new members by invitation only.",
   "community.last_admin": "You're this community's only admin, so you can't leave it yet.",
