@@ -292,6 +292,20 @@ describe("moveLoosePictures", () => {
     });
   });
 
+  test("one that has to stay does not use up the turn of the first that can go", async () => {
+    // Its copy has another key, and the card that names it shows that copy too, so naming the copy would show it twice.
+    const images = ["a", "z"].map((rkey) => ({ image: { uri: uri(rkey), cid: CID }, alt: "" }));
+    const both = { rkey: "mine", cid: CID, value: { content: { $type: "sh.unset.card.pictures", images } } };
+    const space = { images: [picture("a", OTHER_FILE), picture("z"), picture("b")], cards: [both] };
+    let calls = 0;
+    const slow = () => (calls++ === 0 ? 0 : 60_000);
+    expect(await move({ images: [picture("a"), picture("b")] }, space, { now: slow })).toMatchObject({
+      ended: { ended: "later", unproven: 1 },
+      repo: [[gone("b")]],
+      space: [],
+    });
+  });
+
   test("works each batch out from the space as it is then, so another app's words stay", async () => {
     const keys = many(150);
     const images = keys.map((rkey) => picture(rkey));
