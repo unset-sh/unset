@@ -46,4 +46,15 @@ describe("a plugin's call to Core", () => {
     const failing = plugin({ call: () => Promise.reject(new Error("down")) });
     expect(await (await failing.handle(post(`Bearer ${TOKEN}`))).json()).toEqual({ ok: false, error: "unavailable" });
   });
+
+  test("a call that outlives its deadline still occupies its in-flight slot", async () => {
+    const waiting: ((result: OperationResult) => void)[] = [];
+    const app = plugin({ call: () => new Promise((resolve) => waiting.push(resolve)) }, 40);
+    const held = Array.from({ length: MAX_CALLS_IN_FLIGHT }, () => app.handle(post(`Bearer ${TOKEN}`)));
+    await Promise.all(held);
+    const over = await app.handle(post(`Bearer ${TOKEN}`));
+    expect(over.status).toBe(503);
+    expect(await over.json()).toEqual({ ok: false, error: "unavailable" });
+    for (const resolve of waiting) resolve({ ok: true, value: null });
+  });
 });
