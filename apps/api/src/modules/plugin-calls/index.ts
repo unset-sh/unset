@@ -24,7 +24,7 @@ const BEARER = /^Bearer ([A-Za-z0-9_-]{43})$/;
 const unavailable: OperationResult = { ok: false, error: "unavailable" };
 const denied: OperationResult = { ok: false, error: "denied" };
 
-export function plugin(plugins: Pick<Plugins, "call">) {
+export function plugin(plugins: Pick<Plugins, "call">, timeoutMs = CALL_TIMEOUT_MS) {
   let inFlight = 0;
   return new Elysia({ name: "plugin-calls" }).post(
     "/plugin-calls",
@@ -46,14 +46,18 @@ export function plugin(plugins: Pick<Plugins, "call">) {
       if (inFlight >= MAX_CALLS_IN_FLIGHT) return status(503, unavailable);
       inFlight += 1;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      // The slot stays taken until the domain call ends, even if the deadline already answered the runner.
+      const work = plugins.call(token, body.operation, body.input).catch(() => unavailable);
       try {
         const late = new Promise<OperationResult>((resolve) => {
-          timer = setTimeout(() => resolve(unavailable), CALL_TIMEOUT_MS);
+          timer = setTimeout(() => resolve(unavailable), timeoutMs);
         });
-        return await Promise.race([plugins.call(token, body.operation, body.input).catch(() => unavailable), late]);
+        return await Promise.race([work, late]);
       } finally {
         clearTimeout(timer);
-        inFlight -= 1;
+        void work.finally(() => {
+          inFlight -= 1;
+        });
       }
     },
   );
