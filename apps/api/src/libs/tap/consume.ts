@@ -85,7 +85,12 @@ export async function consume(options: ConsumeOptions): Promise<void> {
         clearInterval(idle);
         options.signal.removeEventListener("abort", stop);
         options.log("channel_closed");
-        resolve(open);
+        // Tap redelivers anything left unacked. A later connection must not apply those events while this
+        // connection's writes are still in flight, or an older write finishing last overwrites the newer one.
+        void queue.then(
+          () => resolve(open),
+          () => resolve(open),
+        );
       };
     });
     if (options.signal.aborted) return;

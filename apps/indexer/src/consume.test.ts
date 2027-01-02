@@ -113,3 +113,61 @@ test("a step that throws is logged and the messages behind it are still handled"
   await tap.stop(true);
   await running;
 });
+
+test("a drop waits for the write in flight, so a later event cannot be overwritten", async () => {
+  const deleted = JSON.stringify({
+    id: 5,
+    type: "identity",
+    identity: { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "a.test", is_active: false, status: "deleted" },
+  });
+  let releaseFirst: () => void = () => {};
+  const firstHeld = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  let firstStarted: () => void = () => {};
+  const firstApplyStarted = new Promise<void>((resolve) => {
+    firstStarted = resolve;
+  });
+  const applied: string[] = [];
+  let connections = 0;
+  const tap = Bun.serve({
+    port: 0,
+    fetch: (request, server) => (server.upgrade(request) ? undefined : new Response(null, { status: 400 })),
+    websocket: {
+      open: (socket) => {
+        connections += 1;
+        if (connections === 1) {
+          socket.send(raw);
+          setTimeout(() => socket.close(), 20);
+        } else socket.send(deleted);
+      },
+      message: () => {},
+    },
+  });
+  const stop = new AbortController();
+  const running = consume({
+    url: new URL(`http://127.0.0.1:${tap.port}`),
+    store: {
+      apply: async (event) => {
+        if (event.type !== "identity") return;
+        if (event.status === "active") {
+          firstStarted();
+          await firstHeld;
+        }
+        applied.push(event.status);
+      },
+    },
+    log: () => {},
+    signal: stop.signal,
+  });
+  await firstApplyStarted;
+  await Bun.sleep(2500);
+  expect(connections).toBe(1);
+  expect(applied).toEqual([]);
+  releaseFirst();
+  for (let tries = 0; tries < 200 && applied.length < 2; tries++) await Bun.sleep(20);
+  expect(applied).toEqual(["active", "deleted"]);
+  stop.abort();
+  await tap.stop(true);
+  await running;
+});
